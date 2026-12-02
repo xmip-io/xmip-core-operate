@@ -16,6 +16,11 @@ namespace Xmip.Surface;
 /// </summary>
 public sealed class ClusterConfiguration
 {
+    // The errno flock refuses a lock already held with, EWOULDBLOCK, which is
+    // EAGAIN: 11 on Linux and Android, 35 on macOS and the BSDs (Held).
+    private static readonly int WouldBlock =
+        (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) ? 11 : 35;
+
     // Begun here: there was no file, or nothing in it, so it is a cluster's
     // file being written and may be edited before it declares a node.
     private readonly bool _begun;
@@ -204,15 +209,21 @@ public sealed class ClusterConfiguration
         }
     }
 
-    // Another save holds the lock: the system says so, a sharing or lock
-    // violation (32, 33), or the file is still there. Its existence alone is
-    // not enough: the other save deletes it as it closes, which can fall
-    // between this open failing and this check, and the save was then
-    // thrown rather than refused.
-    private static bool Held(IOException failed, string path)
+    // Another save holds the lock: the system says so, or the file is still
+    // there. Windows says a sharing or lock violation (32, 33); Linux, macOS
+    // and the BSDs refuse the lock with flock's EWOULDBLOCK, which .NET
+    // reports as that errno itself (11 on Linux, measured 2026-12-02; 35 on
+    // macOS and the BSDs). Its existence alone is not enough: the other save
+    // deletes it as it closes, which can fall between this open failing and
+    // this check, and the save was then thrown rather than refused. Until
+    // 2026-12-02 only Windows' codes were read, so elsewhere every refusal
+    // went through that check, and a save under load was thrown.
+    internal static bool Held(IOException failed, string path)
     {
         int code = failed.HResult & 0xFFFF;
-        return code is 32 or 33 || File.Exists($"{path}.lock");
+        return code is 32 or 33
+            || (!OperatingSystem.IsWindows() && code == WouldBlock)
+            || File.Exists($"{path}.lock");
     }
 
     // Whether the disk holds the bytes this editor last read or wrote.

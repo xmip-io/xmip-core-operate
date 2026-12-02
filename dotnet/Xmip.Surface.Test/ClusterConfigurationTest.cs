@@ -300,6 +300,36 @@ public sealed class ClusterConfigurationTest : IDisposable
         Assert.Contains("mine", File.ReadAllText(cluster.Path), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ALockTheSystemRefusedIsHeldThoughItsHolderClosedAndItsFileIsGone()
+    {
+        // 2026-12-02: Linux refuses a held lock with flock's EWOULDBLOCK, which
+        // .NET reports as the errno, 11, so a save read the lock file's
+        // existence instead, and where the holder deleted it as it closed in
+        // between, the save was thrown rather than refused: one run of
+        // OfTwoConcurrentSavesExactlyOneLandsAndTheOtherIsRefused failed so
+        // under a whole run's load on the Linux test computer.
+        string path = Path.Combine(_directory.Path, "cluster.xmip");
+        string held = $"{path}.lock";
+        IOException refused;
+
+        using (new FileStream(
+            held, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+            bufferSize: 1, FileOptions.DeleteOnClose))
+        {
+            refused = Assert.ThrowsAny<IOException>(() =>
+            {
+                using FileStream second = new(
+                    held, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
+                    bufferSize: 1, FileOptions.DeleteOnClose);
+            });
+        }
+
+        Assert.False(File.Exists(held));
+        Assert.True(ClusterConfiguration.Held(refused, path), refused.ToString());
+        Assert.False(ClusterConfiguration.Held(new IOException("the disk is full"), path));
+    }
+
     public void Dispose()
     {
         _directory.Dispose();

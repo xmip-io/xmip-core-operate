@@ -14,6 +14,12 @@ pub struct Field {
     pub value: String,
     /// `text`, `integer`, `float`, `boolean`, `date` or `array`.
     pub kind: &'static str,
+    /// What its key means, where the key's declaration says, as an offered
+    /// key's does ([`crate::design::offered::Offered::meaning`]): given by
+    /// [`crate::design::views::Views::offering`], so a surface explains a
+    /// key written as it explains one offered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<&'static str>,
 }
 
 /// Every value of `table`, a sub-table's by its path. A list of tables is
@@ -45,6 +51,7 @@ fn flatten(table: &Table, prefix: &[String], fields: &mut Vec<Field>) {
             key: path,
             value: value.to_string(),
             kind,
+            meaning: None,
         });
     }
 }

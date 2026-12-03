@@ -31,8 +31,15 @@ Cluster, Node, Party, Module, Receive Port, Receive Location, Send Port,
 Send Location, Send Port Group, Prepare, Promote, Demote, Route,
 Transformation, Work Process — with each entry's values (`field`), what may
 be set on it (`offered`, the runtime handing in its `[tuning]` declaration
-and the role words through `Views::offering`), an Application's routes as a
-graph (`routes`), a filter's rows and groups as a view of its compiled
+and the role words through `Views::offering`), what each key means, offered
+or written, from the same declarations (`meaning`, on an offered key and a
+written value alike, which every surface gives as the key's tooltip), an
+Application's routes as a
+graph (`routes`, each node saying whether it takes large Messages,
+`large`, by configure's one rule: a Receive Location where it and its Port
+take them, a Send Port where it does, a Send Port Group where every Port it
+holds does, and the graph what that mark means, `large_meaning`, the
+switch's meaning as the keys give it; ADR-0018, amendment 2026-12-03), a filter's rows and groups as a view of its compiled
 expression (`filter`; the filter itself is one line of Xmip's expression
 language, `xmip-core-expression`'s, compiled as the Application is
 read, ADR-0066), and every compiled unit the file's modules declare. `edit`

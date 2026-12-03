@@ -36,7 +36,8 @@ pub struct Key {
     pub choices: Vec<&'static str>,
     /// Whether the table is refused without it.
     pub required: bool,
-    /// What it means, where its type says ([`ConfiguredLocation::MEANINGS`]).
+    /// What it means, where its type says ([`ConfiguredLocation::MEANINGS`],
+    /// and a designed Port's or Location's, [`configure::port::MEANINGS`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meaning: Option<&'static str>,
 }
@@ -124,7 +125,7 @@ fn listed(shapes: &Shapes, at: &[&str]) -> Vec<Key> {
                 kind: kind_of(&held),
                 choices: held.choices,
                 required: shape.required.contains(field),
-                meaning: location.then(|| meaning(field)).flatten(),
+                meaning: meaning(location, field),
             });
         }
     }
@@ -143,9 +144,16 @@ fn reads_as_location(shape: &Shape) -> bool {
     !LOCATION.is_empty() && shape.fields == *LOCATION
 }
 
-/// What a Location's `key` means, as [`ConfiguredLocation::MEANINGS`] says.
-fn meaning(key: &str) -> Option<&'static str> {
-    ConfiguredLocation::MEANINGS
+/// What `key` means: a Location's as [`ConfiguredLocation::MEANINGS`] says,
+/// where its table is read as one (`location`), and a designed Port's or
+/// Location's as [`configure::port::MEANINGS`] says, elsewhere.
+fn meaning(location: bool, key: &str) -> Option<&'static str> {
+    let meanings: &[(&str, &'static str)] = if location {
+        &ConfiguredLocation::MEANINGS
+    } else {
+        &configure::port::MEANINGS
+    };
+    meanings
         .iter()
         .find(|(name, _)| *name == key)
         .map(|(_, meaning)| *meaning)
@@ -285,6 +293,25 @@ mod tests {
             let requires = named(&["xmip_applications", work], configure::port::REQUIRES);
             assert!(!requires.required, "{work}: placed as before where absent");
         }
+        // Whether a Receive Port, a Receive Location or a Send Port takes
+        // large Messages: off where absent, its meaning beside it (open
+        // problem 256).
+        for taker in ["receive_ports", "receive_locations", "send_ports"] {
+            let switch = named(
+                &["xmip_applications", taker],
+                configure::port::ALLOW_LARGE_MESSAGE,
+            );
+            assert_eq!(switch.kind, "boolean", "{taker}");
+            assert!(!switch.required, "{taker}: off where absent");
+            let said = switch.meaning.unwrap_or_default();
+            assert!(said.contains("large Messages"), "{taker}: {said}");
+        }
+        assert!(
+            of_table(&path(&["xmip_applications", "work_processes"]))
+                .iter()
+                .all(|key| key.key != configure::port::ALLOW_LARGE_MESSAGE),
+            "a Work Process takes no large Messages"
+        );
         // `online` is a Node capability since 2026-11-24, no key of a
         // node's [service].
         assert!(

@@ -56,12 +56,9 @@ pub(crate) fn offered(
         .iter()
         .filter_map(|field| field.key.first().map(String::as_str))
         .collect();
-    let table = written
-        .iter()
-        .find(|table| table.section == entry.section)
-        .map_or_else(|| entry.section.clone(), |table| table.table.clone());
+    let table = table_of(entry, written);
 
-    if table.last().map(String::as_str) == Some("tuning") {
+    if tuned(&table) {
         return tuning
             .into_iter()
             .flat_map(|declared| declared.settings.iter())
@@ -139,14 +136,55 @@ fn choices(entry: &Entry, key: &Key, references: &[Reference], roles: &[&str]) -
     words.iter().map(ToString::to_string).collect()
 }
 
+/// The table `entry` is, by the keys its header writes, as [`of_table`]
+/// lists keys by; its section where the file writes it nowhere yet.
+fn table_of(entry: &Entry, written: &[Written]) -> Vec<String> {
+    written
+        .iter()
+        .find(|table| table.section == entry.section)
+        .map_or_else(|| entry.section.clone(), |table| table.table.clone())
+}
+
+/// Whether `table` is a `[tuning]`, whose keys the runtime declares.
+fn tuned(table: &[String]) -> bool {
+    table.last().map(String::as_str) == Some("tuning")
+}
+
+/// Each value `entry` writes, given what its key means from the same
+/// declarations its offer reads: configure's keys ([`of_table`]), and in
+/// `[tuning]` the runtime's `tuning`. A key no declaration explains is
+/// left without.
+fn explain(entry: &mut Entry, written: &[Written], tuning: Option<&Settings>) {
+    let table = table_of(entry, written);
+    for field in &mut entry.fields {
+        let Some((key, within)) = field.key.split_last() else {
+            continue;
+        };
+        field.meaning = if tuned(&table) {
+            tuning
+                .into_iter()
+                .flat_map(|declared| declared.settings.iter())
+                .find(|setting| within.is_empty() && key == setting.name)
+                .map(|setting| setting.meaning)
+        } else {
+            of_table(&[table.as_slice(), within].concat())
+                .into_iter()
+                .find(|declared| &declared.key == key)
+                .and_then(|declared| declared.meaning)
+        };
+    }
+}
+
 impl Views {
-    /// The views with each entry given what it may be set: `tuning` the
-    /// runtime's declaration of `[tuning]`, `roles` the role words.
+    /// The views with each entry given what it may be set, and each value
+    /// it writes what its key means: `tuning` the runtime's declaration of
+    /// `[tuning]`, `roles` the role words.
     #[must_use]
     pub fn offering(mut self, tuning: Option<&Settings>, roles: &[&str]) -> Self {
         for view in &mut self.views {
             for entry in &mut view.entries {
                 entry.offered = offered(entry, &self.written, &self.references, tuning, roles);
+                explain(entry, &self.written, tuning);
             }
         }
         self
@@ -155,8 +193,11 @@ impl Views {
 
 #[cfg(test)]
 mod tests {
-    use crate::design::views::Views;
+    use configure::port::ALLOW_LARGE_MESSAGE;
+    use runtime::tuning::TUNING;
+
     use crate::design::views::tests::written;
+    use crate::design::views::{Entry, Views};
 
     #[test]
     fn an_entry_is_offered_what_it_does_not_write_with_its_words_and_names() {
@@ -199,5 +240,59 @@ mod tests {
         let location = entry("receive-location", "OrdersIn");
         let depth = location.offered.iter().find(|o| o.key == "depth");
         assert!(depth.is_none(), "written");
+    }
+
+    /// A key written is explained as an offered one is, from the same
+    /// declaration: the large Message switch on a Send Port by configure's
+    /// meaning, a `[tuning]` key by the runtime's (open problem 256).
+    #[test]
+    fn a_value_written_says_what_its_key_means_as_an_offer_does() {
+        let (text, _, _) = written();
+        let text = text
+            .replace(
+                "name = \"Billing\"\n",
+                "name = \"Billing\"\nallow_large_message = true\n",
+            )
+            .replace("segments = 44\n", "segments = 44\nlarge_threads = 8\n");
+        let views = Views::of(&text).expect("reads").offering(Some(TUNING), &[]);
+        let entry = |kind: &str, name: &str| {
+            views
+                .views
+                .iter()
+                .filter(|view| view.kind == kind)
+                .flat_map(|view| &view.entries)
+                .find(|entry| entry.name == name)
+                .expect(name)
+                .clone()
+        };
+        let of_written = |entry: &Entry, key: &str| {
+            entry
+                .fields
+                .iter()
+                .find(|field| field.key == [key])
+                .expect(key)
+                .meaning
+        };
+        let of_offered = |entry: &Entry, key: &str| {
+            entry
+                .offered
+                .iter()
+                .find(|offer| offer.key == key)
+                .expect(key)
+                .meaning
+        };
+
+        let billing = entry("send-port", "Billing");
+        let switch = of_written(&billing, ALLOW_LARGE_MESSAGE).unwrap_or_default();
+        assert!(switch.contains("large Messages"), "{switch}");
+        assert_eq!(of_written(&billing, "name"), None, "a name says nothing");
+        let port = entry("receive-port", "Orders");
+        assert_eq!(of_offered(&port, ALLOW_LARGE_MESSAGE), Some(switch));
+
+        let tuning = entry("cluster", "tuning");
+        let threads = of_written(&tuning, "large_threads").unwrap_or_default();
+        assert!(threads.contains("large lane"), "{threads}");
+        let chunks = of_offered(&tuning, "large_chunks_per_thread").unwrap_or_default();
+        assert!(chunks.contains("large Messages"), "{chunks}");
     }
 }

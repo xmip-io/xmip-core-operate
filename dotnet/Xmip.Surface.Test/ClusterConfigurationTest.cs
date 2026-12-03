@@ -59,6 +59,43 @@ public sealed class ClusterConfigurationTest : IDisposable
         Assert.Contains("CN=party-x", cluster.Text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Whether a Port or Location takes large Messages is offered where it
+    /// is designed and explained offered or written, and so are the large
+    /// lane's two <c>[tuning]</c> keys: each meaning is its declaration's, as
+    /// the runtime answers it (ADR-0018, amendment 2026-12-03).
+    /// </summary>
+    [Fact]
+    public void TheLargeMessageSwitchAndTheLargeLanesTuningAreOfferedAndExplained()
+    {
+        ClusterConfiguration cluster = Estate.Large(_directory.Path);
+
+        ArtifactEntry port = cluster.Views.Of("receive-port")!.Entries.Single();
+        OfferedKey offered = port.Offered.Single(key => key.Key == "allow_large_message");
+        Assert.Equal("boolean", offered.Kind);
+        Assert.Contains("large Messages", offered.Meaning, StringComparison.Ordinal);
+
+        ArtifactEntry sends = cluster.Views.Of("send-port")!.Entries
+            .Single(entry => entry.Name == Estate.LargeSendPort);
+        Assert.Equal(offered.Meaning, Field(sends, "allow_large_message").Meaning);
+        Assert.Empty(Field(sends, "name").Meaning);
+
+        ArtifactEntry tuning = cluster.Views.Of("cluster")!.Entries
+            .Single(entry => entry.Name == "tuning");
+        Assert.Contains(
+            "large lane", Field(tuning, "large_threads").Meaning, StringComparison.Ordinal);
+        Assert.Contains(
+            "large Messages",
+            tuning.Offered.Single(key => key.Key == "large_chunks_per_thread").Meaning,
+            StringComparison.Ordinal);
+    }
+
+    // The value an entry writes at the one key named.
+    private static ArtifactField Field(ArtifactEntry entry, string key)
+    {
+        return entry.Fields.Single(field => field.Key.SequenceEqual([key]));
+    }
+
     [Fact]
     public void AValueIsEditedInPlaceAndTheRestIsKept()
     {

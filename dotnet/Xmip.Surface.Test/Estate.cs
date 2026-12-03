@@ -43,6 +43,41 @@ internal static class Estate
         return ClusterConfiguration.Open(path);
     }
 
+    /// <summary>The Send Port of the Xmip Application <see cref="Large"/>
+    /// writes, which takes large Messages.</summary>
+    public const string LargeSendPort = "Billing";
+
+    /// <summary>The cluster <see cref="Written"/> writes, with the large
+    /// lane's threads tuned and an Xmip Application whose Send Port takes
+    /// large Messages and whose Receive Port and Location say nothing of
+    /// them (ADR-0018, amendment 2026-12-03), opened.</summary>
+    public static ClusterConfiguration Large(string directory)
+    {
+        string path = Written(directory).Path;
+        File.AppendAllText(path, $"""
+            [tuning]
+            large_threads = 8
+
+            [[xmip_applications]]
+            name = "Orders"
+
+            [[xmip_applications.receive_ports]]
+            name = "Orders"
+
+            [[xmip_applications.receive_locations]]
+            name = "OrdersIn"
+            receive_port = "Orders"
+            depth = "light"
+
+            [[xmip_applications.send_ports]]
+            name = "{LargeSendPort}"
+            allow_large_message = true
+
+            """);
+
+        return ClusterConfiguration.Open(path);
+    }
+
     /// <summary>The runtime this estate built.</summary>
     public static string Library()
     {

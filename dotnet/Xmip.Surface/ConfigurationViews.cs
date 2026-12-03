@@ -94,7 +94,10 @@ public sealed record ConfigurationViews(
             Text(entry, "name"),
             Text(entry, "scope"),
             [.. Items(entry, "fields").Select(field =>
-                new ArtifactField(Words(field, "key"), Text(field, "value"), Text(field, "kind")))],
+                new ArtifactField(Words(field, "key"), Text(field, "value"), Text(field, "kind"))
+                {
+                    Meaning = Text(field, "meaning"),
+                })],
             [.. Items(entry, "problems").Select(problem => problem.GetString() ?? string.Empty)],
             [.. Items(entry, "offered").Select(Offer)]);
     }
@@ -106,7 +109,10 @@ public sealed record ConfigurationViews(
             Text(offered, "kind"),
             offered.TryGetProperty("required", out JsonElement required) && required.GetBoolean(),
             Words(offered, "choices"),
-            [.. Items(offered, "elements").Select(Offer)]);
+            [.. Items(offered, "elements").Select(Offer)])
+        {
+            Meaning = Text(offered, "meaning"),
+        };
     }
 
     private static JsonElement[] Items(JsonElement element, string name)
@@ -177,7 +183,14 @@ public sealed record OfferedKey(
     string Kind,
     bool Required,
     IReadOnlyList<string> Choices,
-    IReadOnlyList<OfferedKey> Elements);
+    IReadOnlyList<OfferedKey> Elements)
+{
+    /// <summary>What the key means, as its declaration says — a designed
+    /// Port's or Location's switch, a Location's key, a <c>[tuning]</c>
+    /// key — the tooltip a surface gives it; empty where nothing
+    /// says.</summary>
+    public string Meaning { get; init; } = string.Empty;
+}
 
 /// <summary>One value of an entry.</summary>
 /// <param name="Key">Its key within the entry: one key, or a sub-table's
@@ -185,7 +198,14 @@ public sealed record OfferedKey(
 /// <param name="Value">The value in TOML, as the file writes it.</param>
 /// <param name="Kind">The runtime's word: <c>text</c>, <c>integer</c>,
 /// <c>float</c>, <c>boolean</c>, <c>date</c> or <c>array</c>.</param>
-public sealed record ArtifactField(IReadOnlyList<string> Key, string Value, string Kind);
+public sealed record ArtifactField(IReadOnlyList<string> Key, string Value, string Kind)
+{
+    /// <summary>What its key means, as the key's declaration says and as
+    /// an offered key's <see cref="OfferedKey.Meaning"/> does, the tooltip
+    /// a surface gives it; empty where nothing says, and on a value a
+    /// surface sends.</summary>
+    public string Meaning { get; init; } = string.Empty;
+}
 
 /// <summary>A list a new entry may be added to.</summary>
 /// <param name="Section">The list's path, its last key the list.</param>

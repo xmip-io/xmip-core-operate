@@ -15,7 +15,9 @@ use route::Subscriber;
 use serde::Serialize;
 
 use crate::design::filter::{self, FilterPart};
+use crate::design::keys::keys;
 use configure::application::XmipApplication;
+use configure::port::ALLOW_LARGE_MESSAGE;
 
 /// The graph of one Application's routes, and the words its filters use.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -30,6 +32,11 @@ pub struct Routes {
     pub operators: Vec<&'static str>,
     /// The kinds a compared value is read as, [`filter::kinds`].
     pub kinds: Vec<&'static str>,
+    /// What a node's [`RouteNode::large`] says, for the tooltip a surface
+    /// gives the mark it draws on such a node: the switch's meaning as the
+    /// design keys give it ([`large_meaning`]), the words an editor's hover
+    /// says it in.
+    pub large_meaning: &'static str,
 }
 
 /// One thing the Application declares.
@@ -45,6 +52,12 @@ pub struct RouteNode {
     pub column: u32,
     /// Whether a Subscription may route here.
     pub target: bool,
+    /// Whether it takes large Messages, those over a node's ceiling
+    /// (`configure::port::ALLOW_LARGE_MESSAGE`): a Receive Location
+    /// switched on at a Receive Port switched on, a Send Port switched on,
+    /// a Send Port Group whose every Port is; never a Subscription or a
+    /// Work Process.
+    pub large: bool,
     /// A Subscription's filter as rows and groups.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<FilterPart>,
@@ -119,12 +132,15 @@ impl Routes {
             name: name.to_string(),
             column,
             target,
+            large: false,
             filter: None,
             summary: None,
         };
+        let taking = |node: RouteNode, large: bool| RouteNode { large, ..node };
 
         for location in &document.receive_locations {
-            nodes.push(plain(RECEIVE_LOCATION, &location.name, 0, false));
+            let node = plain(RECEIVE_LOCATION, &location.name, 0, false);
+            nodes.push(taking(node, document.receives_large(&location.name)));
         }
         for subscription in &document.subscriptions {
             nodes.push(RouteNode {
@@ -150,7 +166,8 @@ impl Routes {
             nodes.push(plain(WORK_PROCESS, &process.name, 2, true));
         }
         for group in &document.send_port_groups {
-            nodes.push(plain(SEND_PORT_GROUP, &group.name, 2, true));
+            let large = document.takes_large(&Subscriber::SendGroup(group.name.clone()));
+            nodes.push(taking(plain(SEND_PORT_GROUP, &group.name, 2, true), large));
             for member in &group.send_ports {
                 edges.push(edge(
                     SEND_PORT_GROUP,
@@ -161,7 +178,8 @@ impl Routes {
             }
         }
         for port in &document.send_ports {
-            nodes.push(plain(SEND_PORT, &port.name, 3, true));
+            let node = plain(SEND_PORT, &port.name, 3, true);
+            nodes.push(taking(node, port.allow_large_message));
         }
 
         Self {
@@ -171,8 +189,21 @@ impl Routes {
             problems: document.problems(),
             operators: OPERATORS.to_vec(),
             kinds: filter::kinds(),
+            large_meaning: large_meaning(),
         }
     }
+}
+
+/// What it means that a node takes large Messages: the meaning of the
+/// switch, `allow_large_message`, as the design keys give it
+/// ([`crate::design::keys`], from `configure::port::MEANINGS`).
+#[must_use]
+pub fn large_meaning() -> &'static str {
+    keys()
+        .iter()
+        .find(|key| key.key == ALLOW_LARGE_MESSAGE)
+        .and_then(|key| key.meaning)
+        .unwrap_or_default()
 }
 
 fn edge(kind: &str, name: &str, to: String, relation: &'static str) -> RouteEdge {
@@ -265,6 +296,51 @@ filter = "true"
         assert_eq!(routes.problems, [] as [String; 0]);
         assert_eq!(routes.operators[0], "=");
         assert_eq!(routes.kinds, ["text", "integer", "boolean", "expression"]);
+    }
+
+    #[test]
+    fn a_node_says_whether_it_takes_large_messages() {
+        let switched = ORDERS
+            .replace(
+                "[[receive_ports]]\nname = \"Orders\"",
+                "[[receive_ports]]\nname = \"Orders\"\nallow_large_message = true",
+            )
+            .replace(
+                "depth = \"light\"",
+                "depth = \"light\"\nallow_large_message = true",
+            )
+            .replace(
+                "[[send_ports]]\nname = \"Ledger\"",
+                "[[send_ports]]\nname = \"Ledger\"\nallow_large_message = true",
+            );
+        let routes = Routes::of(&parse_application(&switched).expect("parses"));
+        let large: Vec<&str> = routes
+            .nodes
+            .iter()
+            .filter(|node| node.large)
+            .map(|node| node.id.as_str())
+            .collect();
+        assert_eq!(large, ["receive-location:OrdersIn", "send-port:Ledger"]);
+        let written = serde_json::to_value(&routes.nodes[0]).expect("JSON");
+        assert_eq!(written["large"], serde_json::Value::Bool(true));
+
+        let plain = Routes::of(&parse_application(ORDERS).expect("parses"));
+        assert!(plain.nodes.iter().all(|node| !node.large));
+        // What the mark means, for its tooltip: the switch's meaning, as
+        // the keys an editor's hover reads give it.
+        assert!(
+            plain.large_meaning.contains("large Messages"),
+            "{}",
+            plain.large_meaning
+        );
+        assert_eq!(
+            plain.large_meaning,
+            configure::port::MEANINGS
+                .iter()
+                .find(|(key, _)| *key == ALLOW_LARGE_MESSAGE)
+                .map(|(_, meaning)| *meaning)
+                .unwrap_or_default()
+        );
     }
 
     #[test]

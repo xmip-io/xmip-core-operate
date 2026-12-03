@@ -39,8 +39,26 @@ public sealed class ProgramAudit(
     /// <summary>The program's name, as every record carries it.</summary>
     public string Program { get; } = program;
 
+    /// <summary>The variable that names the audit directory when a program
+    /// was told none.</summary>
+    public const string Variable = "XMIP_AUDIT_DIRECTORY";
+
     /// <summary>The directory it was told, or null.</summary>
     public string? Directory { get; } = directory;
+
+    /// <summary>
+    /// Where its records go, as the capability is handed it: the directory it
+    /// was told, else <see cref="Variable"/> as this process sees it, else
+    /// null for the capability to decide. On Linux and macOS .NET keeps its
+    /// environment apart from the native one, so a variable a PowerShell
+    /// session sets (<c>$env:XMIP_AUDIT_DIRECTORY</c>) never reaches the
+    /// runtime's library by itself and is handed over here (2026-12-03: on
+    /// the test computer the module's audit tests found nothing written).
+    /// </summary>
+    private string? Where =>
+        Directory ?? (Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } named
+            ? named
+            : null);
 
     /// <summary>The runtime library it was told to record through, or
     /// null.</summary>
@@ -116,7 +134,7 @@ public sealed class ProgramAudit(
         try
         {
             return RuntimeLibrary.Rules.Audit.Record(
-                Program, Directory, action, phase, severity, message, properties);
+                Program, Where, action, phase, severity, message, properties);
         }
         catch (Exception unreachable) when (unreachable is not OutOfMemoryException)
         {
@@ -137,7 +155,7 @@ public sealed class ProgramAudit(
 
     /// <summary>
     /// The records where this program's records go — <see cref="Directory"/>,
-    /// else the directory <c>XMIP_AUDIT_DIRECTORY</c> names — that
+    /// else the directory <see cref="Variable"/> names — that
     /// <paramref name="query"/> asks for, read by the audit capability's one
     /// reader (ADR-0062, amendment 2026-09-29). Every surface's audit read is
     /// this call.
@@ -150,7 +168,7 @@ public sealed class ProgramAudit(
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        return RuntimeLibrary.Rules.Audit.Read(Directory, query.Pairs());
+        return RuntimeLibrary.Rules.Audit.Read(Where, query.Pairs());
     }
 
     /// <summary>

@@ -1,11 +1,14 @@
 //! How a surface says things to a person, once (ADR-0052 clause 1): a mood
-//! as a word, a rollup, an age, a figure, and the sentences every surface
-//! says when there is nothing to say. A mood's word and a counted kind's
-//! are `observe`'s; a stage's title is `node::Stage`'s.
+//! as a word and what it means, a rollup, an age, a figure, the pressure on
+//! what a node bounds and what each of its figures means, and the sentences
+//! every surface says when there is nothing to say. A mood's word and
+//! meaning, a counted kind's and what its figure means are `observe`'s; a
+//! stage's title is `node::Stage`'s.
 
-use observe::{Counted, Health, HealthRecord};
+use observe::{Counted, Figure, Health, HealthRecord};
 
 use crate::surface::figures::{Figures, KINDS};
+use crate::surface::pressure_figures::PressureFigures;
 use crate::surface::scope_selection::grouped;
 use crate::surface::scope_tree;
 
@@ -13,6 +16,14 @@ use crate::surface::scope_tree;
 #[must_use]
 pub fn mood(health: Health) -> &'static str {
     health.word()
+}
+
+/// What a mood means, in one sentence: the tooltip a surface gives it
+/// beside its evidence and the line a text surface prints for it
+/// (`observe::Health::meaning`).
+#[must_use]
+pub fn mood_meaning(health: Health) -> &'static str {
+    health.meaning()
 }
 
 /// A mood as a word, or `nothing recorded` where none is.
@@ -25,6 +36,14 @@ pub fn mood_or_nothing(health: Option<Health>) -> &'static str {
 #[must_use]
 pub fn kind(counted: Counted) -> &'static str {
     counted.word()
+}
+
+/// What a counted kind's figure means, in one sentence: its description,
+/// the line an exporter writes beside it and the tooltip a surface gives it
+/// (`observe::Figure::of`; ADR-0076 clause 5).
+#[must_use]
+pub fn meaning(counted: Counted) -> &'static str {
+    Figure::of(counted).description
 }
 
 /// What `records` roll up to, as a word.
@@ -76,6 +95,17 @@ pub fn figures(figures: &Figures) -> String {
         .iter()
         .zip(KINDS)
         .map(|(name, counted)| format!("{name} {}", figure(figures.of(counted))))
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+/// The pressure on what a node bounds, each figure published as its word
+/// and its figure, `threads 40  threads_most 48`; empty where none was.
+#[must_use]
+pub fn pressure(pressure: &PressureFigures) -> String {
+    pressure
+        .published()
+        .map(|(counted, value)| format!("{} {}", kind(counted), figure(Some(value))))
         .collect::<Vec<_>>()
         .join("  ")
 }
@@ -156,5 +186,24 @@ mod tests {
             "2026-09-11T12:00:00Z"
         );
         assert_eq!(value(" "), "—");
+    }
+
+    #[test]
+    fn the_pressure_says_what_was_published_and_each_figure_means_observe_s_words() {
+        let mut pressed = PressureFigures::none("a");
+        assert_eq!(pressure(&pressed), "");
+
+        pressed.values[0] = Some(40);
+        pressed.values[1] = Some(48);
+        pressed.values[9] = Some(2_500_000);
+
+        assert_eq!(
+            pressure(&pressed),
+            "threads 40  threads_most 48  room_bytes 2,500,000"
+        );
+        for counted in Counted::ALL {
+            assert_eq!(meaning(counted), Figure::of(counted).description);
+        }
+        assert!(meaning(Counted::Waited).contains("milliseconds"));
     }
 }

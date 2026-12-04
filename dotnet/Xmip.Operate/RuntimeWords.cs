@@ -28,6 +28,8 @@ public sealed partial class RuntimeWords
     private readonly delegate* unmanaged[Cdecl]<byte, ulong, byte*, nuint, nuint*, int> _figure;
     private readonly delegate* unmanaged[Cdecl]<
         byte*, ulong*, byte*, nuint, nuint*, int> _figuresLine;
+    private readonly delegate* unmanaged[Cdecl]<
+        byte*, ulong*, byte*, nuint, nuint*, int> _pressureLine;
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr, byte*, nuint, nuint*, int> _text;
     private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int> _who;
     private readonly delegate* unmanaged[Cdecl]<
@@ -71,6 +73,8 @@ public sealed partial class RuntimeWords
             library, OperateAbi.FigureEntrypoint);
         _figuresLine = (delegate* unmanaged[Cdecl]<byte*, ulong*, byte*, nuint, nuint*, int>)
             Export(library, OperateAbi.FiguresLineEntrypoint);
+        _pressureLine = (delegate* unmanaged[Cdecl]<byte*, ulong*, byte*, nuint, nuint*, int>)
+            Export(library, OperateAbi.PressureLineEntrypoint);
         _text = (delegate* unmanaged[Cdecl]<int, XmipStr, byte*, nuint, nuint*, int>)Export(
             library, OperateAbi.TextEntrypoint);
         _who = RuntimeDesign.Export(library, OperateAbi.WhoEntrypoint);
@@ -118,6 +122,7 @@ public sealed partial class RuntimeWords
         OperateAbi.AgeEntrypoint,
         OperateAbi.FigureEntrypoint,
         OperateAbi.FiguresLineEntrypoint,
+        OperateAbi.PressureLineEntrypoint,
         OperateAbi.TextEntrypoint,
         OperateAbi.WhoEntrypoint,
         OperateAbi.ValidatedEntrypoint,

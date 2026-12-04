@@ -17,6 +17,7 @@ use xcore::lock::Locked;
 use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
 use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::figures::Figures;
+use crate::surface::pressure_figures::PressureFigures;
 use crate::surface::publication_reading::PublicationReading;
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
@@ -212,6 +213,10 @@ impl OperatorSurface for SnapshotSurface {
 
     fn figures(&self, scope: &str) -> Figures {
         self.read().index.figures(scope)
+    }
+
+    fn pressure(&self, scope: &str) -> PressureFigures {
+        self.read().index.pressure(scope)
     }
 
     fn root(&self) -> String {

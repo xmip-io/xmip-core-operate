@@ -1,8 +1,9 @@
 //! `xmip_operate.h` section 7, a mood and a count: a mood's word, its color
 //! name, its parse and the rollup, and the worst-first order are
 //! `observe::Health`'s and `observe::Standing`'s; a counted kind's word and
-//! the kind a stage counts are `observe::Counted`'s. Forwarded, one call
-//! into the owner per export, and no rule of its own (`super`).
+//! the kind a stage counts are `observe::Counted`'s, and what its figure
+//! means `observe::Figure`'s. Forwarded, one call into the owner per export,
+//! and no rule of its own (`super`).
 #![allow(unsafe_code)]
 
 use abi::ffi::{Str, status};
@@ -10,9 +11,10 @@ use abi::operate::HealthEntry;
 use observe::{Counted, Health, Standing};
 
 use crate::ffi::text::{borrow, scope_text};
+use crate::surface::english;
 use crate::wire::{from_wire_counted, from_wire_health, wire_counted, wire_health};
 
-/// A mood's static text, by the owner's function: the whole of the two
+/// A mood's static text, by the owner's function: the whole of the three
 /// exports that call it, so their outermost frame and their panic guard.
 ///
 /// # Safety
@@ -47,6 +49,17 @@ pub unsafe extern "C" fn xmip_health_word_v1(health: i32, out: *mut Str) -> i32 
 pub unsafe extern "C" fn xmip_health_color_v1(health: i32, out: *mut Str) -> i32 {
     // SAFETY: per the contract above.
     unsafe { health_text(health, Health::color, out) }
+}
+
+/// `observe::Health::meaning`, forwarded: the tooltip every surface gives
+/// the mood beside its evidence. Static.
+///
+/// # Safety
+/// `out` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_health_meaning_v1(health: i32, out: *mut Str) -> i32 {
+    // SAFETY: per the contract above.
+    unsafe { health_text(health, Health::meaning, out) }
 }
 
 /// `observe::Health::named`, forwarded.
@@ -91,21 +104,43 @@ pub unsafe extern "C" fn xmip_health_rolled_v1(health: i32, out: *mut i32) -> i3
     })
 }
 
+/// A counted kind's static text, by the owner's function: the whole of the
+/// two exports that call it, so their outermost frame and their panic guard.
+///
+/// # Safety
+/// `out` is writable.
+unsafe fn counted_text(value: i32, text: fn(Counted) -> &'static str, out: *mut Str) -> i32 {
+    abi::guarded(status::PANIC, || {
+        let Some(counted) = from_wire_counted(value) else {
+            return status::INVALID;
+        };
+
+        // SAFETY: `out` is writable per the contract.
+        unsafe { out.write(borrow(text(counted))) };
+        status::OK
+    })
+}
+
 /// `observe::Counted::word`, forwarded. Static.
 ///
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_counted_word_v1(counted: i32, out: *mut Str) -> i32 {
-    abi::guarded(status::PANIC, || {
-        let Some(counted) = from_wire_counted(counted) else {
-            return status::INVALID;
-        };
+    // SAFETY: per the contract above.
+    unsafe { counted_text(counted, Counted::word, out) }
+}
 
-        // SAFETY: `out` is writable per the contract.
-        unsafe { out.write(borrow(counted.word())) };
-        status::OK
-    })
+/// What a counted kind's figure means, `observe::Figure::of`'s
+/// description, forwarded: the tooltip every surface gives the figure
+/// (ADR-0076 clause 5). Static.
+///
+/// # Safety
+/// `out` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_counted_meaning_v1(counted: i32, out: *mut Str) -> i32 {
+    // SAFETY: per the contract above.
+    unsafe { counted_text(counted, english::meaning, out) }
 }
 
 /// `observe::Counted::at`, forwarded, for the stage a word names.
@@ -221,11 +256,30 @@ mod tests {
         // A signature that drifted from xmip-core-abi's fails to compile here.
         let _: rule::HealthTextFn = xmip_health_word_v1;
         let _: rule::HealthTextFn = xmip_health_color_v1;
+        let _: rule::HealthTextFn = xmip_health_meaning_v1;
         let _: rule::HealthNamedFn = xmip_health_named_v1;
         let _: rule::HealthOrderFn = xmip_health_order_v1;
         let _: rule::HealthRolledFn = xmip_health_rolled_v1;
-        let _: rule::CountedWordFn = xmip_counted_word_v1;
+        let _: rule::CountedTextFn = xmip_counted_word_v1;
+        let _: rule::CountedTextFn = xmip_counted_meaning_v1;
         let _: rule::StageCountedFn = xmip_stage_counted_v1;
+    }
+
+    #[test]
+    fn every_counted_kind_crosses_with_the_meaning_observe_gives_its_figure() {
+        for counted in Counted::ALL {
+            let mut meaning = Str::empty();
+            // SAFETY: `meaning` is writable.
+            let code = unsafe { xmip_counted_meaning_v1(wire_counted(counted), &raw mut meaning) };
+
+            assert_eq!(code, status::OK);
+            assert_eq!(text(meaning), observe::Figure::of(counted).description);
+            assert!(!text(meaning).is_empty(), "{counted:?}");
+        }
+        let mut meaning = Str::empty();
+        // SAFETY: as above.
+        let refused = unsafe { xmip_counted_meaning_v1(0, &raw mut meaning) };
+        assert_eq!(refused, status::INVALID);
     }
 
     #[test]
@@ -300,9 +354,10 @@ mod tests {
     }
 
     #[test]
-    fn every_mood_crosses_with_the_word_and_color_observe_gives_it() {
+    fn every_mood_crosses_with_the_word_color_and_meaning_observe_gives_it() {
         for mood in Health::ALL {
             let (mut word, mut color, mut back) = (Str::empty(), Str::empty(), -1);
+            let mut meaning = Str::empty();
             // SAFETY: every out is writable.
             unsafe {
                 assert_eq!(
@@ -313,10 +368,15 @@ mod tests {
                     xmip_health_color_v1(wire_health(mood), &raw mut color),
                     status::OK
                 );
+                assert_eq!(
+                    xmip_health_meaning_v1(wire_health(mood), &raw mut meaning),
+                    status::OK
+                );
                 assert_eq!(xmip_health_named_v1(word, &raw mut back), status::OK);
             }
             assert_eq!(text(word), mood.word());
             assert_eq!(text(color), mood.color());
+            assert_eq!(text(meaning), mood.meaning());
             assert_eq!(back, wire_health(mood));
         }
     }
@@ -328,6 +388,7 @@ mod tests {
         unsafe {
             assert_eq!(xmip_health_word_v1(99, &raw mut out), status::INVALID);
             assert_eq!(xmip_health_color_v1(-1, &raw mut out), status::INVALID);
+            assert_eq!(xmip_health_meaning_v1(7, &raw mut out), status::INVALID);
             assert_eq!(
                 xmip_health_named_v1(borrow("Fine"), &raw mut back),
                 status::NOT_FOUND

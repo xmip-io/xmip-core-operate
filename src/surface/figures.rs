@@ -1,12 +1,15 @@
 //! The six measurements at a scope, said in one order by every surface:
 //! Streams, Messages, Journeys, bytes (ADR-0027 clause 5), Retrying and
-//! Failed. A figure nothing published is `None`, never a zero.
+//! Failed. A figure nothing published is `None`, never a zero. The
+//! pressure on what a node bounds, said beside them, is levels rather than
+//! counts and rolls up otherwise (`pressure_figures`).
 
 use observe::Counted;
 
 use crate::surface::OperatorSurface;
 
-/// Every counted kind, in the order a surface says them.
+/// The six counted kinds, in the order a surface says them: the first six
+/// of `Counted::ALL`.
 pub const KINDS: [Counted; 6] = [
     Counted::Streams,
     Counted::Messages,
@@ -105,5 +108,11 @@ mod tests {
         assert_eq!(sum.of(Counted::Bytes), None);
         assert_eq!(sum.observed, Some(5));
         assert!(sum.has_values() && !Figures::none("d").has_values());
+    }
+
+    #[test]
+    fn the_six_are_the_counts_observe_lists_first_and_none_is_pressure() {
+        assert_eq!(KINDS, Counted::ALL[..6]);
+        assert!(KINDS.iter().all(|kind| !kind.pressure()));
     }
 }

@@ -6,7 +6,8 @@ namespace Xmip.Surface;
 /// <summary>
 /// One row of the scope tree as every surface shows it: the name, the mood,
 /// the worst leaf beneath it — its scope, severity and evidence, so a Holding
-/// row says why and where (ADR-0052 clause 2) — and the six figures. The
+/// row says why and where (ADR-0052 clause 2) — the six figures and the
+/// pressure on what a node bounds beside them (ADR-0076 clause 5). The
 /// <c>xmip</c> executable, the PowerShell module and the GUI read this one
 /// shape; only the rendering differs.
 /// </summary>
@@ -54,6 +55,11 @@ public sealed record ScopeItem(
     /// (ADR-0056, amendment 2026-11-13).</summary>
     public string Purpose { get; init; } = string.Empty;
 
+    /// <summary>The pressure on what a node bounds at the row, rolled up
+    /// beneath it (<see cref="IOperatorSurface.Pressure"/>); nothing where
+    /// the row was built from the index alone.</summary>
+    public PressureFigures Pressure { get; init; } = PressureFigures.None(string.Empty);
+
     /// <summary>
     /// <paramref name="scope"/>'s row as <paramref name="index"/> holds it,
     /// with its <paramref name="figures"/>: its worst record's severity and
@@ -90,6 +96,7 @@ public sealed record ScopeItem(
         {
             FromTo = surface.FromTo(scope),
             Purpose = PurposeAt(surface, scope),
+            Pressure = surface.Pressure(scope),
         };
     }
 
@@ -108,6 +115,7 @@ public sealed record ScopeItem(
             {
                 FromTo = surface.FromTo(branch.Scope),
                 Purpose = PurposeAt(surface, branch.Scope),
+                Pressure = surface.Pressure(branch.Scope),
             }),
         ];
     }
@@ -150,14 +158,20 @@ public sealed record ScopeItem(
         return ScopeTree.WorstFirst(rows, row => Standing(index, row));
     }
 
+    /// <summary>What the row's mood means, in one sentence
+    /// (<see cref="English.Meaning(HealthState?)"/>): the tooltip a surface
+    /// gives the mood beside <see cref="Evidence"/>, and the line a text
+    /// surface prints beside it; empty where no health was recorded.</summary>
+    public string MoodMeaning => English.Meaning(Health);
+
     /// <summary>Whether the row needs the operator: its mood is not Fine.</summary>
     public bool Troubled => Health is { } mood && mood != HealthState.Fine;
 
     /// <summary>Whether the scope is there at all: something recorded health
-    /// at or beneath it, or it has a figure. A scope with neither is nothing
-    /// the surface holds, and every surface says so the same way
-    /// (<see cref="English.NothingAt"/>).</summary>
-    public bool Exists => Health is not null || Figures.HasValues;
+    /// at or beneath it, or it has a figure or a pressure figure. A scope with
+    /// none is nothing the surface holds, and every surface says so the same
+    /// way (<see cref="English.NothingAt"/>).</summary>
+    public bool Exists => Health is not null || Figures.HasValues || Pressure.HasValues;
 
     // A row as it stands in the worst-first order: its worst leaf's mood and
     // severity under its own scope, as a branch of the tree stands.

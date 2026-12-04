@@ -7,6 +7,7 @@ use observe::{Count, Counted, Health, HealthRecord};
 use super::{Entry, ScopeIndex};
 use crate::surface::figures::{Figures, KINDS};
 use crate::surface::node_capability::NodeCapability;
+use crate::surface::pressure_figures::PressureFigures;
 use crate::surface::scope_tree::{self, Branch};
 
 /// One scope as the index holds it, every record by its place.
@@ -28,6 +29,7 @@ pub struct Placed<'a> {
     pub row_mood: Option<Health>,
     pub begins_stage: bool,
     pub stage: &'static str,
+    /// The six figures beneath it, in `figures::KINDS` order.
     pub sums: [Option<u64>; 6],
 }
 
@@ -76,7 +78,7 @@ impl ScopeIndex {
             },
             begins_stage: entry.begins_stage,
             stage: entry.stage,
-            sums: entry.sums,
+            sums: KINDS.map(|kind| entry.sums[kind as usize]),
         }
     }
 
@@ -212,18 +214,31 @@ impl ScopeIndex {
             || Figures::none(scope),
             |entry| Figures {
                 scope: scope.to_string(),
-                values: entry.sums,
+                values: KINDS.map(|kind| entry.sums[kind as usize]),
                 observed: self.observed,
             },
         )
     }
 
-    /// One figure at `scope`, observed when the publication's newest was,
-    /// or `now` where it says none.
+    /// The pressure on what a node bounds at `scope`, each figure rolled up
+    /// beneath it as its kind reads.
+    #[must_use]
+    pub fn pressure(&self, scope: &str) -> PressureFigures {
+        self.entry(scope).map_or_else(
+            || PressureFigures::none(scope),
+            |entry| PressureFigures {
+                scope: scope.to_string(),
+                values: Counted::PRESSURE.map(|kind| entry.sums[kind as usize]),
+                observed: self.observed,
+            },
+        )
+    }
+
+    /// One figure at `scope`, of any kind, observed when the publication's
+    /// newest was, or `now` where it says none.
     #[must_use]
     pub fn measure(&self, scope: &str, counted: Counted, now: i64) -> Option<Count> {
-        let kind = KINDS.iter().position(|&kind| kind == counted)?;
-        let value = self.entry(scope)?.sums[kind]?;
+        let value = self.entry(scope)?.sums[counted as usize]?;
         let seen = self.observed.unwrap_or(now);
 
         Some(Count {

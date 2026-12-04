@@ -64,6 +64,12 @@ public sealed class GatedOperator(
     }
 
     /// <inheritdoc />
+    public PressureFigures Pressure(string scope)
+    {
+        return inner.Pressure(scope);
+    }
+
+    /// <inheritdoc />
     public string Root()
     {
         return inner.Root();

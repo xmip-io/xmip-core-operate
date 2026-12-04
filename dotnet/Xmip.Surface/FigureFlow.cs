@@ -54,19 +54,20 @@ public sealed record FigureFlow(
         || Failed is not null;
 
     /// <summary>The rate of one counted kind, as <see cref="Figures.Of"/>
-    /// answers the figure. Bytes have no rate here, and are null.</summary>
+    /// answers the figure. Bytes have no rate here, nor has the pressure on
+    /// what a node bounds, a level (<see cref="PressureFigures"/>): null.</summary>
     public double? Of(Counted counted)
     {
-        return counted switch
-        {
-            Counted.Streams => Streams,
-            Counted.Journeys => Journeys,
-            Counted.Messages => Messages,
-            Counted.Retrying => Retrying,
-            Counted.Failed => Failed,
-            Counted.Bytes => null,
-            _ => null,
-        };
+        (Counted Kind, double? Rate)[] rates =
+        [
+            (Counted.Streams, Streams),
+            (Counted.Journeys, Journeys),
+            (Counted.Messages, Messages),
+            (Counted.Retrying, Retrying),
+            (Counted.Failed, Failed),
+        ];
+
+        return rates.FirstOrDefault(rate => rate.Kind == counted).Rate;
     }
 
     /// <summary>

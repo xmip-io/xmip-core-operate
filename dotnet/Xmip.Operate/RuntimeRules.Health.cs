@@ -4,8 +4,9 @@ using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
 
-// Section 7's mood and counted rules: a mood's word and color, its parse, the
-// worst-first order, the rollup, and a counted kind's word.
+// Section 7's mood and counted rules: a mood's word, color and meaning, its
+// parse, the worst-first order, the rollup, and a counted kind's word and
+// meaning.
 public sealed partial class RuntimeRules
 {
     /// <summary>The mood as the word the estate uses, lower case —
@@ -31,6 +32,19 @@ public sealed partial class RuntimeRules
         unsafe
         {
             return _color((int)state, &text) == 0 ? text.Read() : null;
+        }
+    }
+
+    /// <summary>What a mood means, in one sentence — the tooltip a surface
+    /// gives it beside its evidence, <c>observe::Health::meaning</c>. Null for
+    /// a value the runtime does not define.</summary>
+    public string? Meaning(HealthState state)
+    {
+        XmipStr text;
+
+        unsafe
+        {
+            return _healthMeaning((int)state, &text) == 0 ? text.Read() : null;
         }
     }
 
@@ -145,6 +159,19 @@ public sealed partial class RuntimeRules
         unsafe
         {
             return _countedWord((int)counted, &text) == 0 ? text.Read() : null;
+        }
+    }
+
+    /// <summary>What a counted kind's figure means, in one sentence — the
+    /// tooltip a surface gives it, <c>observe::Figure</c>'s description.
+    /// Null for a value the runtime does not define.</summary>
+    public string? Meaning(Counted counted)
+    {
+        XmipStr text;
+
+        unsafe
+        {
+            return _countedMeaning((int)counted, &text) == 0 ? text.Read() : null;
         }
     }
 }

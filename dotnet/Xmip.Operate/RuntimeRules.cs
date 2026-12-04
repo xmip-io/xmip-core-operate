@@ -58,10 +58,12 @@ public sealed partial class RuntimeRules
         XmipStr, XmipStr*, nuint, nuint*, byte*, nuint, nuint*, int> _declared;
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _word;
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _color;
+    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _healthMeaning;
     private readonly delegate* unmanaged[Cdecl]<XmipStr, int*, int> _named;
     private readonly delegate* unmanaged[Cdecl]<XmipHealthEntry*, nuint, nuint*, int> _order;
     private readonly delegate* unmanaged[Cdecl]<int, int*, int> _rolled;
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _countedWord;
+    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _countedMeaning;
     private readonly delegate* unmanaged[Cdecl]<XmipStr, int*, int> _stageCounted;
     private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, int> _stagePausable;
     private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, int> _stageLocation;
@@ -96,6 +98,8 @@ public sealed partial class RuntimeRules
             Export(library, OperateAbi.HealthWordEntrypoint);
         _color = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
             Export(library, OperateAbi.HealthColorEntrypoint);
+        _healthMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
+            Export(library, OperateAbi.HealthMeaningEntrypoint);
         _named = (delegate* unmanaged[Cdecl]<XmipStr, int*, int>)
             Export(library, OperateAbi.HealthNamedEntrypoint);
         _order = (delegate* unmanaged[Cdecl]<XmipHealthEntry*, nuint, nuint*, int>)
@@ -104,6 +108,8 @@ public sealed partial class RuntimeRules
             Export(library, OperateAbi.HealthRolledEntrypoint);
         _countedWord = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
             Export(library, OperateAbi.CountedWordEntrypoint);
+        _countedMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
+            Export(library, OperateAbi.CountedMeaningEntrypoint);
         _stageCounted = (delegate* unmanaged[Cdecl]<XmipStr, int*, int>)
             Export(library, OperateAbi.StageCountedEntrypoint);
         _stagePausable = (delegate* unmanaged[Cdecl]<XmipStr, byte*, int>)
@@ -192,6 +198,7 @@ public sealed partial class RuntimeRules
     [
         OperateAbi.HealthRolledEntrypoint,
         OperateAbi.CountedWordEntrypoint,
+        OperateAbi.CountedMeaningEntrypoint,
         OperateAbi.StageCountedEntrypoint,
         OperateAbi.StagePausableEntrypoint,
         OperateAbi.StageLocationEntrypoint,
@@ -218,6 +225,7 @@ public sealed partial class RuntimeRules
         OperateAbi.RolePurposeEntrypoint,
         OperateAbi.HealthWordEntrypoint,
         OperateAbi.HealthColorEntrypoint,
+        OperateAbi.HealthMeaningEntrypoint,
         OperateAbi.HealthNamedEntrypoint,
         OperateAbi.HealthOrderEntrypoint,
     ];

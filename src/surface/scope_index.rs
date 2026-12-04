@@ -1,10 +1,12 @@
 //! One publication as the scope tree it is (ADR-0027): every scope with its
 //! leaves worst first, its worst, its own record, its rollup, its children
-//! worst first and its six figures, all computed in one pass when the
-//! publication is read, then answered by lookup. A scope holds its records
-//! as their places in the publication, never copies, so a surface across the
-//! C ABI is answered by place and keeps the records it read
-//! (`ffi::surface::index`).
+//! worst first, its six figures and the pressure on what a node bounds, all
+//! computed in one pass when the publication is read, then answered by
+//! lookup. A scope holds its records as their places in the publication,
+//! never copies, so a surface across the C ABI is answered by place and
+//! keeps the records it read (`ffi::surface::index`). Every counted kind is
+//! held beneath a scope as observe rolls it up (`Counted::rollup`): a count
+//! summed, a time the longest, room the least.
 
 mod lookup;
 
@@ -12,11 +14,14 @@ pub use lookup::Placed;
 
 use std::collections::{BTreeMap, HashMap};
 
-use observe::{Count, Health, HealthRecord, Standing};
+use observe::{Count, Counted, Health, HealthRecord, Standing};
 
-use crate::surface::figures::KINDS;
 use crate::surface::node_capability::NodeCapability;
 use crate::surface::scope_tree::{self, ROOT};
+
+/// Each counted kind's figure beneath one scope, by its place in
+/// `Counted::ALL`.
+type Sums = [Option<u64>; Counted::ALL.len()];
 
 /// One scope and what the index knows of it.
 #[derive(Clone, Debug)]
@@ -33,7 +38,7 @@ struct Entry {
     own: Option<u32>,
     /// How many records are published at it itself, not beneath it.
     owned: u32,
-    sums: [Option<u64>; 6],
+    sums: Sums,
 }
 
 /// A publication's scope tree.
@@ -79,7 +84,7 @@ impl ScopeIndex {
                 children: Vec::new(),
                 own: None,
                 owned: 0,
-                sums: [None; 6],
+                sums: [None; Counted::ALL.len()],
             }],
             at: HashMap::from([(ROOT.to_string(), 0)]),
             stages: HashMap::new(),
@@ -134,10 +139,10 @@ impl ScopeIndex {
     }
 
     fn count(&mut self, count: &Count) {
-        let Some(kind) = KINDS.iter().position(|&kind| kind == count.counted) else {
-            return;
+        let (kind, rollup) = (count.counted as usize, count.counted.rollup());
+        let add = |sum: &mut Option<u64>| {
+            *sum = Some(sum.map_or(count.value, |sum| rollup.with(sum, count.value)));
         };
-        let add = |sum: &mut Option<u64>| *sum = Some(sum.unwrap_or(0).wrapping_add(count.value));
 
         add(&mut self.entries[0].sums[kind]);
         for reached in self.ancestry(&count.scope) {
@@ -171,7 +176,7 @@ impl ScopeIndex {
                     children: Vec::new(),
                     own: None,
                     owned: 0,
-                    sums: [None; 6],
+                    sums: [None; Counted::ALL.len()],
                 });
                 self.entries[above].children.push(entry);
                 self.at.insert(joined, entry);
@@ -229,4 +234,61 @@ impl ScopeIndex {
 // A record's place, as the C ABI carries it.
 fn place(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(scope: &str, counted: Counted, value: u64) -> Count {
+        Count {
+            scope: scope.to_string(),
+            counted,
+            value,
+            window_start_unix_nanos: 5,
+            window_end_unix_nanos: 5,
+            observed_unix_nanos: 5,
+        }
+    }
+
+    #[test]
+    fn the_pressure_rolls_up_as_observe_says_beside_the_six_summed() {
+        let node = configure::fixture::test_cluster().node_scope(0);
+        let send = format!("{node}/pressure/send-pool");
+        let work = format!("{node}/pressure/work-pool");
+        let storage = format!("{node}/storage");
+        let counts = [
+            count(&send, Counted::Threads, 40),
+            count(&work, Counted::Threads, 2),
+            count(&send, Counted::Waited, 900),
+            count(&work, Counted::Waited, 61_000),
+            count(&storage, Counted::Room, 7_000),
+            count(&format!("{node}/receive/in"), Counted::Streams, 3),
+        ];
+        let mood = HealthRecord {
+            scope: send.clone(),
+            health: Health::Stressed,
+            severity: 83,
+            evidence: "holds 40 of 48 threads".to_string(),
+            observed_unix_nanos: 5,
+        };
+        let index = ScopeIndex::build(vec![mood], &counts, 1, "a test");
+
+        let pressed = index.pressure(&node);
+        assert_eq!(pressed.of(Counted::Threads), Some(42), "added up");
+        assert_eq!(pressed.of(Counted::Waited), Some(61_000), "the longest");
+        assert_eq!(pressed.of(Counted::Room), Some(7_000));
+        assert_eq!(pressed.of(Counted::Waiting), None, "never published");
+        assert_eq!(
+            index.measure(&send, Counted::Waited, 0).map(|at| at.value),
+            Some(900)
+        );
+        assert_eq!(index.figures(&node).of(Counted::Streams), Some(3));
+        assert!(!index.figures(&storage).has_values(), "a level is no count");
+        assert_eq!(
+            index.own(&send).map(|own| own.health),
+            Some(Health::Stressed)
+        );
+        assert!(!index.pressure(&format!("{node}/receive")).has_values());
+    }
 }

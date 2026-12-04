@@ -8,7 +8,8 @@
 //! color name, the rollup and the worst-first order are `observe::Health`'s
 //! and `observe::Standing`'s; a
 //! counted kind's word and the kind a stage counts are `observe::Counted`'s,
-//! those forwarded by [`health`]; where a node's capability record sits is
+//! and what its figure means `observe::Figure`'s, those forwarded by
+//! [`health`]; where a node's capability record sits is
 //! `observe::capability`'s. The
 //! stage words, their parse and the other facts of a stage, and a run's node
 //! entry, are `node`'s, forwarded by [`node`]. The .NET surfaces cannot link

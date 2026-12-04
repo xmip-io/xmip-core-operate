@@ -1,6 +1,7 @@
 //! One row of the scope tree as every surface shows it: its name, its mood,
 //! its worst leaf — scope, severity and evidence, so a Holding row says why
-//! and where (ADR-0052 clause 2) — its figures, where its work came from
+//! and where (ADR-0052 clause 2) — its figures and the pressure on what a
+//! node bounds beside them (ADR-0076 clause 5), where its work came from
 //! and went, and for a node's own row what the node is for.
 
 use observe::Health;
@@ -8,6 +9,7 @@ use observe::topology::from_to::FromTo;
 
 use crate::surface::OperatorSurface;
 use crate::surface::figures::Figures;
+use crate::surface::pressure_figures::PressureFigures;
 use crate::surface::scope_index::ScopeIndex;
 use crate::surface::scope_selection::ScopeSelection;
 use crate::surface::scope_tree::{self, ROOT};
@@ -26,6 +28,8 @@ pub struct ScopeItem {
     /// Its worst leaf's scope.
     pub worst: Option<String>,
     pub figures: Figures,
+    /// The pressure on what a node bounds at it, rolled up beneath it.
+    pub pressure: PressureFigures,
     /// When it was last observed, Unix nanoseconds.
     pub observed: Option<i64>,
     pub from_to: Option<FromTo>,
@@ -62,6 +66,7 @@ impl ScopeItem {
                 .unwrap_or_default(),
             worst: worst.map(|worst| worst.scope.clone()),
             figures,
+            pressure: PressureFigures::none(scope),
             observed,
             from_to: None,
             purpose: String::new(),
@@ -72,6 +77,7 @@ impl ScopeItem {
     #[must_use]
     pub fn read(surface: &(impl OperatorSurface + ?Sized), scope: &str) -> Self {
         let mut item = Self::of(&surface.index(), scope, surface.figures(scope));
+        item.pressure = surface.pressure(scope);
         item.from_to = Some(surface.ends(scope));
         item.purpose = purpose_at(surface, scope);
         item
@@ -88,6 +94,7 @@ impl ScopeItem {
             .map(|branch| {
                 let at = branch.scope;
                 let mut item = Self::of(&index, &at, surface.figures(&at));
+                item.pressure = surface.pressure(&at);
                 item.from_to = Some(surface.ends(&at));
                 item.purpose = purpose_at(surface, &at);
                 item
@@ -144,7 +151,7 @@ impl ScopeItem {
     /// Whether anything is recorded or measured at it.
     #[must_use]
     pub fn exists(&self) -> bool {
-        self.health.is_some() || self.figures.has_values()
+        self.health.is_some() || self.figures.has_values() || self.pressure.has_values()
     }
 }
 

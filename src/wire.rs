@@ -56,16 +56,10 @@ pub(crate) const fn from_wire_health(value: i32) -> Option<Health> {
 }
 
 /// An observe `Counted` for the header's `int`, or `None`.
-pub(crate) const fn from_wire_counted(value: i32) -> Option<Counted> {
-    match value {
-        counted::STREAMS => Some(Counted::Streams),
-        counted::MESSAGES => Some(Counted::Messages),
-        counted::JOURNEYS => Some(Counted::Journeys),
-        counted::BYTES => Some(Counted::Bytes),
-        counted::RETRYING => Some(Counted::Retrying),
-        counted::FAILED => Some(Counted::Failed),
-        _ => None,
-    }
+pub(crate) fn from_wire_counted(value: i32) -> Option<Counted> {
+    Counted::ALL
+        .into_iter()
+        .find(|counted| wire_counted(*counted) == value)
 }
 
 /// The header's `int` for an observe `Counted`.
@@ -77,6 +71,16 @@ pub(crate) const fn wire_counted(value: Counted) -> i32 {
         Counted::Bytes => counted::BYTES,
         Counted::Retrying => counted::RETRYING,
         Counted::Failed => counted::FAILED,
+        Counted::Threads => counted::THREADS,
+        Counted::ThreadsMost => counted::THREADS_MOST,
+        Counted::Places => counted::PLACES,
+        Counted::PlacesMost => counted::PLACES_MOST,
+        Counted::HeldBytes => counted::HELD_BYTES,
+        Counted::HeldBytesMost => counted::HELD_BYTES_MOST,
+        Counted::Waiting => counted::WAITING,
+        Counted::Waited => counted::WAITED_MS,
+        Counted::Sync => counted::SYNC_US,
+        Counted::Room => counted::ROOM_BYTES,
     }
 }
 
@@ -315,7 +319,23 @@ mod tests {
             Some(Counted::Retrying)
         );
         assert_eq!(from_wire_counted(counted::FAILED), Some(Counted::Failed));
+        assert_eq!(from_wire_counted(counted::THREADS), Some(Counted::Threads));
+        assert_eq!(from_wire_counted(counted::ROOM_BYTES), Some(Counted::Room));
         assert_eq!(from_wire_counted(0), None);
+        assert_eq!(from_wire_counted(17), None);
+    }
+
+    #[test]
+    fn every_counted_thing_crosses_as_the_header_numbers_it_in_observe_s_order() {
+        // The header numbers every kind from one, in the order observe lists
+        // them: the six counts, then the pressure on what a node bounds.
+        let numbers: Vec<i32> = Counted::ALL.into_iter().map(wire_counted).collect();
+        assert_eq!(numbers, (1..=16).collect::<Vec<i32>>());
+        let pressure: Vec<i32> = Counted::PRESSURE.into_iter().map(wire_counted).collect();
+        assert_eq!(
+            pressure,
+            (counted::THREADS..=counted::ROOM_BYTES).collect::<Vec<i32>>()
+        );
     }
 
     #[test]

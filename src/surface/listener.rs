@@ -25,11 +25,11 @@ use xcore::lock::Locked;
 use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
 use crate::surface::acted::{SecretOperation, SecretRecord};
 use crate::surface::failed_message_list::FailedMessageList;
-use crate::surface::figures::Figures;
 use crate::surface::publication_reading::PublicationReading;
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
 use crate::surface::{OperatorSurface, SurfaceChange};
+use crate::surface::{figures::Figures, pressure_figures::PressureFigures};
 
 /// How long a question waits for the follow's first telling, which says
 /// what the node's answer decided; the runtime tells at once whether the
@@ -313,6 +313,10 @@ impl OperatorSurface for ListenerSurface {
 
     fn figures(&self, scope: &str) -> Figures {
         self.read().index.figures(scope)
+    }
+
+    fn pressure(&self, scope: &str) -> PressureFigures {
+        self.read().index.pressure(scope)
     }
 
     fn root(&self) -> String {

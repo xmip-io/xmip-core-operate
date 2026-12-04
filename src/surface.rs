@@ -5,7 +5,8 @@
 //! (`listener`), chosen by what the line and the host's document state
 //! (`choice`); the scope tree a publication is (`scope_index`), its rows
 //! (`scope_item`), what an argument selects (`scope_selection`), the six
-//! figures (`figures`), and how each is said to a person (`english`).
+//! figures (`figures`) and the pressure on what a node bounds beside them
+//! (`pressure_figures`), and how each is said to a person (`english`).
 //!
 //! The rules beneath are the crates': a scope's segments and the wildcard
 //! are `node`'s, a mood, its rollup and the worst-first order `observe`'s,
@@ -25,6 +26,7 @@ pub mod instance_query;
 pub mod list_order;
 pub mod listener;
 pub mod node_capability;
+pub mod pressure_figures;
 pub mod publication_reading;
 pub mod run_header;
 pub mod scope_index;
@@ -48,6 +50,7 @@ use acted::{Acted, ScopeAction, ScopeOperation, SecretOperation, SecretRecord};
 use failed_message_list::FailedMessageList;
 use figures::Figures;
 use node_capability::NodeCapability;
+use pressure_figures::PressureFigures;
 use run_header::RunHeader;
 use scope_index::ScopeIndex;
 use scope_item::ScopeItem;
@@ -84,6 +87,11 @@ pub trait OperatorSurface {
     /// The six figures at `scope`.
     fn figures(&self, scope: &str) -> Figures {
         Figures::read(self, scope)
+    }
+
+    /// The pressure on what a node bounds at `scope` (ADR-0076 clause 1).
+    fn pressure(&self, scope: &str) -> PressureFigures {
+        PressureFigures::read(self, scope)
     }
 
     /// Where a drill starts: the cluster the surface publishes at.

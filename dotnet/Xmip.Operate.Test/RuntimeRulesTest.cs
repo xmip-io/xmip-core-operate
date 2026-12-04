@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Xmip.Abi.Operate;
 
 namespace Xmip.Operate.Test;
@@ -165,7 +166,7 @@ public sealed class RuntimeRulesTest
     }
 
     [Fact]
-    public void EveryMoodCrossesWithAWordAColorAndBackAgain()
+    public void EveryMoodCrossesWithAWordAColorAMeaningAndBackAgain()
     {
         foreach (HealthState state in Enum.GetValues<HealthState>())
         {
@@ -173,11 +174,14 @@ public sealed class RuntimeRulesTest
 
             Assert.NotNull(word);
             Assert.NotNull(Rules.Color(state));
+            Assert.EndsWith(".", Rules.Meaning(state), StringComparison.Ordinal);
             Assert.Equal(state, Rules.Named(word));
         }
 
+        Assert.Contains("drill in", Rules.Meaning(HealthState.Holding), StringComparison.Ordinal);
         Assert.Null(Rules.Word((HealthState)42));
         Assert.Null(Rules.Color((HealthState)42));
+        Assert.Null(Rules.Meaning((HealthState)42));
         Assert.Null(Rules.Named("Fine"));
     }
 
@@ -197,12 +201,19 @@ public sealed class RuntimeRulesTest
     [Fact]
     public void EveryCountedKindAndEveryStageCrossWithWhatTheOwnersSay()
     {
+        // The header's names are the words, in snake case: WaitedMs is
+        // waited_ms.
         foreach (Counted counted in Enum.GetValues<Counted>())
         {
-            Assert.Equal(counted.ToString().ToLowerInvariant(), Rules.CountedWord(counted));
+            Assert.Equal(
+                JsonNamingPolicy.SnakeCaseLower.ConvertName(counted.ToString()),
+                Rules.CountedWord(counted));
+            Assert.EndsWith(".", Rules.Meaning(counted), StringComparison.Ordinal);
         }
 
+        Assert.Contains("milliseconds", Rules.Meaning(Counted.WaitedMs), StringComparison.Ordinal);
         Assert.Null(Rules.CountedWord((Counted)42));
+        Assert.Null(Rules.Meaning((Counted)42));
         Assert.Equal(Counted.Streams, Rules.StageCounted("receive"));
         Assert.Equal(Counted.Journeys, Rules.StageCounted("process"));
         Assert.Equal(Counted.Messages, Rules.StageCounted("send"));

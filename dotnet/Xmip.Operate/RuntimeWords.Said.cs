@@ -49,24 +49,41 @@ public sealed partial class RuntimeWords
     /// <summary>The six figures, in their order, in one line.</summary>
     public string FiguresLine(IReadOnlyList<ulong?> six)
     {
-        ArgumentNullException.ThrowIfNull(six);
-        byte[] has = new byte[6];
-        ulong[] values = new ulong[6];
-        for (int at = 0; at < 6; at++)
+        return Line(_figuresLine, six, 6);
+    }
+
+    /// <summary>The pressure on what a node bounds, the ten kinds
+    /// <see cref="Counted.Threads"/> to <see cref="Counted.RoomBytes"/> in
+    /// their order, in one line: each published figure as its word and its
+    /// figure, nothing for one unpublished.</summary>
+    public string PressureLine(IReadOnlyList<ulong?> ten)
+    {
+        return Line(_pressureLine, ten, 10);
+    }
+
+    // `figures`, `count` of them, as `line` says them in one line.
+    private static string Line(
+        delegate* unmanaged[Cdecl]<byte*, ulong*, byte*, nuint, nuint*, int> line,
+        IReadOnlyList<ulong?> figures,
+        int count)
+    {
+        ArgumentNullException.ThrowIfNull(figures);
+        byte[] has = new byte[count];
+        ulong[] values = new ulong[count];
+        for (int at = 0; at < count; at++)
         {
-            has[at] = six[at].HasValue ? (byte)1 : (byte)0;
-            values[at] = six[at] ?? 0;
+            has[at] = figures[at].HasValue ? (byte)1 : (byte)0;
+            values[at] = figures[at] ?? 0;
         }
 
         unsafe
         {
             fixed (byte* given = has)
-            fixed (ulong* figures = values)
+            fixed (ulong* published = values)
             {
                 byte* first = given;
-                ulong* second = figures;
-                return Said((into, cap, length) =>
-                    _figuresLine(first, second, into, cap, length));
+                ulong* second = published;
+                return Said((into, cap, length) => line(first, second, into, cap, length));
             }
         }
     }

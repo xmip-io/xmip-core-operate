@@ -76,19 +76,14 @@ public sealed record Figures(
     /// <summary>The figure of one counted kind — what a stage counts is
     /// <see cref="ScopeTree.CountedAt"/>'s to say, and this answers it without
     /// a surface keeping its own kind-to-figure table. Null where it was not
-    /// published, or for a value the runtime does not define.</summary>
+    /// published, for a pressure kind (<see cref="PressureFigures.Of"/>), or
+    /// for a value the runtime does not define.</summary>
     public ulong? Of(Counted counted)
     {
-        return counted switch
-        {
-            Counted.Streams => Streams,
-            Counted.Messages => Messages,
-            Counted.Journeys => Journeys,
-            Counted.Bytes => Bytes,
-            Counted.Retrying => Retrying,
-            Counted.Failed => Failed,
-            _ => null,
-        };
+        int at = Array.IndexOf(Kinds, counted);
+        ulong?[] values = [Streams, Messages, Journeys, Bytes, Retrying, Failed];
+
+        return at < 0 ? null : values[at];
     }
 
     /// <summary>Whether the publisher supplied at least one figure.</summary>

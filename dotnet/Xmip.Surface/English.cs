@@ -38,6 +38,41 @@ public static partial class English
         return RuntimeLibrary.Rules.CountedWord(counted) ?? "unknown";
     }
 
+    /// <summary>What a counted kind's figure means, in one sentence: the
+    /// tooltip every surface gives the figure, and what a text surface says
+    /// beside it — <c>observe::Figure</c>'s description, called in the
+    /// runtime (ADR-0076 clause 5). Empty for a value the runtime does not
+    /// define.</summary>
+    public static string Meaning(Counted counted)
+    {
+        return RuntimeLibrary.Rules.Meaning(counted) ?? string.Empty;
+    }
+
+    /// <summary>What a mood means, in one sentence: the tooltip every surface
+    /// gives the mood beside its evidence, and what a text surface says
+    /// beside it — <c>observe::Health::meaning</c>, called in the runtime.
+    /// Empty where no health was recorded, or for a value the runtime does
+    /// not define.</summary>
+    public static string Meaning(HealthState? state)
+    {
+        return state is { } recorded
+            ? RuntimeLibrary.Rules.Meaning(recorded) ?? string.Empty
+            : string.Empty;
+    }
+
+    /// <summary>The tooltip a screen gives a mood: what it means
+    /// (<see cref="Meaning(HealthState?)"/>), then its evidence on a line of
+    /// its own where there is any (ui-style.md section 1).</summary>
+    public static string MoodTooltip(HealthState? state, string? evidence)
+    {
+        string meaning = Meaning(state);
+
+        // One alone where the other is empty, else both, a line each.
+        return string.IsNullOrEmpty(evidence) || meaning.Length == 0
+            ? meaning + evidence
+            : $"{meaning}\n{evidence}";
+    }
+
     /// <summary>A value as a person reads it, or an em dash where the
     /// publisher said none.</summary>
     public static string Value(string? value)
@@ -124,6 +159,17 @@ public static partial class English
             figures.Streams, figures.Messages, figures.Journeys, figures.Bytes,
             figures.Retrying, figures.Failed,
         ]);
+    }
+
+    /// <summary>The pressure on what a node bounds on one line, each
+    /// published figure as its word and its figure, nothing for one
+    /// unpublished: what <c>xmip</c> and the cmdlet print beneath a row's six
+    /// figures.</summary>
+    public static string Pressure(PressureFigures pressure)
+    {
+        ArgumentNullException.ThrowIfNull(pressure);
+
+        return Words.PressureLine(pressure.Values);
     }
 
     /// <summary>What a surface says of a scope it holds nothing at, naming

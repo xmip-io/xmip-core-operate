@@ -1,7 +1,8 @@
 //! What a surface says, written into the caller's buffer, its true length
 //! in `out_len` whether or not it fit: the sentences about a scope, an
-//! act's outcome said, an age, a figure and the six of them, a value and a
-//! time to the second, who acts, and a validation's verdict.
+//! act's outcome said, an age, a figure, the six of them and the pressure
+//! on what a node bounds, a value and a time to the second, who acts, and a
+//! validation's verdict.
 #![allow(unsafe_code)]
 
 use abi::ffi::{Str, status};
@@ -13,6 +14,7 @@ use crate::surface::acted::{self, ActOutcome};
 use crate::surface::configuration_verdict::ConfigurationVerdict;
 use crate::surface::english;
 use crate::surface::figures::Figures;
+use crate::surface::pressure_figures::PressureFigures;
 
 /// The `len` strings at `strings`, owned, or `None` where one is not UTF-8.
 ///
@@ -157,18 +159,58 @@ pub unsafe extern "C" fn xmip_figures_line_v1(
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
-        if has.is_null() || values.is_null() {
-            return status::INVALID;
-        }
         let mut figures = Figures::none("");
-        for (at, figure) in figures.values.iter_mut().enumerate() {
-            // SAFETY: six readable entries each, per the contract.
-            let (has, value) = unsafe { (*has.add(at), *values.add(at)) };
-            *figure = (has != 0).then_some(value);
+        // SAFETY: six readable entries each, per the contract.
+        if !unsafe { given(has, values, &mut figures.values) } {
+            return status::INVALID;
         }
         // SAFETY: per the contract above.
         unsafe { written(&english::figures(&figures), out, cap, out_len) }
     })
+}
+
+/// `xmip_pressure_line_v1`: the pressure on what a node bounds —
+/// `observe::Counted::PRESSURE`, in its order — in one line, each figure
+/// `has` says was published as its word and its figure.
+///
+/// # Safety
+/// `has` and `values` each point at ten readable entries; `out` has room
+/// for `cap` bytes; `out_len` is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_pressure_line_v1(
+    has: *const u8,
+    values: *const u64,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    abi::guarded(status::PANIC, || {
+        let mut pressure = PressureFigures::none("");
+        // SAFETY: ten readable entries each, per the contract.
+        if !unsafe { given(has, values, &mut pressure.values) } {
+            return status::INVALID;
+        }
+        // SAFETY: per the contract above.
+        unsafe { written(&english::pressure(&pressure), out, cap, out_len) }
+    })
+}
+
+/// `figures` as `has` and `values` give them, one entry each; `false`
+/// where either is null.
+///
+/// # Safety
+/// `has` and `values` are null or each point at `figures.len()` readable
+/// entries.
+unsafe fn given(has: *const u8, values: *const u64, figures: &mut [Option<u64>]) -> bool {
+    if has.is_null() || values.is_null() {
+        return false;
+    }
+    for (at, figure) in figures.iter_mut().enumerate() {
+        // SAFETY: `figures.len()` readable entries each, per the contract.
+        let (has, value) = unsafe { (*has.add(at), *values.add(at)) };
+        *figure = (has != 0).then_some(value);
+    }
+    true
 }
 
 /// `xmip_text_v1`: `value` as a surface shows it (`XMIP_TEXT_*`): itself or
@@ -254,4 +296,64 @@ pub unsafe extern "C" fn xmip_validated_v1(
         // SAFETY: per the contract above.
         unsafe { written(&verdict.said, out, cap, out_len) }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use abi::operate::words::FiguresLineFn;
+
+    // What `line` writes of `has` and `values`.
+    fn said(line: FiguresLineFn, has: &[u8], values: &[u64]) -> String {
+        let (mut out, mut len) = ([0u8; 256], 0usize);
+        // SAFETY: entries as many as the export reads; a writable buffer.
+        let code = unsafe {
+            line(
+                has.as_ptr(),
+                values.as_ptr(),
+                out.as_mut_ptr(),
+                out.len(),
+                &raw mut len,
+            )
+        };
+        assert_eq!(code, status::OK);
+        String::from_utf8(out[..len].to_vec()).expect("UTF-8")
+    }
+
+    #[test]
+    fn both_lines_have_the_shape_the_binding_declares() {
+        let _: FiguresLineFn = xmip_figures_line_v1;
+        let _: FiguresLineFn = xmip_pressure_line_v1;
+    }
+
+    #[test]
+    fn the_pressure_line_says_only_what_was_published_and_the_six_dash_the_rest() {
+        let mut has = [0u8; 10];
+        let mut values = [0u64; 10];
+        (has[0], values[0]) = (1, 40);
+        (has[7], values[7]) = (1, 120);
+        assert_eq!(
+            said(xmip_pressure_line_v1, &has, &values),
+            "threads 40  waited_ms 120"
+        );
+        assert_eq!(said(xmip_pressure_line_v1, &[0; 10], &[0; 10]), "");
+        assert_eq!(
+            said(
+                xmip_figures_line_v1,
+                &[1, 0, 0, 0, 0, 0],
+                &[3, 0, 0, 0, 0, 0]
+            ),
+            english::figures(&Figures {
+                values: [Some(3), None, None, None, None, None],
+                ..Figures::none("")
+            })
+        );
+
+        let (mut out, mut len) = ([0u8; 8], 0usize);
+        let (nothing, out_at) = (core::ptr::null(), out.as_mut_ptr());
+        // SAFETY: null entries are refused before anything is read.
+        let refused =
+            unsafe { xmip_pressure_line_v1(nothing, values.as_ptr(), out_at, 8, &raw mut len) };
+        assert_eq!(refused, status::INVALID);
+    }
 }

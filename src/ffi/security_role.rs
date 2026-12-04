@@ -251,9 +251,10 @@ mod tests {
     #[test]
     fn the_gate_takes_a_held_caller_and_refuses_an_observer_in_the_one_sentence() {
         use context::{AuthenticatedIdentity, Verified};
-        use xcore::{Established, mechanism};
+        use xcore::Established;
+        use xcore::mechanism::stand_in;
         let identity = AuthenticatedIdentity::new(
-            mechanism::mutual_tls(),
+            stand_in::mutual_tls(),
             "CN=a",
             Established::Passed,
             Verified::Proven,

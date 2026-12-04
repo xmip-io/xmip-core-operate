@@ -201,6 +201,7 @@ fn bound_own(location: &Shapes, table: &[String]) -> Vec<Key> {
             start: false,
             address: String::new(),
             secret: None,
+            party: None,
             contract: None,
             settings: LocationSettings::default(),
             contract_settings: LocationSettings::default(),

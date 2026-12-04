@@ -105,6 +105,8 @@ audit-windows-event-log = { workspace = true }
 audit-syslog = { workspace = true }
 
 [dev-dependencies]
+# The mechanisms a test stands in with, which no module declares.
+xcore = { workspace = true, features = ["test-support"] }
 # The runtime's fixtures, the gates' stand-ins and the test authority
 # (`fixture`), which the exports' tests run a node with. Without the default
 # features, so a remote build's tests stay a remote build

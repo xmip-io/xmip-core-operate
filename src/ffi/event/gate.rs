@@ -124,7 +124,8 @@ pub(crate) mod allowed {
     use abi::ffi::Str;
     use party::{Identity, Party};
     use runtime::parties::Parties;
-    use xcore::{PartyId, mechanism};
+    use xcore::PartyId;
+    use xcore::mechanism::stand_in;
 
     /// The Party this process proves to be, and the one the policy allows.
     pub(crate) const PARTY: &str = "0198a3c4-0000-7000-8000-000000000042";
@@ -150,7 +151,7 @@ pub(crate) mod allowed {
             let account = runtime::plane::local::running_as().expect("the system names it");
             let id: PartyId = PARTY.parse().expect("a UUID");
             let party = Party::new(id, None, NAME)
-                .with(Identity::receiving(mechanism::peer_credentials(), account));
+                .with(Identity::receiving(stand_in::peer_credentials(), account));
             let parties = Arc::new(Parties(vec![party]));
             Parties::serve(&parties);
             parties

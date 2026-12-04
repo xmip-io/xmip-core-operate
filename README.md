@@ -2,8 +2,8 @@
 
 What every operator surface calls, implemented once (ADR-0058, amendment
 2026-11-16): the C ABI's operating exports, `include/xmip_operate.h` in
-[xmip-core-abi](https://github.com/IlleNilsson/xmip-core-abi), over
-[xmip-core-runtime](https://github.com/IlleNilsson/xmip-core-runtime), in
+[xmip-core-abi](https://github.com/xmip-io/xmip-core-abi), over
+[xmip-core-runtime](https://github.com/xmip-io/xmip-core-runtime), in
 the native library the command line, the PowerShell module, the GUIs, the
 designer's language server and the C, C++, Java and Python Event bindings
 load — `xmip_core_operate.dll`, `libxmip_core_operate.so` or
@@ -23,7 +23,7 @@ module's library (ADR-0057).
 | `wire` | The header's integers for the crates' enums, in both directions, converted here and nowhere else |
 | `surface` | What every screen, command and cmdlet reads, once in Rust (ADR-0052 clause 1; ADR-0014, amendment 2026-11-17): the `OperatorSurface` trait, over a published snapshot (`snapshot`, followed by the runtime's directory watch) or a node's operate listener here or on another machine (`listener`, over `runtime::plane::Remote`), chosen by the line over the host's document (`choice`, read by `configure::document`, in the words `choice::table` holds, which also writes the `cli.toml` `xmip-service --install` leaves beside the programs, stating the node it installed); the scope tree a publication is (`scope_index`, `scope_tree`), its rows (`scope_item`), what an argument selects (`scope_selection`), the six figures (`figures`), the pressure on what a node bounds beside them (`pressure_figures`; ADR-0076 clause 5), the English (`english`, a figure's meaning `observe::Figure`'s), the run and a node's declaration (`run_header`, `node_capability`), how a cluster is shown and its tooltip (`cluster_named`), a validation's verdict (`configuration_verdict`), the three noun queries and the one order they sort by (`subscription_query`, `event_subscription_query`, `dead_message_query`, `list_order`), the Messages that failed (`failed_message_list`) and what came of an act (`acted`). The command line calls it Rust to Rust |
 | `audit_read`, `authority`, `certificate`, `database`, `module_probe` | What an export answers by, outside the boundary: the audit read back by its one reader, the cluster's authority's acts, a person's request signed, the database scripts written, and a probe's answer as its JSON — each the one the command line calls and the export forwards to |
-| `catalogue` | Every technology's declaration [xmip-core-declaration](https://github.com/IlleNilsson/xmip-core-declaration) gathers — the names, settings, kinds and words, none of the code — carried into the runtime's catalogue once in the process (`carried`), before section 6 validates or plans a node and section 12 answers the catalogue (ADR-0064, amendment 2026-11-26). The runtime depends on no technology, so the library the surfaces load links them through the gathering crate; a node's build alone (`node`) |
+| `catalogue` | Every technology's declaration [xmip-core-declaration](https://github.com/xmip-io/xmip-core-declaration) gathers — the names, settings, kinds and words, none of the code — carried into the runtime's catalogue once in the process (`carried`), before section 6 validates or plans a node and section 12 answers the catalogue (ADR-0064, amendment 2026-11-26). The runtime depends on no technology, so the library the surfaces load links them through the gathering crate; a node's build alone (`node`) |
 
 **The designer** (`design`) is a view of the cluster's file's own sections,
 artifact by artifact: `views` answers one view per kind (`kinds`) —
@@ -75,13 +75,13 @@ Every export runs its body within `abi::guarded`, the boundary's one panic guard
 
 Repository-specific licensing remains explicit in [LICENSE](LICENSE).
 Contribution, security, support, issue and pull-request defaults are inherited
-from [IlleNilsson/.github](https://github.com/IlleNilsson/.github) when they are
+from [xmip-io/.github](https://github.com/xmip-io/.github) when they are
 not overridden locally.
 
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`. It does not run on pushes, pull requests or a
+`xmip-io/.github@v1`. It does not run on pushes, pull requests or a
 schedule.
 
 The ordered stages are formatting, semantic analysis, linting, compilation and
@@ -93,7 +93,7 @@ linking, and test execution. Packaging and publishing are not configured.
 operator surface calls the runtime through, and `Xmip.Surface` and
 `Xmip.Surface.Relay` over it, each with its tests. All of it calls through
 the declarations `Xmip.Abi` binds in
-[xmip-core-abi](https://github.com/IlleNilsson/xmip-core-abi): the header is
+[xmip-core-abi](https://github.com/xmip-io/xmip-core-abi): the header is
 that repository's and so is its binding; what operates is this one's
 (ADR-0058, clause 1; ADR-0052, amendment 2026-11-16). The folder carries its
 own `global.json`, `nuget.config` and `Directory.Build.props`, as every

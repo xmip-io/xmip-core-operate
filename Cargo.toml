@@ -3,7 +3,7 @@ name = "xmip-core-operate"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-operate"
+repository = "https://github.com/xmip-io/xmip-core-operate"
 description = "What every operator surface calls, implemented once: the C ABI's operating exports over the runtime, xmip_operate.h, in the native library the surfaces load, and the designer's view and edits of cluster.xmip."
 publish.workspace = true
 

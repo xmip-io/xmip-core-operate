@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Xmip.Abi.Module;
 using Xmip.Operate;
@@ -30,6 +31,11 @@ public sealed class ProcessDeclaration : IDisposable
     /// unless what started it states otherwise.</summary>
     public const string Runtime = "runtime";
 
+    /// <summary>The key a process says what it is under, in a person's words:
+    /// <c>xmip-core-node</c>'s <c>DESCRIPTION</c> (ADR-0053, amendment
+    /// 2026-12-06).</summary>
+    public const string DescriptionKey = "description";
+
     private readonly RuntimeProcesses _processes;
 
     private ProcessDeclaration(string file, RuntimeProcesses processes)
@@ -51,6 +57,18 @@ public sealed class ProcessDeclaration : IDisposable
         string? word = configuration[PurposeKey];
 
         return string.IsNullOrWhiteSpace(word) ? Runtime : word;
+    }
+
+    /// <summary>What this program says it is: its entry assembly's title, as
+    /// its project states it in <c>AssemblyTitle</c> and Windows shows it as
+    /// the executable's description, so the declaration and the process list
+    /// agree; null where it states none.</summary>
+    public static string? Described()
+    {
+        string? title = Assembly.GetEntryAssembly()?
+            .GetCustomAttribute<AssemblyTitleAttribute>()?.Title;
+
+        return string.IsNullOrWhiteSpace(title) ? null : title;
     }
 
     /// <summary>
@@ -82,7 +100,11 @@ public sealed class ProcessDeclaration : IDisposable
             return null;
         }
 
-        XmipStatus status = processes.Declare(name, location, purpose, null, out string answer);
+        string? described = Described();
+        KeyValuePair<string, string>[]? said = described is null
+            ? null
+            : [new(DescriptionKey, described)];
+        XmipStatus status = processes.Declare(name, location, purpose, said, out string answer);
 
         if (status == XmipStatus.Invalid)
         {

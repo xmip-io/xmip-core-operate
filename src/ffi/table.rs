@@ -461,6 +461,20 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_built_before_the_bands_were_renumbered_is_refused() {
+        // Version 1 numbered the Topology's bands and columns otherwise; a
+        // surface built against it would draw one band as another (the
+        // estate code review, 2026-12-06).
+        let mut out = std::mem::MaybeUninit::<Operate>::uninit();
+
+        // SAFETY: `out` is writable; on refusal it is not written.
+        let code = unsafe { xmip_operate_v1(1, out.as_mut_ptr()) };
+
+        assert_eq!(abi::operate::XMIP_OPERATE_VERSION, 2);
+        assert_eq!(code, status::UNSUPPORTED);
+    }
+
+    #[test]
     fn a_table_handed_out_before_a_node_started_sees_it_afterwards() {
         let mut out = std::mem::MaybeUninit::<Operate>::uninit();
 

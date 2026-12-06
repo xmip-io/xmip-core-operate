@@ -28,6 +28,11 @@ public sealed class ProcessDeclarationTest
             Assert.Equal(@"D:\a ""b""\a-snapshot.xmip", standing.Location);
             Assert.Equal("test", standing.Purpose);
             Assert.Equal(Environment.ProcessId, standing.Pid);
+
+            // What the program says it is, its title, as Windows shows it.
+            string? described = ProcessDeclaration.Described();
+            Assert.NotNull(described);
+            Assert.Equal(described, standing.Said[ProcessDeclaration.DescriptionKey]);
         }
         finally
         {

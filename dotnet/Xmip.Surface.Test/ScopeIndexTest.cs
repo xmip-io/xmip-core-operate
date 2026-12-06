@@ -29,7 +29,7 @@ public sealed class ScopeIndexTest
         Leaf($"{Received}/receive/orders", HealthState.Fine),
         Leaf($"{Received}/receive/party", HealthState.Done, 95, "refused"),
         Leaf($"{Received}/process/approval", HealthState.Stressed, 55, "waiting"),
-        Leaf($"{Sent}/send/warehouse", HealthState.Paused, 30, "paused by ilian"),
+        Leaf($"{Sent}/send/warehouse", HealthState.Paused, 30, "paused by alice"),
         Leaf($"{Sent}/send/billing", HealthState.Fine),
     ];
 

@@ -56,7 +56,7 @@ public sealed class SubscriptionSurfaceTest
 
         foreach (SubscriptionAct act in Enum.GetValues<SubscriptionAct>())
         {
-            SubscriptionOperation declined = surface.Act(held, act, "ilian", caller: null);
+            SubscriptionOperation declined = surface.Act(held, act, "alice", caller: null);
             Assert.False(declined.Applied);
             Assert.Equal(ActOutcome.Refused, declined.Outcome);
             Assert.Equal(SnapshotOperator.NotActed, declined.Result);

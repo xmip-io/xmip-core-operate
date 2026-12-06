@@ -34,8 +34,9 @@
          why, and when this line goes. -->
     <NoWarn>$(NoWarn);IDE0380</NoWarn>
 
-    <!-- The cli publishes ahead-of-time. A model it carries must not need
-         anything the trimmer removes, and this asks the analyzers to say so. -->
+    <!-- Xmip.Operations on an iPhone is compiled ahead of time and trimmed.
+         A model it carries must not need anything the trimmer removes, and
+         this asks the analyzers to say so. -->
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 

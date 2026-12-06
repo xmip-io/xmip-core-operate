@@ -142,8 +142,8 @@ mod tests {
     }
 
     /// A Storage node and a receiving node read through the export stand as
-    /// observe lays them out: the receiving one left of the Storage one, on
-    /// the path row; and only what is shown is laid out.
+    /// observe lays them out: the receiving one on the path, Xmip Storage
+    /// beneath it in the storage band; and only what is shown is laid out.
     #[test]
     fn a_read_publication_stands_its_nodes_by_their_roles() {
         let cluster = configure::fixture::test_cluster();
@@ -211,12 +211,12 @@ mod tests {
             at(&format!("node/{storing}")),
             at(&format!("node/{receiving}")),
         );
-        assert_eq!((store.band, store.column), (band::PATH, column::STORAGE));
-        assert_eq!((take.band, take.column), (band::PATH, column::RECEIVING));
-        assert!(
-            take.x < store.x,
-            "the receiving column is left of Storage's"
+        assert_eq!(
+            (store.band, store.column),
+            (band::STORAGE, column::SPANNING)
         );
+        assert_eq!((take.band, take.column), (band::PATH, column::RECEIVING));
+        assert!(take.y < store.y, "Xmip Storage beneath the path");
 
         let shown = format!("node/{receiving}");
         let only = [borrow(&shown)];

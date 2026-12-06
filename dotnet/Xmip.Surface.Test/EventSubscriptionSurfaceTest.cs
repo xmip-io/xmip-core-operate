@@ -68,7 +68,7 @@ public sealed class EventSubscriptionSurfaceTest
 
         foreach (EventSubscriptionAct act in Enum.GetValues<EventSubscriptionAct>())
         {
-            EventSubscriptionOperation declined = surface.Act(held, act, "ilian", caller: null);
+            EventSubscriptionOperation declined = surface.Act(held, act, "alice", caller: null);
             Assert.False(declined.Applied);
             Assert.Equal(SnapshotOperator.NotActed, declined.Result);
         }
@@ -120,7 +120,7 @@ public sealed class EventSubscriptionSurfaceTest
         foreach (EventSubscriptionAct act in Enum.GetValues<EventSubscriptionAct>())
         {
             XmipStatus status = RuntimeLibrary.Rules.EventSubscriptions.Act(
-                ulong.MaxValue, EventSubscriptionOperation.Word(act), "ilian", out string said);
+                ulong.MaxValue, EventSubscriptionOperation.Word(act), "alice", out string said);
 
             Assert.True(status == XmipStatus.NotFound, $"{act}: {status} {said}");
         }

@@ -40,7 +40,7 @@ public sealed class MessageSurfaceTest : IDisposable
     [InlineData(MessageAct.Dismiss)]
     public void ASnapshotFindsTheNodeThatSendsThePortAndDeclinesTheAct(MessageAct act)
     {
-        MessageOperation declined = Over().Act(Port, Journey, act, "ilian", caller: null);
+        MessageOperation declined = Over().Act(Port, Journey, act, "alice", caller: null);
 
         Assert.False(declined.Applied);
         Assert.Equal(Sending, declined.Node);
@@ -51,9 +51,9 @@ public sealed class MessageSurfaceTest : IDisposable
     public void ASnapshotRefusesWhereTheScopeIsOnNoNodeOrNoJourneyIsNamed()
     {
         MessageOperation nowhere = Over().Act(
-            Cluster.Scope, Journey, MessageAct.Dismiss, "ilian", caller: null);
+            Cluster.Scope, Journey, MessageAct.Dismiss, "alice", caller: null);
         MessageOperation unnamed = Over().Act(
-            Port, string.Empty, MessageAct.Dismiss, "ilian", caller: null);
+            Port, string.Empty, MessageAct.Dismiss, "alice", caller: null);
 
         Assert.All([nowhere, unnamed], refused =>
         {

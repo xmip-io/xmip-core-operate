@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(entry["destination"], "the Send Port 'Out'");
         assert_eq!(entry["send_ports"], json!(["Out"]), "where its work goes");
 
-        pickup.act("billing", Act::Pause, "ilian").expect("paused");
+        pickup.act("billing", Act::Pause, "alice").expect("paused");
         let held = published(&pickup, storage.as_ref(), &[billing], "held");
         assert_eq!(held, Ok(1), "held, not picked up");
         let entry = listed_here()["subscriptions"][0].clone();
@@ -198,16 +198,16 @@ mod tests {
         );
 
         let refusal = pickup
-            .act("billing", Act::Remove, "ilian")
+            .act("billing", Act::Remove, "alice")
             .expect_err("refused");
         assert!(refusal.contains("TOML configuration"), "{refusal}");
         let refusal = pickup
-            .act("shipping", Act::Pause, "ilian")
+            .act("shipping", Act::Pause, "alice")
             .expect_err("refused");
         assert!(refusal.starts_with("REFUSED"), "{refusal}");
 
         pickup
-            .act("billing", Act::Resume, "ilian")
+            .act("billing", Act::Resume, "alice")
             .expect("resumed");
         let released = pickup.released(std::time::Duration::ZERO, 8);
         assert_eq!(released.len(), 1);
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(listed["subscriptions"], json!([]), "{listed}");
 
         let said = pickup
-            .act("onward", Act::Pause, "ilian")
+            .act("onward", Act::Pause, "alice")
             .expect_err("refused");
         assert!(said.contains("routes by no Subscription"), "{said}");
     }

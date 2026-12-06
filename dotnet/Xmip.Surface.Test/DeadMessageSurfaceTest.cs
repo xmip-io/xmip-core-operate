@@ -50,7 +50,7 @@ public sealed class DeadMessageSurfaceTest : IDisposable
             invoice.Declines);
 
         DeadMessageOperation declined =
-            surface.Act(invoice, DeadMessageAct.Replay, "ilian", caller: null);
+            surface.Act(invoice, DeadMessageAct.Replay, "alice", caller: null);
 
         Assert.False(declined.Applied);
         Assert.Equal(ActOutcome.Refused, declined.Outcome);

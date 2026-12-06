@@ -27,7 +27,7 @@ public sealed class ScopeTreeTest
         new($"{Received}/receive/orders", HealthState.Fine, 0, "", Now),
         new($"{Received}/receive/party", HealthState.Done, 95, "refused", Now.AddSeconds(-4)),
         new($"{Received}/process/approval", HealthState.Stressed, 55, "waiting", Now),
-        new($"{Sent}/send/warehouse", HealthState.Paused, 30, "paused by ilian", Now),
+        new($"{Sent}/send/warehouse", HealthState.Paused, 30, "paused by alice", Now),
         new($"{Sent}/send/billing", HealthState.Fine, 0, "", Now),
     ];
 
@@ -181,7 +181,7 @@ public sealed class ScopeTreeTest
 
         Assert.NotNull(worst);
         Assert.Equal(HealthState.Paused, worst.State);
-        Assert.Equal("paused by ilian", worst.Evidence);
+        Assert.Equal("paused by alice", worst.Evidence);
         Assert.Null(ScopeTree.WorstLeaf(Leaves, ScopeTree.Root + Processor));
     }
 
@@ -210,7 +210,7 @@ public sealed class ScopeTreeTest
         Assert.Equal(3, branches[0].Count);
         Assert.Equal("refused", branches[0].Worst.Evidence);
         Assert.Equal(Sender, branches[1].Label);
-        Assert.Equal("paused by ilian", branches[1].Worst.Evidence);
+        Assert.Equal("paused by alice", branches[1].Worst.Evidence);
     }
 
     [Fact]

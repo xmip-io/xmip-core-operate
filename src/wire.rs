@@ -154,10 +154,9 @@ pub(crate) fn from_wire_relation(value: i32) -> Option<Relation> {
 pub(crate) const fn wire_band(value: Band) -> i32 {
     match value {
         Band::Operation => band::OPERATION,
-        Band::Processing => band::PROCESSING,
         Band::Path => band::PATH,
-        Band::Standby => band::STANDBY,
         Band::Executing => band::EXECUTING,
+        Band::Storage => band::STORAGE,
         Band::Inside => band::INSIDE,
     }
 }
@@ -167,7 +166,7 @@ pub(crate) const fn wire_column(value: Column) -> i32 {
     match value {
         Column::TxParty => column::TX_PARTY,
         Column::Receiving => column::RECEIVING,
-        Column::Storage => column::STORAGE,
+        Column::Processing => column::PROCESSING,
         Column::Sending => column::SENDING,
         Column::RxParty => column::RX_PARTY,
         Column::Spanning => column::SPANNING,
@@ -299,11 +298,7 @@ mod tests {
         assert_eq!(from_wire_relation(7), None);
         let bands: Vec<i32> = Band::ALL.into_iter().map(wire_band).collect();
         let columns: Vec<i32> = Column::ALL.into_iter().map(wire_column).collect();
-        assert_eq!(
-            bands,
-            [0, 1, 2, 3, 4, 5],
-            "the header numbers them in order"
-        );
+        assert_eq!(bands, [0, 1, 2, 3, 4], "the header numbers them in order");
         assert_eq!(
             columns,
             [0, 1, 2, 3, 4, 5],

@@ -35,7 +35,7 @@ public sealed class RuntimeEventSubscriptionsTest
             entry => entry.Scope == audited.Scope);
         Assert.Equal(
             XmipStatus.NotFound,
-            Rules.EventSubscriptions.Act(ulong.MaxValue, "pause", "ilian", out string said));
+            Rules.EventSubscriptions.Act(ulong.MaxValue, "pause", "alice", out string said));
         Assert.StartsWith("REFUSED", said, StringComparison.Ordinal);
     }
 

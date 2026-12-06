@@ -145,9 +145,9 @@ public sealed class RuntimePublicationsTest
     /// What a node declares, its place in <c>[storage] nodes</c> and how a
     /// link's ends are related cross whole, and where each thing beneath a
     /// focus stands is the runtime's layout, asked while the handle is open:
-    /// by role, the receiving node left of the Storage node on the path, the
-    /// later-listed Storage node below the first, and a node of the cluster
-    /// laid out beneath its cluster, never at the top.
+    /// by role, the receiving node on the path, Xmip Storage beneath it with
+    /// the later-listed Storage node right of the first, and a node of the
+    /// cluster laid out beneath its cluster, never at the top.
     /// </summary>
     [Fact]
     public void RolesPlacesAndRelationsCrossAndTheLayoutIsTheRuntimes()
@@ -210,10 +210,11 @@ public sealed class RuntimePublicationsTest
         TopologyPlace standby = beneath.Single(place => place.Id == $"node/{later}");
         Assert.Equal(
             (TopologyBand.Path, TopologyColumn.Receiving), (take.Band, take.Column));
-        Assert.Equal((TopologyBand.Path, TopologyColumn.Storage), (store.Band, store.Column));
-        Assert.Equal(TopologyBand.Standby, standby.Band);
-        Assert.True(take.X < store.X, "the receiving column is left of Storage's");
-        Assert.True(store.Y < standby.Y, "a standby stands below its primary");
+        Assert.Equal(
+            (TopologyBand.Storage, TopologyColumn.Spanning), (store.Band, store.Column));
+        Assert.Equal(TopologyBand.Storage, standby.Band);
+        Assert.True(take.Y < store.Y, "Xmip Storage stands beneath the path");
+        Assert.True(store.X < standby.X, "a standby stands right of its primary");
         Assert.All(beneath, place => Assert.InRange(place.X, 0D, 1D));
         Assert.All(beneath, place => Assert.InRange(place.Y, 0D, 1D));
         Assert.Empty(drawn.PlacesAt($"node/{Receiver}"));

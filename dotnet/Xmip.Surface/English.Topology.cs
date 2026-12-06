@@ -91,8 +91,8 @@ public static partial class English
     /// publisher counted and the rate it stated, or — for a link configured
     /// and never used — that nothing has passed, so a path with no traffic is
     /// seen as such rather than as a zero. A link a relation explains says
-    /// the relation first — <c>copies to · 48,213 · 310/s</c>, <c>writes into ·
-    /// configured · no traffic observed</c> — and traffic no relation explains
+    /// the relation first — <c>copies to · 48,213 · 310/s</c>, <c>hands work to
+    /// · configured · no traffic observed</c> — and traffic no relation explains
     /// says the figure alone (ADR-0052, amendment 2026-11-13).</summary>
     public static string Traffic(CommunicationLink link)
     {

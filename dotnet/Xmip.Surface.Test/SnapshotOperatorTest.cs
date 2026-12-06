@@ -192,7 +192,7 @@ public sealed class SnapshotOperatorTest
     {
         SnapshotOperator surface = new(Fixture);
 
-        string paused = surface.PauseScope(ScopeTree.Root, "ilian", caller: null);
+        string paused = surface.PauseScope(ScopeTree.Root, "alice", caller: null);
         string resumed = surface.ResumeScope(ScopeTree.Root, caller: null);
 
         Assert.Contains("cannot be paused", paused, StringComparison.Ordinal);

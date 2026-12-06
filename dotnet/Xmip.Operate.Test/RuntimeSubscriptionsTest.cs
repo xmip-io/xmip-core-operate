@@ -32,7 +32,7 @@ public sealed class RuntimeSubscriptionsTest
             + $"[[subscriptions]]\nnode = \"{Node}\"\nname = \"structured\"\n"
             + "application = \"RoundTrip\"\nfilter = \"MessageType = 'json'\"\n"
             + "destination = \"the Send Port 'RoundTripOut'\"\nstate = \"paused\"\n"
-            + "by = \"ilian\"\npicked_up = 7\nheld = 5\n";
+            + "by = \"alice\"\npicked_up = 7\nheld = 5\n";
 
         Publication read = Rules.Publications.Read(text, out _)
             ?? throw new InvalidOperationException("no publication");
@@ -41,7 +41,7 @@ public sealed class RuntimeSubscriptionsTest
         Assert.Equal(
             (Node, "structured", true, 5ul, 7ul),
             (held.Node, held.Name, held.Paused, held.Held, held.PickedUp));
-        Assert.Equal(("RoundTrip", "ilian"), (held.Application, held.By));
+        Assert.Equal(("RoundTrip", "alice"), (held.Application, held.By));
         Assert.Empty(read.EventSubscriptions.EventSubscriptions);
     }
 

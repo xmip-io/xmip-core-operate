@@ -28,7 +28,7 @@ public sealed class SurfaceChoiceTest : IDisposable
     [Fact]
     public void WhoPausedIsTheNameStatedElseThisUser()
     {
-        Assert.Equal("ilian", ScopeOperation.Who(" ilian "));
+        Assert.Equal("alice", ScopeOperation.Who(" alice "));
         Assert.Equal(Environment.UserName, ScopeOperation.Who(null));
         Assert.Equal(Environment.UserName, ScopeOperation.Who(" "));
     }

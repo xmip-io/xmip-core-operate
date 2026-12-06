@@ -209,7 +209,7 @@ mod tests {
             xmip_event_subscription_act_v1(
                 id,
                 borrow(word),
-                borrow("ilian"),
+                borrow("alice"),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,

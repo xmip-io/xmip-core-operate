@@ -1,7 +1,8 @@
 # xmip-core-operate
 
 What every operator surface calls, implemented once (ADR-0058, amendment
-2026-11-16): the C ABI's operating exports, `include/xmip_operate.h` in
+2026-11-16): the C application binary interface's (ABI's) operating
+exports, `include/xmip_operate.h` in
 [xmip-core-abi](https://github.com/xmip-io/xmip-core-abi), over
 [xmip-core-runtime](https://github.com/xmip-io/xmip-core-runtime), in
 the native library the command line, the PowerShell module, the GUIs, the
@@ -97,8 +98,9 @@ the declarations `Xmip.Abi` binds in
 that repository's and so is its binding; what operates is this one's
 (ADR-0058, clause 1; ADR-0052, amendment 2026-11-16). The folder carries its
 own `global.json`, `nuget.config` and `Directory.Build.props`, as every
-.NET repository does, and the cli, the PowerShell module and the GUI
-reference `Xmip.Surface` by project path inside the composed estate.
+.NET repository does, and the PowerShell module and the GUI reference
+`Xmip.Surface` by project path inside the composed estate; the command line
+is Rust and calls `surface` directly.
 
 ### The Operate model
 
@@ -132,8 +134,8 @@ runtime's one reader and brings back a `Publication` — its records, counts,
 topology (its values the header's, `Xmip.Abi`'s `Topology.cs`) and run (ADR-0052, amendments
 2026-09-24), and what each topology kind, origin, pattern and relation is called
 (`Words`, a `TopologyWord` of the word a publication writes and the name a
-person reads, `observe::topology`'s; ADR-0052, amendment 2026-09-25). Since
-2026-11-13 a `TopologyNode` says the `Roles` a node of the cluster declares
+person reads, `observe::topology`'s; ADR-0052, amendment 2026-09-25). A
+`TopologyNode` says the `Roles` a node of the cluster declares
 and a Storage node its `Place` in `[storage] nodes`, a `CommunicationLink`
 its `Relation` — how its two ends are related by their roles, never their
 names (`TopologyRelation`) — and the snapshot carries `Places`, where each
@@ -255,7 +257,8 @@ halves around the keeper's signature, every build carrying them, and
 `RuntimeRemotes.OpenKept` (section 17's `xmip_remote_open_kept_v1`) reaches a
 node presenting the chain with the keeper signing each handshake through a
 callback. `Xmip.Surface`'s `OperatorCertificate` writes their files once,
-for `xmip certificate` and `New-XmipCertificate`, and makes a request
+for `New-XmipCertificate` and the desktop, as `operate::certificate` does
+for `xmip certificate`, and makes a request
 over a keeper's key and keeps the chain signed for it (`RequestKept`,
 `Keep`, `KeepAnchors`); `IOperatorKeeper` is the one interface each
 platform's keeper implements, and `SecureSurface` names a keeper's key where a
@@ -264,13 +267,13 @@ host's document names a `Certificate` and no `PrivateKey`. Section 22 is
 certificate from the cluster's own authority kept in a folder, made there
 where none is, written as `node.pem`, `node.key` and `anchors.pem`
 (`NodeIssued`), which `Xmip.Surface`'s `NodeCertificate` calls for
-`xmip certificate --node` and `New-XmipCertificate -Node` (ADR-0015,
+`New-XmipCertificate -Node`, as section 22's Rust does for `xmip certificate --node` (ADR-0015,
 amendment 2026-10-21). Section 23 is `RuntimeCertificates.Authority`, a node's
 build only: an act on the cluster's authority kept in a folder — set up,
 inspect, revoke, export, back up — or on a node's certificate carried across
 an air gap — request, sign, import, read — its arguments and answer JSON,
 which `Xmip.Surface`'s `AuthorityCertificate` reads into records for
-`xmip certificate`, `New-` and `Get-XmipCertificate` and the desktop's
+`New-` and `Get-XmipCertificate` and the desktop's
 Authority page (ADR-0034, amendment 2026-10-22). Section 21 — a
 web host's secure surface, protected by Xmip itself (ADR-0009, amendment
 2026-10-21) — is `RuntimeRules.Hosting` (`RuntimeSecureSurface`), a node's
@@ -296,8 +299,8 @@ validated, saved and planned with every step audited (`RuntimeCommands`) —
 is `Xmip.Surface`'s too, beneath the page. Section 12 — the
 technologies the runtime carries and what each declares a Location may set —
 is `RuntimeRules.Catalogue` (`RuntimeCatalogue`): `TryRead` brings back the
-header's JSON, every technology or the one named, for the desktop editor's
-Location form. Section 13 — a System Process declared (ADR-0053) — is
+header's JSON, every technology or the one named; no .NET surface reads it
+yet. Section 13 — a System Process declared (ADR-0053) — is
 `RuntimeRules.Processes` (`RuntimeProcesses`): `Declare` has the runtime write
 the calling process's declaration and answers the file, or the node's
 refusal of a purpose that is no word; `Read` brings back the declarations
@@ -334,25 +337,27 @@ test assemblies load.
 
 ### What every .NET surface shares
 
-`dotnet/Xmip.Surface` (ADR-0052) is the one implementation behind all four
-operator surfaces; the GUI hosts, the cli and the PowerShell module are thin
-faces over it.
+`dotnet/Xmip.Surface` (ADR-0052) is the one .NET implementation behind the
+operator surfaces: the GUI hosts and the PowerShell module are thin faces
+over it, and each of its rules is the runtime's, asked through the C ABI, so
+the command line, calling the same rules in Rust, says the same.
 
 #### What each source answers
 
 A face reads one of three sources, chosen by `Surface = "local" |
 "snapshot" | "remote"` in its `[Xmip]` table, or by `--remote`, then
-`--local`, then `--snapshot` on a line (`SurfaceChoice`); `--runtime` names
-the library every one calls the runtime through and chooses none. They do
-not answer alike, and an operator reading a view should know which one it
-is:
+`--local`, then `--snapshot` on a line (`SurfaceChoice`); the runtime
+library a face calls through is found by `RuntimeLibrary`'s one rule and
+chooses none. They do not answer alike, and an operator reading a view
+should know which one it is:
 
 | | `local` (`LocalOperator`) | `snapshot` (`SnapshotOperator`) | `remote` (`RemoteOperator`) |
 | --- | --- | --- | --- |
 | Reads | a node's publication on this machine, over gRPC to its operate listener's local endpoint — a named pipe on Windows, a Unix domain socket elsewhere (section 17) | a node's published `snapshot.xmip` | a node's publication on another machine, over gRPC to its operate listener in Xmip's mutual TLS (section 17) |
 | Topology | the node's publication's | the publication's, where it carries one | the node's publication's |
 | Failed Messages | what the node's publication carries: each Port's count and its oldest hundred; Unlisted while the node is unreachable | Listed: each Port's count and its oldest hundred; Unlisted with no file read | as local |
-| A failed Message's Retry or Dismiss; a Subscription's or an Event subscription's pause and resume; a Dead Message's Replay | asked of the node, which takes it as the user this process runs as behind the role its `[operate]` grants (section 18's gate), applies it at once and audits it; refused in its words otherwise | submitted as an order where the publication says its node takes them, taken within a round; declined where it names none | as local, the act the certificate's subject's |
+| A failed Message's Retry or Dismiss; a Subscription's pause and resume; a Dead Message's Replay | asked at the node's door as the user this process runs as, behind the role its `[operate]` grants (section 18's gate), written to Xmip Storage and taken by the node that owns what it acts on, which audits it: *taken*, *asked* where that node has not taken it yet, or refused in its words (ADR-0014, amendment 2026-11-13) | declined: a snapshot is never acted on | as local, the act the certificate's subject's |
+| An Event subscription's pause, resume and remove | asked at the node's door as above, and refused by the node: the hub that holds it is another process's (open problem 303) | declined | as local |
 | A scope's pause and resume | declined: a node's operate listener takes the acts on what it publishes, not a scope's pause | declined: a snapshot cannot be paused | declined, as local |
 
 *Listed* is an
@@ -421,7 +426,8 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
 - **Event subscriptions.** `IOperatorSurface.EventSubscriptions` lists what
   the nodes' hubs hold and `IOperatorSurface.Act` pauses, resumes or removes
   one (`EventSubscriptionAct`, answered as an `EventSubscriptionOperation`),
-  reached the same three ways. `EventSubscriptionQuery` is their one drill,
+  asked at a node's door, where the node refuses it today (open problem
+  303). `EventSubscriptionQuery` is their one drill,
   pattern and order (ADR-0065, amendments 2026-09-29 and 2026-09-30), and
   `EventSubscriptionQuery.Unheard` and `Line` the one selection and wording
   of the members the nodes there do not hear — *RX1: not hearing
@@ -466,8 +472,9 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   screen's tooltip (`English.MoodTooltip`).
 - **Following.** `SurfaceFollow`, the one follow: the answer now, then a new
   one whenever the publication advances and the answer changed, a wildcard
-  matched again at every notice, until cancelled — `xmip --follow` and
-  `Get-XmipHealth -Follow` / `Get-XmipScope -Follow` run it.
+  matched again at every notice, until cancelled —
+  `Get-XmipHealth -Follow` and `Get-XmipScope -Follow` run it, as
+  `xmip --follow` runs the same follow in Rust.
 - **What a cluster is called.** `ClusterNamed` for how every surface shows
   a cluster: the short name the publication's `[cluster]` says, else the
   cluster's name its file declares, and the tooltip beside it, the runtime's
@@ -539,15 +546,16 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   .NET program and the estate's script module — each
   a call into `xmip_audit_v1` and never a record of its own; and
   `Read(AuditQuery)`, every .NET surface's read of the records back — the
-  Audit view, `xmip audit` and `Get-XmipAudit` — through
+  Audit view and `Get-XmipAudit`, as `xmip audit` reads by `audit_read` — through
   `xmip_audit_read_v1` (ADR-0062, amendment 2026-09-29), `AuditQuery.Verify`
   asking each writer's audit chain walked (ADR-0070 clause 5); and
   `Unreached`, the refusal that says why when the runtime's library cannot
   be loaded at all: .NET writes no operating system's log of its own, and
   reaches it through `xmip_audit_v1` alone.
 - **Reports.** `ReportCatalog`, every .NET surface's one list of every
-  Report and one opened (ADR-0072, amendment 2026-11-10) — `xmip report`,
-  `Get-XmipReport` and the Reports view — over section 25: `List` reads the
+  Report and one opened (ADR-0072, amendment 2026-11-10) — `Get-XmipReport`
+  and the Reports view, as `xmip report` reads `runtime::report` in Rust —
+  over section 25: `List` reads the
   `ReportListing`, the kinds' words (`ReportKindWords`, *Report* and
   *Probing report*, the runtime's) and a `ReportEntry` for each Report, its kind and
   its kind's words (`Words`, set once as the list is read), whether it is

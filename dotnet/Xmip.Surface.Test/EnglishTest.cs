@@ -197,10 +197,10 @@ public sealed class EnglishTest
                 Relation = TopologyRelation.CopiesTo,
             }));
         Assert.Equal(
-            "writes into · configured · no traffic observed",
+            "hands work to · configured · no traffic observed",
             English.Traffic(Link(TopologyOrigin.Configured, 0, 0) with
             {
-                Relation = TopologyRelation.WritesInto,
+                Relation = TopologyRelation.HandsWorkTo,
             }));
         Assert.Equal(
             "40 · 12/s",

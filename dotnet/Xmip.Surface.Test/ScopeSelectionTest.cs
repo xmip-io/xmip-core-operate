@@ -21,7 +21,7 @@ public sealed class ScopeSelectionTest
     // name the receiving node's is a prefix of.
     private static readonly string Receiver = Test.WithRole("receiving");
     private static readonly string Longer = $"{Receiver}2";
-    private static readonly string Processor = Test.WithRole("processing");
+    private static readonly string Processor = Test.WithRole("work-processing");
     private static readonly string Sender = Test.WithRole("sending");
     private static readonly string Nodes = $"{Test.Scope}/node";
 

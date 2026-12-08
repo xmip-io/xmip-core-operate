@@ -208,7 +208,7 @@ mod tests {
         );
         let views = Views::of(&text)
             .expect("reads")
-            .offering(None, &["executing"]);
+            .offering(None, &["work-processing"]);
         let entry = |kind: &str, name: &str| {
             let view = views
                 .views
@@ -236,7 +236,7 @@ mod tests {
             .iter()
             .find(|o| o.key == "roles")
             .expect("roles");
-        assert_eq!(roles.choices, ["executing"]);
+        assert_eq!(roles.choices, ["work-processing"]);
         let location = entry("receive-location", "OrdersIn");
         let depth = location.offered.iter().find(|o| o.key == "depth");
         assert!(depth.is_none(), "written");

@@ -8,7 +8,7 @@
 # The names below are the test cluster's, the Reference Environment's (ADR-0056,
 # amendment 2026-10-03; ADR-0028, amendment 2026-11-28), and a test reads them
 # from there. They are configuration and nothing more (ADR-0053): a node's name is not a
-# criterion, and the node called EX1 proves it by declaring two stages and
+# criterion, and the node called WP1 proves it by declaring two stages and
 # serving one. Capability is what a node could do (ADR-0056),
 # never what its name looks like and never what it happened to do this round.
 
@@ -23,10 +23,10 @@ evidence = "declares receiving; Node capabilities online; authentication and run
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE/node/EX1/capability"
+scope = "xmip:///CRE/node/WP1/capability"
 state = "fine"
 severity = 0
-evidence = "declares processing,sending; no Node capability; authentication and runtime capability are not modeled"
+evidence = "declares work-processing,sending; no Node capability; authentication and runtime capability are not modeled"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
@@ -65,7 +65,7 @@ evidence = "3/3 rounds passed"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE/node/EX1/process/tcp/json"
+scope = "xmip:///CRE/node/WP1/process/tcp/json"
 state = "fine"
 severity = 0
 evidence = "3/3 rounds passed"
@@ -95,7 +95,7 @@ scope = "xmip:///CRE/node/RX1/receive"
 [[counts]]
 counted = "journeys"
 value = 6
-scope = "xmip:///CRE/node/EX1/process"
+scope = "xmip:///CRE/node/WP1/process"
 
 [[counts]]
 counted = "messages"
@@ -105,8 +105,8 @@ scope = "xmip:///CRE/node/TX1/send"
 [run]
 cluster = "CRE"
 tests = ["RoundTrip"]
-nodes = ["RX1", "EX1", "TX1"]
-roles = ["RX1=receiving", "EX1=processing+sending", "TX1=sending"]
+nodes = ["RX1", "WP1", "TX1"]
+roles = ["RX1=receiving", "WP1=work-processing+sending", "TX1=sending"]
 capabilities = ["RX1=online"]
 stress = "realistic"
 
@@ -179,37 +179,37 @@ activity = 0.0
 evidence = "3/3 rounds passed"
 
 [[topology.nodes]]
-id = "node/EX1"
+id = "node/WP1"
 parent = "cluster"
-label = "EX1"
+label = "WP1"
 kind = "node"
-scope = "xmip:///CRE/node/EX1"
+scope = "xmip:///CRE/node/WP1"
 state = "fine"
 origin = "both"
 load = 0.0
 activity = 1.5
 evidence = "3/3 rounds passed"
-roles = "processing,sending"
+roles = "work-processing,sending"
 
 [[topology.nodes]]
-id = "node/EX1/process"
-parent = "node/EX1"
+id = "node/WP1/process"
+parent = "node/WP1"
 label = "process"
 kind = "stage"
-scope = "xmip:///CRE/node/EX1/process"
+scope = "xmip:///CRE/node/WP1/process"
 state = "fine"
 origin = "both"
 load = 0.0
 activity = 1.5
 evidence = "3/3 rounds passed"
 
-# Declared and not yet reported on: drawn because EX1 declared it (ADR-0056).
+# Declared and not yet reported on: drawn because WP1 declared it (ADR-0056).
 [[topology.nodes]]
-id = "node/EX1/send"
-parent = "node/EX1"
+id = "node/WP1/send"
+parent = "node/WP1"
 label = "send"
 kind = "stage"
-scope = "xmip:///CRE/node/EX1/send"
+scope = "xmip:///CRE/node/WP1/send"
 state = "working"
 origin = "configured"
 load = 0.0
@@ -290,22 +290,22 @@ state = "holding"
 origin = "both"
 load = 0.0
 activity = 1.5
-evidence = "is delivered to by EX1, TX1; worst at TX1 over tcp: 2/3 rounds passed, 1 failed"
+evidence = "is delivered to by WP1, TX1; worst at TX1 over tcp: 2/3 rounds passed, 1 failed"
 
 # Every pair the roster configures a handoff between, and the hops delivered
 # over each (the owner, 2026-09-25: configured traffic and its usage): RX1 to
-# EX1 and EX1 to TX1 are configured and used, EX1's own process to its send stage
+# WP1 and WP1 to TX1 are configured and used, WP1's own process to its send stage
 # is configured and has carried nothing. The rate is the rise per second over
 # the roll's window, and each drawn thing's activity what moved through it per
 # second, as the window states it from these links and the counts beneath it
 # (ADR-0052, amendment 2026-11-10): 1.5 on every thing a used link runs into
 # or out of, on their nodes and on the cluster, and 0 on the endpoints, which
-# have nothing counted beneath them, and on EX1's send stage, whose links
+# have nothing counted beneath them, and on WP1's send stage, whose links
 # carried nothing.
 [[topology.links]]
-id = "handoff/RX1/receive/EX1/process"
+id = "handoff/RX1/receive/WP1/process"
 from = "node/RX1/receive"
-to = "node/EX1/process"
+to = "node/WP1/process"
 pattern = "send-receive"
 origin = "both"
 protocol = "handoff"
@@ -315,12 +315,12 @@ rate = 1.5
 latency_ms = 0.0
 progress = 0.0
 attempts = 0
-evidence = "6 handoffs RX1 to EX1; worst leaf at either end: 3/3 rounds passed"
+evidence = "6 handoffs RX1 to WP1; worst leaf at either end: 3/3 rounds passed"
 
 [[topology.links]]
-id = "handoff/EX1/process/EX1/send"
-from = "node/EX1/process"
-to = "node/EX1/send"
+id = "handoff/WP1/process/WP1/send"
+from = "node/WP1/process"
+to = "node/WP1/send"
 pattern = "send-receive"
 origin = "configured"
 protocol = "handoff"
@@ -330,11 +330,11 @@ rate = 0.0
 latency_ms = 0.0
 progress = 0.0
 attempts = 0
-evidence = "configured EX1 to EX1; no handoff observed yet; worst leaf at either end: 3/3 rounds passed"
+evidence = "configured WP1 to WP1; no handoff observed yet; worst leaf at either end: 3/3 rounds passed"
 
 [[topology.links]]
-id = "handoff/EX1/process/TX1/send"
-from = "node/EX1/process"
+id = "handoff/WP1/process/TX1/send"
+from = "node/WP1/process"
 to = "node/TX1/send"
 pattern = "send-receive"
 origin = "both"
@@ -345,7 +345,7 @@ rate = 1.5
 latency_ms = 0.0
 progress = 0.0
 attempts = 0
-evidence = "6 handoffs EX1 to TX1; worst leaf at either end: 2/3 rounds passed, 1 failed"
+evidence = "6 handoffs WP1 to TX1; worst leaf at either end: 2/3 rounds passed, 1 failed"
 
 [[topology.links]]
 id = "party/sending/party-x/RX1"
@@ -363,8 +363,8 @@ attempts = 0
 evidence = "party-x sends into RX1 over 2 transports; worst over file: 3/3 rounds passed"
 
 [[topology.links]]
-id = "party/receiving/party-x/EX1"
-from = "node/EX1/send"
+id = "party/receiving/party-x/WP1"
+from = "node/WP1/send"
 to = "party/receiving/party-x"
 pattern = "send-receive"
 origin = "configured"
@@ -375,7 +375,7 @@ rate = 0.0
 latency_ms = 0.0
 progress = 0.0
 attempts = 0
-evidence = "EX1 delivers to party-x; no transport reported yet"
+evidence = "WP1 delivers to party-x; no transport reported yet"
 
 [[topology.links]]
 id = "party/receiving/party-x/TX1"

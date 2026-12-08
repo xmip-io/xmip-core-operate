@@ -18,7 +18,7 @@ public sealed class ScopeTreeTest
     // directly beneath the root, the shape of a node's own publication.
     private static readonly string Receiver = Cluster.WithRole("receiving");
     private static readonly string Sender = Cluster.WithRole("sending");
-    private static readonly string Processor = Cluster.WithRole("processing");
+    private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Received = ScopeTree.Root + Receiver;
     private static readonly string Sent = ScopeTree.Root + Sender;
 

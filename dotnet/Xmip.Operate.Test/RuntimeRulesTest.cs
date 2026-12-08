@@ -43,7 +43,7 @@ public sealed class RuntimeRulesTest
     // receiving node's that carries what is not ASCII across; and the
     // receiving node directly beneath the root and beneath its cluster.
     private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Processor = Cluster.WithRole("processing");
+    private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Sender = Cluster.WithRole("sending");
     private static readonly string Wide = $"{Receiver}ö";
     private static readonly string Top = $"xmip:///{Receiver}";
@@ -112,16 +112,17 @@ public sealed class RuntimeRulesTest
     {
         Assert.Equal(["receive", "process", "send"], Rules.StageWords);
         Assert.Equal(
-            ["operational", "monitoring", "receiving", "processing", "sending", "executing",
+            ["operational", "monitoring", "receiving", "work-processing", "sending",
                 "development", "storage"],
             Rules.RoleWords);
         Assert.Equal(
             ["receiving", "sending"], Rules.Declared(" sending + receiving ", out string none));
         Assert.Empty(none);
-        Assert.Equal(["executing"], Rules.Declared("sending,receiving,processing", out _));
+        Assert.Equal(
+            ["receiving", "work-processing", "sending"],
+            Rules.Declared("sending,receiving,work-processing", out _));
         Assert.Empty(Rules.Declared(string.Empty, out _));
-        Assert.Equal(["process"], Rules.RoleStages("processing"));
-        Assert.Equal(Rules.StageWords, Rules.RoleStages("executing"));
+        Assert.Equal(["process"], Rules.RoleStages("work-processing"));
         Assert.Empty(Rules.RoleStages("monitoring"));
         Assert.Empty(Rules.RoleStages("storage"));
         Assert.Empty(Rules.RoleStages("process"));
@@ -129,7 +130,7 @@ public sealed class RuntimeRulesTest
         Assert.Empty(Rules.Declared("Sending+relay", out string refusal));
         Assert.Equal(
             "REFUSED: no role is called Sending, relay; a node declares operational, " +
-            "monitoring, receiving, processing, sending, executing, development, storage, or " +
+            "monitoring, receiving, work-processing, sending, development, storage, or " +
             "nothing at all.",
             refusal);
 
@@ -141,9 +142,8 @@ public sealed class RuntimeRulesTest
 
     /// <summary>What a node's roles say it is for crosses as
     /// <c>node::NodeRole::purpose</c> says it — each role with its meaning, one
-    /// per line, in declaration order, the stage roles together said as
-    /// executing — and a word that is no role is answered with its
-    /// refusal.</summary>
+    /// per line, in the order a declaration is said in — and a word that is
+    /// no role is answered with its refusal.</summary>
     [Fact]
     public void APurposeCrossesWholeAndAStrangerIsRefused()
     {
@@ -153,13 +153,16 @@ public sealed class RuntimeRulesTest
         Assert.StartsWith("operational: ", lines[0], StringComparison.Ordinal);
         Assert.StartsWith("monitoring: ", lines[1], StringComparison.Ordinal);
         Assert.Equal("declares no role", Rules.Purpose(string.Empty));
-        Assert.StartsWith("executing: ", Rules.Purpose("sending+receiving+processing"),
-            StringComparison.Ordinal);
+        Assert.Equal(
+            ["receiving", "work-processing", "sending"],
+            Rules.Purpose("sending+receiving+work-processing").Split('\n')
+                .Select(line => line[..line.IndexOf(':', StringComparison.Ordinal)]));
 
         string[] every = Rules.Purpose(string.Join(',', Rules.RoleWords)).Split('\n');
 
         Assert.Equal(
-            ["operational", "monitoring", "executing", "development", "storage"],
+            ["operational", "monitoring", "receiving", "work-processing", "sending",
+                "development", "storage"],
             every.Select(line => line[..line.IndexOf(':', StringComparison.Ordinal)]));
         Assert.StartsWith("REFUSED: no role is called relay", Rules.Purpose("relay"),
             StringComparison.Ordinal);
@@ -256,9 +259,9 @@ public sealed class RuntimeRulesTest
         Assert.Empty(refused.Roles);
         Assert.StartsWith("REFUSED:", refused.Refusal, StringComparison.Ordinal);
 
-        DeclaredCapability entry = Rules.Entry($" {Processor} =processing+sending");
+        DeclaredCapability entry = Rules.Entry($" {Processor} =work-processing+sending");
         Assert.Equal(Processor, entry.Node);
-        Assert.Equal(["processing", "sending"], entry.Roles);
+        Assert.Equal(["work-processing", "sending"], entry.Roles);
         Assert.Empty(Rules.Entry(Sender).Roles);
         Assert.Equal(Sender, Rules.Entry($"{Sender}=relay").Node);
         Assert.NotEmpty(Rules.Entry($"{Sender}=relay").Refusal);

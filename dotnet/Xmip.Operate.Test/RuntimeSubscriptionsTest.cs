@@ -12,8 +12,8 @@ public sealed class RuntimeSubscriptionsTest
 {
     private static readonly TestCluster Cluster = TestCluster.Read();
 
-    // The test cluster's processing node, by what it declares.
-    private static readonly string Processor = Cluster.WithRole("processing");
+    // The test cluster's work processing node, by what it declares.
+    private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Node = $"{Cluster.Scope}/node/{Processor}";
 
     private static RuntimeRules Rules => RuntimeRulesTest.Rules;

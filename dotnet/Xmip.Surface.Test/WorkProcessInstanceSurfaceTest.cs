@@ -18,7 +18,7 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
 
     // The test cluster's processing and receiving nodes, by what each declares.
     private static readonly string Processing =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("processing")}";
+        $"{Cluster.Scope}/node/{Cluster.WithRole("work-processing")}";
     private static readonly string Receiving =
         $"{Cluster.Scope}/node/{Cluster.WithRole("receiving")}";
 
@@ -96,7 +96,7 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
         scratch.Dispose();
     }
 
-    // Order in parts on the processing node: one Instance waiting, one failed
+    // Order in parts on the work processing node: one Instance waiting, one failed
     // by a Message that waits in its queue; Returns on the receiving node.
     private SnapshotOperator Over()
     {

@@ -10,9 +10,9 @@ namespace Xmip.Surface;
 /// its machine may be assumed (amendment 2026-11-24) — and the evidence it
 /// published saying so. Its
 /// roles are the one declaration of what it is for and which stages of the
-/// message path it serves — receiving, processing, sending, executing (all
-/// three in one process), operational, monitoring, development, storage
-/// (ADR-0056, amendments 2026-10-01). Nothing here is inferred from a node's name —
+/// message path it serves — receiving, work-processing, sending (all three
+/// declared, one process), operational, monitoring, development, storage
+/// (ADR-0056, amendment 2026-12-08). Nothing here is inferred from a node's name —
 /// ADR-0056 clause 1, and the owner on 2026-09-19 when a rig read a stage out
 /// of a first letter: <i>a name is not a criterion</i>.
 /// </summary>
@@ -43,7 +43,7 @@ public sealed record NodeCapability(
     public bool Said => Node.Length > 0;
 
     /// <summary>The roles as <c>--role</c> and <c>[run]</c> write them:
-    /// <c>receiving+processing</c>, or the empty string when none is
+    /// <c>receiving+work-processing</c>, or the empty string when none is
     /// declared.</summary>
     public string Words => Text("words");
 
@@ -72,9 +72,9 @@ public sealed record NodeCapability(
     public string Origin => Text("origin");
 
     /// <summary>What every surface says of one node, in one phrase:
-    /// <c>receiving+processing · online, erp-direct</c>. A node declaring no role says so
-    /// in words, because declaring none is a choice and not an absence. A
-    /// refused declaration says its refusal instead.</summary>
+    /// <c>receiving+work-processing · online, erp-direct</c>. A node declaring
+    /// no role says so in words, because declaring none is a choice and not an
+    /// absence. A refused declaration says its refusal instead.</summary>
     public string Line()
     {
         return Text("line");
@@ -133,11 +133,10 @@ public sealed record NodeCapability(
     }
 
     /// <summary>
-    /// The roles a value names, each at most once and in declaration order,
-    /// receiving, processing and sending together said as executing, their
-    /// sum: <c>node::NodeRole::declared</c>, called in the runtime — words
-    /// separated by commas or <c>+</c>, each exact lowercase only (the owner,
-    /// 2026-09-24). Any other word refuses the whole value: no roles, and
+    /// The roles a value names, each at most once and in the order a
+    /// declaration is said in: <c>node::NodeRole::declared</c>, called in the
+    /// runtime — words separated by commas or <c>+</c>, each exact lowercase
+    /// only (the owner, 2026-09-24). Any other word refuses the whole value: no roles, and
     /// <paramref name="refusal"/> is the REFUSED sentence naming every such
     /// word (ADR-0055). The one parse every surface and the estate's
     /// PowerShell module read a declaration by.

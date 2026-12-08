@@ -65,11 +65,11 @@ public sealed partial class RuntimeRules
     }
 
     /// <summary>
-    /// The roles a declaration names, each once and in declaration order, the
-    /// three stage roles together said as executing —
-    /// <c>node::NodeRole::declared</c>. A declaration naming any other word
-    /// declares no role, and <paramref name="refusal"/> is the REFUSED
-    /// sentence naming it (ADR-0055); otherwise it is empty.
+    /// The roles a declaration names, each once and in the order a
+    /// declaration is said in — <c>node::NodeRole::declared</c>. A
+    /// declaration naming any other word declares no role, and
+    /// <paramref name="refusal"/> is the REFUSED sentence naming it
+    /// (ADR-0055); otherwise it is empty.
     /// </summary>
     public IReadOnlyList<string> Declared(string declared, out string refusal)
     {
@@ -119,9 +119,9 @@ public sealed partial class RuntimeRules
 
     /// <summary>
     /// The stages of the message path a role serves, in path order —
-    /// <c>node::NodeRole::stages</c>: one for receiving, processing and
-    /// sending, all three for executing, none for a role off the path. Empty
-    /// for a word that is no role.
+    /// <c>node::NodeRole::stages</c>: one for receiving, work-processing and
+    /// sending, none for a role off the path. Empty for a word that is no
+    /// role.
     /// </summary>
     public IReadOnlyList<string> RoleStages(string role)
     {

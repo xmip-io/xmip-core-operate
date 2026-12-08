@@ -155,7 +155,7 @@ pub(crate) const fn wire_band(value: Band) -> i32 {
     match value {
         Band::Operation => band::OPERATION,
         Band::Path => band::PATH,
-        Band::Executing => band::EXECUTING,
+        Band::Combined => band::COMBINED,
         Band::Storage => band::STORAGE,
         Band::Inside => band::INSIDE,
     }
@@ -166,7 +166,7 @@ pub(crate) const fn wire_column(value: Column) -> i32 {
     match value {
         Column::TxParty => column::TX_PARTY,
         Column::Receiving => column::RECEIVING,
-        Column::Processing => column::PROCESSING,
+        Column::WorkProcessing => column::WORK_PROCESSING,
         Column::Sending => column::SENDING,
         Column::RxParty => column::RX_PARTY,
         Column::Spanning => column::SPANNING,

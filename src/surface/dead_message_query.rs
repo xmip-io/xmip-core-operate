@@ -127,7 +127,7 @@ mod tests {
         let cluster = test_cluster();
         let scope = cluster.scope();
         let receiver = cluster.with_role("receiving").name.clone();
-        let processor = cluster.with_role("processing").name.clone();
+        let processor = cluster.with_role("work-processing").name.clone();
         let receiving = format!("{scope}/node/{receiver}");
         let text = format!(
             "node = \"{scope}\"\n{}{}{}",

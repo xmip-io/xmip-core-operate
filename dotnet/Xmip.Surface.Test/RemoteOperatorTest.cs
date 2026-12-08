@@ -28,16 +28,16 @@ public sealed class RemoteOperatorTest
         using RemoteOperator remote = Remote(authority, served.Address);
         IOperatorSurface local = new SnapshotOperator(FixturePath("cluster.xmip"));
         string receiver = Cluster.WithRole("receiving");
-        string processor = Cluster.WithRole("processing");
+        string processor = Cluster.WithRole("work-processing");
 
         Assert.True(remote.Connect(), remote.Reason);
         Assert.Equal(
             $"RoundTrip · {Cluster.Name} · nodes {receiver}=receiving "
-            + $"{processor}=processing+sending {Cluster.WithRole("sending")}=sending · "
+            + $"{processor}=work-processing+sending {Cluster.WithRole("sending")}=sending · "
             + $"Node capabilities {receiver}=online · realistic",
             remote.Run().Line());
         Assert.Equal(
-            ["processing", "sending"], ((IOperatorSurface)remote).Capability(processor).Roles);
+            ["work-processing", "sending"], ((IOperatorSurface)remote).Capability(processor).Roles);
         Assert.Equal(
             local.Topology().Nodes.Select(node => node.Kind),
             remote.Topology().Nodes.Select(node => node.Kind));

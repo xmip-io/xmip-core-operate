@@ -189,20 +189,24 @@ public sealed class ReportCatalogTest : IDisposable
     [Fact]
     public void ARowIsReadACellAColumnInTheColumnsOrderEachKindSaidAsText()
     {
+        // The peers are the test cluster's own nodes, by place.
+        (string peer, string other) = (Cluster.Nodes[0], Cluster.Nodes[1]);
         ReportProbed probed = ReportCatalog.Probed(
-            """
+            $$"""
             {"report":"Q","node":"n","row":"crossing","took_ms":1,"title":"T",
              "columns":[{"key":"peer","heading":"Peer","means":"who"},
                         {"key":"place","heading":"Port or path","means":"where"},
                         {"key":"state","heading":"Result","means":"what"}],
-             "rows":[{"place":7401,"peer":"OP1","state":"open","says":"OP1 operates n"},
-                     {"peer":"EXT1","state":"refused"}]}
+             "rows":[{"place":7401,"peer":"{{peer}}","state":"open","says":"{{peer}} operates n"},
+                     {"peer":"{{other}}","state":"refused"}]}
             """);
 
         Assert.Equal(["Peer", "Port or path", "Result"], probed.Columns.Select(c => c.Heading));
-        Assert.Equal("Peer: OP1; Port or path: 7401; Result: open", probed.Rows[0].ToString());
+        Assert.Equal(
+            $"Peer: {peer}; Port or path: 7401; Result: open", probed.Rows[0].ToString());
         ReportRow first = probed.Rows[0];
-        Assert.Equal(("7401", "OP1 operates n", ""), (first.Cell("place"), first.Says, first.Name));
+        Assert.Equal(
+            ("7401", $"{peer} operates n", ""), (first.Cell("place"), first.Says, first.Name));
         Assert.Empty(probed.Rows[1].Cell("place"));
         Assert.Equal("refused", probed.Rows[1].State);
     }

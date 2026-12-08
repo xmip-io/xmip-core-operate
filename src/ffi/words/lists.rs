@@ -23,8 +23,12 @@ use crate::surface::subscription_query::{self, SubscriptionQuery};
 /// "name" | "id" | "message", "sort", "order"}` — answered as
 /// `{"places": [...]}`, each a place in the list, and for Event
 /// subscriptions `"unheard"`, the places of the members not heard that
-/// stand there; `XMIP_E_INVALID` with the REFUSED sentence of a column or
-/// an order the list does not take.
+/// stand there; for Instances, `"instances"`, each chosen Work Process's in
+/// the order asked, `"ordered"`, every one chosen as its Work Process's
+/// place and its own, in that order, and the `"column"` and whether
+/// `"descending"`, each column's own direction where none is asked;
+/// `XMIP_E_INVALID` with the REFUSED
+/// sentence of a column or an order the list does not take.
 ///
 /// # Safety
 /// Both texts readable for their lengths; `out` has room for `cap` bytes;
@@ -92,6 +96,8 @@ fn chosen(which: i32, entries: &Value, query: &Value) -> Result<Value, String> {
                 location: text("location"),
                 work_process: text("work_process"),
                 instance: text("instance"),
+                sort: text("sort"),
+                order: text("order"),
             };
             // Each entry keeps its place: one that does not read is read as
             // an empty one, never dropped, so no place after it shifts.
@@ -104,9 +110,28 @@ fn chosen(which: i32, entries: &Value, query: &Value) -> Result<Value, String> {
                         .collect()
                 })
                 .unwrap_or_default();
-            let (places, instances): (Vec<usize>, Vec<Vec<usize>>) =
-                asked.places(&lists).into_iter().unzip();
-            Ok(json!({ "places": places, "instances": instances }))
+            // Every Instance chosen in the order asked, and each Work Process's
+            // in that order too.
+            let sorted = asked.order()?;
+            let ordered = asked.ordered(&lists, observe::now_unix_nanos())?;
+            let places: Vec<usize> = asked.places(&lists).into_iter().map(|(at, _)| at).collect();
+            let instances: Vec<Vec<usize>> = places
+                .iter()
+                .map(|at| {
+                    ordered
+                        .iter()
+                        .filter(|(list, _)| list == at)
+                        .map(|&(_, one)| one)
+                        .collect()
+                })
+                .collect();
+            Ok(json!({
+                "places": places,
+                "instances": instances,
+                "ordered": ordered,
+                "column": sorted.column,
+                "descending": sorted.descending,
+            }))
         }
         _ => Err(format!("{which} is no list of section 28.3")),
     }
@@ -321,6 +346,31 @@ mod tests {
         let held = json!({ "sort": "held", "order": "descending", "location": a });
         let held = chosen(list::SUBSCRIPTIONS, &entries, &held).expect("chosen");
         assert_eq!(held["places"], json!([1, 2]));
+
+        let instances = json!({ "work_process_instances": [
+            { "node": a, "work_process": "Returns", "instances": [
+                { "instance": "c", "state": "waiting", "started_unix_nanos": 5_000_000_000_i64 },
+                { "instance": "a", "state": "completed", "started_unix_nanos": 1_000_000_000_i64,
+                  "stopped_unix_nanos": 2_000_000_000_i64 },
+            ]},
+            { "node": b, "work_process": "Order in parts", "instances": [
+                { "instance": "b", "state": "waiting", "started_unix_nanos": 5_000_000_000_i64 },
+            ]},
+        ]});
+        let newest = chosen(list::INSTANCES, &instances, &json!({})).expect("chosen");
+        assert_eq!(
+            newest["ordered"],
+            json!([[1, 0], [0, 0], [0, 1]]),
+            "newest started first, the identifier breaking the tie"
+        );
+        assert_eq!(newest["instances"], json!([[0, 1], [0]]));
+        assert_eq!(
+            (&newest["column"], &newest["descending"]),
+            (&json!("started"), &json!(true))
+        );
+        let by_name = json!({ "sort": "name", "location": a });
+        let by_name = chosen(list::INSTANCES, &instances, &by_name).expect("chosen");
+        assert_eq!(by_name["ordered"], json!([[0, 1], [0, 0]]));
 
         let refused = chosen(list::SUBSCRIPTIONS, &entries, &json!({ "sort": "colour" }));
         assert_eq!(

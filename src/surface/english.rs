@@ -62,19 +62,27 @@ pub fn value(value: &str) -> &str {
     }
 }
 
-/// How long ago `observed` was at `now`, both Unix nanoseconds: seconds
-/// under a minute, minutes under an hour, else hours; never negative.
+/// How long ago `observed` was at `now`, both Unix nanoseconds, as
+/// [`lasted`] says a time; never negative.
 #[must_use]
 pub fn age(observed: i64, now: i64) -> String {
-    let age = now.saturating_sub(observed).max(0);
-    let seconds = age / 1_000_000_000;
+    let age = u64::try_from(now.saturating_sub(observed)).unwrap_or(0);
+    format!("{} ago", lasted(age))
+}
+
+/// How long `nanos` is, as a person reads it: seconds under a minute,
+/// minutes under an hour, else hours — how long an Instance ran, and how
+/// long ago a thing was.
+#[must_use]
+pub fn lasted(nanos: u64) -> String {
+    let seconds = nanos / 1_000_000_000;
 
     if seconds < 60 {
-        format!("{seconds}s ago")
+        format!("{seconds}s")
     } else if seconds < 3_600 {
-        format!("{}m ago", seconds / 60)
+        format!("{}m", seconds / 60)
     } else {
-        format!("{}h ago", seconds / 3_600)
+        format!("{}h", seconds / 3_600)
     }
 }
 
@@ -171,6 +179,7 @@ mod tests {
         assert_eq!(age(0, 61 * second), "1m ago");
         assert_eq!(age(0, 3_700 * second), "1h ago");
         assert_eq!(age(10 * second, 0), "0s ago");
+        assert_eq!(lasted(125_000_000_000), "2m", "how long, said alike");
     }
 
     #[test]

@@ -21,11 +21,17 @@ use crate::ffi::publication::held;
 use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
 use crate::ffi::text::scope_text;
+use crate::surface::english;
+use crate::surface::instance_heading::InstanceHeading;
+use crate::surface::instance_query::duration_nanos;
 #[cfg(feature = "node")]
 use runtime::work_step::WorkStep;
 
-/// One Instance as the header writes it.
-fn instance(one: &WorkProcessInstance) -> Value {
+/// One Instance of `list` as the header writes it, headed as every surface
+/// heads it, how long it ran counted to `now` where it still runs.
+fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) -> Value {
+    let heading = InstanceHeading::work_process(list, one);
+    let ran = duration_nanos(one, now);
     let history: Vec<Value> = one
         .history
         .iter()
@@ -40,6 +46,8 @@ fn instance(one: &WorkProcessInstance) -> Value {
         .collect();
     json!({
         "instance": one.instance,
+        "heading": heading.shown,
+        "heading_title": heading.title,
         "state": one.state,
         "waits_for": one.waits_for,
         "until_unix_nanos": one.until_unix_nanos,
@@ -52,11 +60,16 @@ fn instance(one: &WorkProcessInstance) -> Value {
         "earlier": one.earlier,
         "turns": one.turns,
         "updated_unix_nanos": one.updated_unix_nanos,
+        "started_unix_nanos": one.started_unix_nanos,
+        "stopped_unix_nanos": one.stopped_unix_nanos,
+        "duration_nanos": ran,
+        "duration": english::lasted(ran),
     })
 }
 
 /// A list of each Work Process's Instances as the header writes it.
 pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) -> String {
+    let now = observe::now_unix_nanos();
     let lists: Vec<Value> = lists
         .map(|list| {
             let failed: Vec<Value> = list
@@ -75,7 +88,11 @@ pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) 
                 "work_process": list.work_process,
                 "failed_count": list.failed_count,
                 "failed": failed,
-                "instances": list.instances.iter().map(instance).collect::<Vec<_>>(),
+                "instances": list
+                    .instances
+                    .iter()
+                    .map(|one| instance(list, one, now))
+                    .collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -238,6 +255,8 @@ mod tests {
                 correlations: vec![["Order".to_string(), "A-1001".to_string()]],
                 values: vec![["Delivered".to_string(), "2".to_string()]],
                 turns: 3,
+                started_unix_nanos: 4,
+                stopped_unix_nanos: Some(9),
                 ..WorkProcessInstance::default()
             }],
             failed_count: 1,
@@ -253,10 +272,23 @@ mod tests {
         assert_eq!(first["failed_count"], 1);
         assert_eq!(first["failed"][0]["journey"], "j");
         let one = &first["instances"][0];
+        let heading = InstanceHeading::work_process(&list, &list.instances[0]);
+        assert_eq!(one["heading"], "Work Process Order in parts · i");
+        assert_eq!(one["heading_title"], heading.title.as_str());
         assert_eq!(one["state"], "waiting");
         assert_eq!(one["until_unix_nanos"], 9);
         assert_eq!(one["correlations"][0], json!(["Order", "A-1001"]));
         assert_eq!(one["values"][0], json!(["Delivered", "2"]));
+        assert_eq!(
+            (
+                &one["started_unix_nanos"],
+                &one["stopped_unix_nanos"],
+                &one["duration_nanos"]
+            ),
+            (&json!(4), &json!(9), &json!(5)),
+            "when it started and stopped, and how long it ran"
+        );
+        assert_eq!(one["duration"], "0s", "in a person's words");
         assert_eq!(
             read.get("orders"),
             None,

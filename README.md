@@ -210,10 +210,20 @@ the Instances of each Work Process of the nodes running in the process, read
 from the Ledger through `runtime::work_step::WorkStep::instances`, and
 `xmip_publication_instances_v1` what a read publication carries; every
 surface chooses among them by the one query, `surface::instance_query`
-(`InstanceQuery`: where, the Work Process, one Instance), which the CLI asks
+(`InstanceQuery`: where, the Work Process, one Instance, and the order —
+newest started first unless a column, `name`, `state`, `started` or
+`duration`, is asked, the identifier breaking a tie; ADR-0066, amendment
+2026-12-08), which the CLI asks
 directly and .NET through section 28's list query, `XMIP_LIST_INSTANCES`;
-`OperatorSurface::work_process_instances` answers a publication's. A Message
-that failed at a Work Process takes section 16's acts.
+`OperatorSurface::work_process_instances` answers a publication's. Every
+surface heads an Instance as `surface::instance_heading` says, its kind, its
+Work Process's name, then its identifier, with the tooltip saying each
+(`InstanceHeading`; ADR-0066, amendment 2026-12-08): the CLI asks it
+directly, and section 29 carries it to .NET as each Instance's `heading` and
+`heading_title`, `WorkProcessInstanceRecord.Heading` and `HeadingTitle`; and
+when each started and stopped and how long it ran, `Started`, `Stopped`,
+`Duration` and `DurationSaid`, the duration said by `english::lasted`. A
+Message that failed at a Work Process takes section 16's acts.
 Section 17 — a node reached at its operate listener (ADR-0014, amendments
 2026-10-12 and 2026-10-13) — is `RuntimeRules.Remotes` (`RuntimeRemotes`):
 `Open` gives a `RemoteNode` over `host:port` with PEM certificate, key and

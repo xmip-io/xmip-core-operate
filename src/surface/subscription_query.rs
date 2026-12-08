@@ -143,7 +143,7 @@ mod tests {
     fn the_query_drills_filters_and_sorts() {
         let cluster = test_cluster();
         let scope = cluster.scope();
-        let processor = cluster.with_role("processing").name.clone();
+        let processor = cluster.with_role("work-processing").name.clone();
         let sender = cluster.with_role("sending").name.clone();
         let text = format!(
             "node = \"{scope}\"\n{}{}{}",
@@ -181,13 +181,17 @@ mod tests {
             }),
             ["structured"]
         );
+        // Two hold none: the tie stands in node, then name, order, whatever
+        // the nodes are called.
+        let mut tied = [(&processor, "structured"), (&sender, "flat")];
+        tied.sort_unstable();
         assert_eq!(
             names(SubscriptionQuery {
                 sort: Some("held".into()),
                 order: Some("descending".into()),
                 ..SubscriptionQuery::default()
             }),
-            ["edi", "structured", "flat"]
+            ["edi", tied[0].1, tied[1].1]
         );
         assert_eq!(
             names(SubscriptionQuery {

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Xmip.Operate;
 
 namespace Xmip.Surface.Test;
 
@@ -54,13 +55,23 @@ internal sealed class TestCluster
     }
 
     /// <summary>The first node, in <see cref="Nodes"/>' order, that declares
-    /// <paramref name="role"/>: a test finds a node by what it declares.</summary>
+    /// <paramref name="role"/> and serves no stage the role does not: a test
+    /// finds a node by what it declares, so the receiving node receives
+    /// alone and is never the node declaring every stage. The rule is
+    /// <c>configure::fixture</c>'s <c>TestCluster::with_role</c>, the stages
+    /// <c>node::NodeRole::stages</c>', asked through the runtime.</summary>
     /// <exception cref="InvalidOperationException">No node declares it.</exception>
     public string WithRole(string role)
     {
+        RuntimeRules rules = RuntimeLibrary.Rules;
+        IReadOnlyList<string> wanted = rules.RoleStages(role);
+
         for (int place = 0; place < Nodes.Count; place++)
         {
-            if (Roles[place].Split(',', '+').Select(word => word.Trim()).Contains(role))
+            string[] declared = [.. Roles[place].Split(',', '+').Select(word => word.Trim())];
+
+            if (declared.Contains(role)
+                && declared.SelectMany(rules.RoleStages).All(wanted.Contains))
             {
                 return Nodes[place];
             }

@@ -19,7 +19,7 @@ public sealed class ScopeItemTest
     // Three nodes of the test cluster as scopes; the sending one is stressed.
     private static readonly string Nodes = $"{Test.Scope}/node";
     private static readonly string Receiving = $"{Nodes}/{Test.WithRole("receiving")}";
-    private static readonly string Processing = $"{Nodes}/{Test.WithRole("processing")}";
+    private static readonly string Processing = $"{Nodes}/{Test.WithRole("work-processing")}";
     private static readonly string Sending = $"{Nodes}/{Test.WithRole("sending")}";
 
     private static Published Cluster()

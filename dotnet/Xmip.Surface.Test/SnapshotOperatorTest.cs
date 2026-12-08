@@ -91,9 +91,9 @@ public sealed class SnapshotOperatorTest
     [Fact]
     public void TheRootIsWhereThePublisherSaysItPublishesWhereAnythingIsBeneathIt()
     {
-        // This fixture names the processing node and publishes beneath the
+        // This fixture names the work processing node and publishes beneath the
         // receiving and the sending one: a drill that started at the
-        // processing node would start on nothing.
+        // work processing node would start on nothing.
         using TestFolder folder = new("no-such-snapshot");
         Assert.Equal(ScopeTree.Root, new SnapshotOperator(Fixture).Root());
         Assert.Equal(

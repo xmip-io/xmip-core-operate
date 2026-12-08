@@ -16,13 +16,13 @@ public sealed class ScopeIndexTest
     private static readonly TestCluster Cluster = TestCluster.Read();
 
     // Nodes of the test cluster by what each declares, each directly beneath
-    // the root as in a node's own publication; the processing node published
+    // the root as in a node's own publication; the work processing node published
     // nothing here.
     private static readonly string Receiver = Cluster.WithRole("receiving");
     private static readonly string Sender = Cluster.WithRole("sending");
     private static readonly string Received = ScopeTree.Root + Receiver;
     private static readonly string Sent = ScopeTree.Root + Sender;
-    private static readonly string Silent = ScopeTree.Root + Cluster.WithRole("processing");
+    private static readonly string Silent = ScopeTree.Root + Cluster.WithRole("work-processing");
 
     private static readonly HealthRecord[] Leaves =
     [

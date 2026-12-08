@@ -22,9 +22,9 @@ public sealed class DeadMessageSurfaceTest : IDisposable
 
     private static readonly TestCluster Cluster = TestCluster.Read();
 
-    // The test cluster's receiving and processing nodes, by what each declares.
+    // The test cluster's receiving and work processing nodes, by what each declares.
     private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Processor = Cluster.WithRole("processing");
+    private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Receiving = $"{Cluster.Scope}/node/{Receiver}";
 
     private readonly TestFolder scratch = new("dead");
@@ -139,7 +139,7 @@ public sealed class DeadMessageSurfaceTest : IDisposable
         return entry.Message;
     }
 
-    // Two entries on the receiving node and one on the processing node; the
+    // Two entries on the receiving node and one on the work processing node; the
     // second declined twice, the first once, the third not asked.
     private SnapshotOperator Over()
     {

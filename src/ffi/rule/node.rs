@@ -467,8 +467,16 @@ mod tests {
             )
         );
         assert_eq!(
-            declared("receiving,processing,sending"),
-            (status::OK, vec!["executing".into()], String::new())
+            declared("sending,work-processing,receiving"),
+            (
+                status::OK,
+                vec![
+                    "receiving".into(),
+                    "work-processing".into(),
+                    "sending".into()
+                ],
+                String::new()
+            )
         );
         assert_eq!(declared(""), (status::OK, vec![], String::new()));
 

@@ -4,11 +4,11 @@
 #
 # The names are the test cluster's, the Reference Environment's (ADR-0056,
 # amendment 2026-10-03), and a test reads them from there by what each node declares:
-# the publisher is the processing node, the receiving and the sending nodes
+# the publisher is the work processing node, the receiving and the sending nodes
 # stand directly beneath the root.
 
-source = "EX1"
-node = "xmip:///EX1"
+source = "WP1"
+node = "xmip:///WP1"
 
 [[records]]
 scope = "xmip:///RX1/receive/orders"

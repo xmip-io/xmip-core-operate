@@ -14,7 +14,7 @@ public sealed class FromToTest
 {
     private static readonly TestCluster Test = TestCluster.Read();
     private static readonly string Cluster = Test.Scope;
-    private static readonly string Processor = Test.WithRole("processing");
+    private static readonly string Processor = Test.WithRole("work-processing");
     private static readonly string Node = $"{Cluster}/node/{Processor}";
 
     // A node that receives at In, routes by onward to the Send Port Out, and

@@ -13,8 +13,9 @@ public sealed class RuntimeInstancesTest
 {
     private static readonly TestCluster Cluster = TestCluster.Read();
 
-    // The test cluster's processing node, by what it declares.
-    private static readonly string Node = $"{Cluster.Scope}/node/{Cluster.WithRole("processing")}";
+    // The test cluster's work processing node, by what it declares.
+    private static readonly string Node =
+        $"{Cluster.Scope}/node/{Cluster.WithRole("work-processing")}";
 
     private static RuntimeRules Rules => RuntimeRulesTest.Rules;
 

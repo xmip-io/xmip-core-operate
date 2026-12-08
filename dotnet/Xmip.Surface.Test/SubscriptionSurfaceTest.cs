@@ -13,8 +13,8 @@ public sealed class SubscriptionSurfaceTest
 {
     private static readonly TestCluster Cluster = TestCluster.Read();
 
-    // The test cluster's processing and sending nodes, by what each declares.
-    private static readonly string Processor = Cluster.WithRole("processing");
+    // The test cluster's work processing and sending nodes, by what each declares.
+    private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Sender = Cluster.WithRole("sending");
     private static readonly string Processing = $"{Cluster.Scope}/node/{Processor}";
 
@@ -82,8 +82,16 @@ public sealed class SubscriptionSurfaceTest
             ["structured"],
             new SubscriptionQuery { Location = Processing, Name = "structured" }
                 .Apply(all).Select(s => s.Name));
+        // Two hold none: the tie stands in node, then name, order, whatever
+        // the nodes are called.
+        string[] tied =
+        [
+            .. new[] { (Node: Processor, Name: "structured"), (Node: Sender, Name: "flat") }
+                .OrderBy(one => one.Node, StringComparer.Ordinal)
+                .Select(one => one.Name),
+        ];
         Assert.Equal(
-            ["edi", "structured", "flat"],
+            ["edi", .. tied],
             new SubscriptionQuery { Sort = "held", Order = "descending" }.Apply(all)
                 .Select(s => s.Name));
         Assert.Equal(

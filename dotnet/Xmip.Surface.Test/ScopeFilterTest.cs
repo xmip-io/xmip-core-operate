@@ -17,7 +17,7 @@ public sealed class ScopeFilterTest
 
     // The test cluster's nodes by what each declares, and their scopes.
     private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Processor = Cluster.WithRole("processing");
+    private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Sender = Cluster.WithRole("sending");
     private static readonly string Nodes = $"{Cluster.Scope}/node";
     private static readonly string Receiving = $"{Nodes}/{Receiver}";

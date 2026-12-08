@@ -84,7 +84,7 @@ public sealed record RunHeader(
     /// <summary>
     /// The one line every surface shows:
     /// <c>RoundTrip · &lt;cluster&gt; · nodes &lt;node&gt;=receiving
-    /// &lt;other&gt;=processing+sending · Node capabilities &lt;node&gt;=online ·
+    /// &lt;other&gt;=work-processing+sending · Node capabilities &lt;node&gt;=online ·
     /// realistic</c>. A node is named with the roles it declared, because bare
     /// names say nothing a board could be told apart by; a publisher that says
     /// no roles leaves the names bare. The names are the operator's and mean

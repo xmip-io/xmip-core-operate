@@ -18,14 +18,14 @@ public sealed class ClusterSnapshotTest
 
     // The fixture's nodes, found by what each declares in the test cluster.
     private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Processor = Cluster.WithRole("processing");
+    private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Sender = Cluster.WithRole("sending");
 
     /// <summary>The run line the cluster fixture publishes, node by node with
     /// what each was started with.</summary>
     private static readonly string Line =
         $"RoundTrip · {Cluster.Name} · nodes {Receiver}=receiving "
-        + $"{Processor}=processing+sending {Sender}=sending · Node capabilities "
+        + $"{Processor}=work-processing+sending {Sender}=sending · Node capabilities "
         + $"{Receiver}=online · realistic";
 
     /// <summary>The fixture's three nodes in ordinal order, the order every
@@ -57,7 +57,7 @@ public sealed class ClusterSnapshotTest
         Assert.Equal(["RoundTrip"], run.Tests);
         Assert.Equal([Receiver, Processor, Sender], run.Nodes);
         Assert.Equal(
-            [$"{Receiver}=receiving", $"{Processor}=processing+sending", $"{Sender}=sending"],
+            [$"{Receiver}=receiving", $"{Processor}=work-processing+sending", $"{Sender}=sending"],
             run.Roles);
         Assert.Equal([$"{Receiver}=online"], run.Capabilities);
         Assert.Equal(Line, run.Line());
@@ -113,10 +113,10 @@ public sealed class ClusterSnapshotTest
         // Two roles, in declaration order however the record writes them,
         // and a role is not what the node happened to serve this round.
         NodeCapability both = surface.Capability(Processor);
-        Assert.Equal(["processing", "sending"], both.Roles);
+        Assert.Equal(["work-processing", "sending"], both.Roles);
         Assert.Equal(["process", "send"], both.Stages);
-        Assert.Equal("processing+sending", both.Words);
-        Assert.Equal("processing+sending · no Node capability", both.Line());
+        Assert.Equal("work-processing+sending", both.Words);
+        Assert.Equal("work-processing+sending · no Node capability", both.Line());
 
         Assert.Equal(Ordered, surface.Index().Capabilities().Select(one => one.Node));
         Assert.False(surface.Capability($"{Receiver}-absent").Said);
@@ -130,7 +130,7 @@ public sealed class ClusterSnapshotTest
 
         Assert.False(started.Published);
         Assert.Equal("what the run started it with", started.Origin);
-        Assert.Equal(["processing", "sending"], started.Roles);
+        Assert.Equal(["work-processing", "sending"], started.Roles);
         Assert.Equal(["online"], run.Capability(Receiver).Capabilities);
         Assert.Equal(NodeCapability.None, run.Capability($"{Receiver}-absent"));
 
@@ -145,12 +145,12 @@ public sealed class ClusterSnapshotTest
             Capability("declares no role; no Node capability; x").Line());
         Assert.Empty(Capability("alive").Roles);
 
-        // The three stage roles together are executing, their sum, said once.
-        NodeCapability executing =
-            NodeCapability.Started($"{Sender}=sending+receiving+processing");
-        Assert.Equal(["executing"], executing.Roles);
-        Assert.Equal(ScopeTree.Stages, executing.Stages);
-        Assert.Equal(8, NodeCapability.RoleWords.Count);
+        // The three stage roles stay three, in path order, and serve every stage.
+        NodeCapability every =
+            NodeCapability.Started($"{Sender}=sending+receiving+work-processing");
+        Assert.Equal(["receiving", "work-processing", "sending"], every.Roles);
+        Assert.Equal(ScopeTree.Stages, every.Stages);
+        Assert.Equal(7, NodeCapability.RoleWords.Count);
         Assert.Equal("storage", NodeCapability.RoleWords[^1]);
     }
 
@@ -177,7 +177,8 @@ public sealed class ClusterSnapshotTest
         Assert.Empty(cased.Roles);
         Assert.Equal(Refusal("Sending,RECEIVING"), cased.Refusal);
         Assert.StartsWith("REFUSED:", cased.Refusal, StringComparison.Ordinal);
-        Assert.NotEmpty(NodeCapability.Started($"{Processor}=Processing").Refusal);
+        Assert.NotEmpty(NodeCapability.Started($"{Processor}=Work-Processing").Refusal);
+        Assert.NotEmpty(NodeCapability.Started($"{Processor}=processing").Refusal);
         Assert.NotEmpty(NodeCapability.Started($"{Processor}=process").Refusal);
 
         string refused = Refusal("receiving,relay+hold");
@@ -264,7 +265,7 @@ public sealed class ClusterSnapshotTest
         Assert.All(
             topology.Nodes.Where(node => node.Kind == TopologyNodeKind.Node),
             node => Assert.Equal("cluster", node.ParentId));
-        // The processing node declared process and send, and both are drawn:
+        // The work processing node declared process and send, and both are drawn:
         // the send stage before it has reported on anything, as configured.
         Assert.Equal(
             new[]

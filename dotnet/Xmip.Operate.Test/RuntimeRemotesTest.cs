@@ -20,10 +20,10 @@ public sealed class RuntimeRemotesTest
 {
     private static readonly TestCluster Cluster = TestCluster.Read();
 
-    // The test cluster's processing node, by what it declares: the act is
+    // The test cluster's work processing node, by what it declares: the act is
     // refused by role before any node is looked for.
     private static readonly string Node =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("processing")}";
+        $"{Cluster.Scope}/node/{Cluster.WithRole("work-processing")}";
 
     private static RuntimeRules Rules => RuntimeRulesTest.Rules;
 

@@ -104,7 +104,8 @@ public sealed class RuntimeSecureSurface
 
     /// <summary>
     /// The authority kept in the folder <paramref name="authority"/> — made
-    /// there, called <paramref name="name"/>, where none is kept — and a
+    /// there, called <paramref name="name"/>, where none is kept, and signed
+    /// anew as <paramref name="name"/> where it names another — and a
     /// fresh key and certificate for <paramref name="host"/> under it,
     /// written by the runtime into <paramref name="folder"/> as private files,
     /// the key never entering this process: where the chain, the key and

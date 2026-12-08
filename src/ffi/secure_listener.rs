@@ -23,7 +23,8 @@ use crate::ffi::rule::refuse;
 use runtime::secure_listener::{Accepted, Protection, SecureListener, SecureSession};
 
 /// The authority kept in the folder `authority` — made there, called
-/// `name`, where none is kept — and a fresh key and certificate for `host`
+/// `name`, where none is kept, and signed anew as `name` where it names
+/// another — and a fresh key and certificate for `host`
 /// under it, written into `folder` as private files,
 /// `provision::host::issue_into`. The answer is JSON,
 /// `{"certificate","key","anchor"}`, the three files' paths;

@@ -102,7 +102,9 @@ mod tests {
         assert_eq!((code, needed), (status::OK, buffer.len()));
         let said = String::from_utf8(buffer).expect("UTF-8");
         assert!(said.starts_with("{\"kinds\":["), "{said}");
-        assert!(said.contains("\"name\":\"Regulation\""), "{said}");
+        for name in ["Regulation", "Firewall"] {
+            assert!(said.contains(&format!("\"name\":\"{name}\"")), "{said}");
+        }
     }
 
     #[test]

@@ -121,6 +121,8 @@ public static class ReportCatalog
     {
         using JsonDocument document = JsonDocument.Parse(answer);
         JsonElement root = document.RootElement;
+        ReportColumn[] columns = All(Each(root, "columns").Select(column => new ReportColumn(
+            Text(column, "key"), Text(column, "heading"), Text(column, "means"))));
 
         return new ReportProbed(
             Text(root, "report"),
@@ -131,10 +133,32 @@ public static class ReportCatalog
             Number(root, "took_ms") ?? 0,
             All(Each(root, "tally").Select(count => new ReportCount(
                 Text(count, "state"), (int)(Number(count, "count") ?? 0)))),
-            All(Each(root, "rows").Select(row => new ReportRow(
-                Text(row, "name"), Text(row, "citation"), Text(row, "state")))),
+            columns,
+            All(Each(root, "rows").Select(row => Row(row, columns))),
             root.TryGetProperty("requirement", out JsonElement one) ? Requirement(one) : null,
             answer);
+    }
+
+    // A row, a cell for each column in order, each the member the column's
+    // key names, said as text whatever its kind.
+    private static ReportRow Row(JsonElement row, IReadOnlyList<ReportColumn> columns)
+    {
+        ReportCell[] cells = All(columns.Select(column => new ReportCell(
+            column.Key,
+            column.Heading,
+            row.ValueKind == JsonValueKind.Object
+                && row.TryGetProperty(column.Key, out JsonElement value)
+                ? Said(value)
+                : string.Empty)));
+
+        return new ReportRow(cells, Text(row, "state"), Text(row, "name"), Text(row, "says"));
+    }
+
+    private static string Said(JsonElement value)
+    {
+        return value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? string.Empty
+            : value.ToString();
     }
 
     private static ReportEntry Entry(JsonElement entry, IReadOnlyList<ReportKindWords> kinds)

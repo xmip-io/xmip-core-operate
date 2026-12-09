@@ -1,10 +1,10 @@
 # A snapshot as a node publishes one: the shape the System Tests write after
-# every tick and the snapshot surface reads. Two nodes; one Done, one
-# Stressed, one Paused, two Fine.
+# every tick and the snapshot surface reads. Three nodes, five records: one
+# Done, one Stressed, one Paused, two Fine.
 #
 # The names are the test cluster's, the Reference Environment's (ADR-0056,
 # amendment 2026-10-03), and a test reads them from there by what each node declares:
-# the publisher is the work processing node, the receiving and the sending nodes
+# the publisher is the work-processing node, the receiving and the sending nodes
 # stand directly beneath the root.
 
 source = "WP1"

@@ -26,7 +26,7 @@ observed_unix_nanos = 1789111688000000000
 scope = "xmip:///CRE-other/node/TX1/send/tcp/json"
 state = "done"
 severity = 95
-evidence = "connection refused by billing-x (10.0.9.7:5671)"
+evidence = "connection refused by billing-x (198.51.100.7:5671)"
 observed_unix_nanos = 1789111688000000000
 
 [[counts]]
@@ -90,7 +90,7 @@ state = "done"
 origin = "both"
 load = 0.0
 activity = 0.0
-evidence = "connection refused by billing-x (10.0.9.7:5671)"
+evidence = "connection refused by billing-x (198.51.100.7:5671)"
 
 [[topology.links]]
 id = "RX1->TX1"

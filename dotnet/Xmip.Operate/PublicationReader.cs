@@ -90,7 +90,7 @@ public sealed partial class PublicationReader
             NativeLibrary.GetExport(library, OperateAbi.TopologyPatternMeaningEntrypoint);
         _relationMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
             NativeLibrary.GetExport(library, OperateAbi.TopologyRelationMeaningEntrypoint);
-        _layout =(delegate* unmanaged[Cdecl]<
+        _layout = (delegate* unmanaged[Cdecl]<
             nint, XmipStr, XmipStr*, nuint, XmipTopologyPlace*, nuint, nuint*, int>)
             NativeLibrary.GetExport(library, OperateAbi.PublicationLayoutEntrypoint);
         _subscriptions = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)

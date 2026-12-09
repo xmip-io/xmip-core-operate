@@ -23,6 +23,7 @@ use runtime::plane::Remote;
 use runtime::plane::remote::{Clustered, Follows};
 use xcore::Clock;
 use xcore::lock::Locked;
+use xcore::wake::Revision;
 
 use crate::Refusal;
 use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
@@ -322,7 +323,7 @@ impl OperatorSurface for ListenerSurface {
         self.read().publication.naming.clone().unwrap_or_default()
     }
 
-    fn watch(&self, stop: &AtomicBool, each: &mut dyn FnMut(&SurfaceChange)) {
+    fn watch(&self, stop: &Arc<Revision>, each: &mut dyn FnMut(&SurfaceChange)) {
         self.follow(stop, each);
     }
 

@@ -16,13 +16,14 @@ mod chosen;
 mod opened;
 mod read;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use abi::ffi::status;
 use abi::operate::surface::Surface as Handle;
 use xcore::lock::Locked;
+use xcore::wake::Revision;
 
 pub use asked::{
     xmip_surface_act_v1, xmip_surface_control_v1, xmip_surface_failed_v1, xmip_surface_secrets_v1,
@@ -44,19 +45,22 @@ use crate::surface::SurfaceChange;
 use crate::surface::choice::Chosen;
 use crate::surface::publication_reading::PublicationReading;
 
-/// What a follow has told: how many times, and the revision it last told.
+/// What a follow has told: how many times, raised once each telling and
+/// waited past by every caller, and the revision it last told, stored
+/// before the raise.
 #[derive(Default)]
 struct Told {
-    times: u64,
-    revision: u64,
+    times: Revision,
+    revision: AtomicU64,
 }
 
 /// A surface handed across, and the one follow of it, started the first
 /// time a caller waits and ended when the surface is freed.
 pub(crate) struct Held {
     surface: Arc<Chosen>,
-    told: Arc<(Mutex<Told>, Condvar)>,
-    stop: Arc<AtomicBool>,
+    told: Arc<Told>,
+    /// The follow's end: raised once, waking the follow's wait at once.
+    stop: Arc<Revision>,
     following: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// The reading last handed across, and which it was.
     handed: Mutex<(Option<Arc<PublicationReading>>, u64)>,
@@ -67,7 +71,7 @@ impl Held {
         Self {
             surface: Arc::new(surface),
             told: Arc::default(),
-            stop: Arc::new(AtomicBool::new(false)),
+            stop: Arc::default(),
             following: Mutex::new(None),
             handed: Mutex::new((None, 0)),
         }
@@ -93,12 +97,8 @@ impl Held {
                 surface
                     .surface()
                     .watch(&stop, &mut |change: &SurfaceChange| {
-                        let (state, changed) = &*told;
-                        let mut state = state.locked();
-                        state.times += 1;
-                        state.revision = change.revision;
-                        drop(state);
-                        changed.notify_all();
+                        told.revision.store(change.revision, Ordering::Release);
+                        told.times.raise();
                     });
             })?;
         *following = Some(started);
@@ -111,18 +111,16 @@ impl Held {
     // be started.
     fn wait(&self, seen: u64, within: Duration) -> std::io::Result<(u64, u64)> {
         self.follow()?;
-        let (state, changed) = &*self.told;
-        let waited =
-            changed.wait_timeout_while(state.locked(), within, |state| state.times <= seen);
-        let state = waited.map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state);
+        let times = self.told.times.wait(seen, within);
 
-        Ok((state.times, state.revision))
+        Ok((times, self.told.revision.load(Ordering::Acquire)))
     }
 
-    /// The follow told to end, a node's follow woken at once. It neither
-    /// blocks nor fails, so dropping a surface does this and no more.
+    /// The follow told to end, its wait woken at once, a node's follow too.
+    /// It neither blocks nor fails, so dropping a surface does this and no
+    /// more.
     fn tell_end(&self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.raise();
         if let Chosen::Listener(node) = &*self.surface {
             node.end();
         }

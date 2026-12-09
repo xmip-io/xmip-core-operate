@@ -40,13 +40,13 @@ pub mod subscription_query;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use action::ActionId;
 use observe::topology::from_to::FromTo;
 use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming};
 use observe::{Subscription, Unheard, WorkProcessInstances};
+use xcore::wake::Revision;
 
 use crate::Refusal;
 use acted::{Acted, ScopeAction, ScopeOperation, SecretOperation, SecretRecord};
@@ -65,6 +65,23 @@ use scope_tree::ROOT;
 pub struct SurfaceChange {
     pub revision: u64,
     pub source: String,
+}
+
+/// How long a watch with nothing to look at rests before it rests again.
+/// The raise of its stop wakes it at once, so no end waits on this.
+const REST: Duration = Duration::from_secs(3600);
+
+/// Whether a watch's stop is raised. A stop is a [`Revision`] raised once,
+/// from any thread, which wakes every wait on it at once: a watch never
+/// looks at it again and again.
+#[must_use]
+pub fn stopped(stop: &Revision) -> bool {
+    stop.now() > 0
+}
+
+/// Rest until `stop` is raised.
+fn rest_until(stop: &Revision) {
+    while stop.wait(0, REST) == 0 {}
 }
 
 /// What a surface reads and the two acts on a scope it takes. Every other
@@ -178,16 +195,15 @@ pub trait OperatorSurface {
     }
 
     /// Tell `each` that the publication may have advanced — first at once,
-    /// then each time it does — until `stop` is set.
-    fn watch(&self, stop: &AtomicBool, each: &mut dyn FnMut(&SurfaceChange)) {
+    /// then each time it does — until `stop` is raised, which ends the watch
+    /// at once ([`stopped`]). Shared, so what tells the watch from another
+    /// thread wakes the same wait.
+    fn watch(&self, stop: &Arc<Revision>, each: &mut dyn FnMut(&SurfaceChange)) {
         each(&SurfaceChange {
             revision: 0,
             source: self.source(),
         });
-
-        while !stop.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        rest_until(stop);
     }
 
     /// The Subscriptions the nodes route by.

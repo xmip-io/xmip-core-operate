@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use action::ActionId;
@@ -15,6 +15,7 @@ use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::Clock;
 use xcore::lock::Locked;
+use xcore::wake::Revision;
 
 use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
 use crate::surface::failed_message_list::FailedMessageList;
@@ -261,7 +262,7 @@ impl OperatorSurface for SnapshotSurface {
         self.read().publication.naming.clone().unwrap_or_default()
     }
 
-    fn watch(&self, stop: &AtomicBool, each: &mut dyn FnMut(&SurfaceChange)) {
+    fn watch(&self, stop: &Arc<Revision>, each: &mut dyn FnMut(&SurfaceChange)) {
         self.following.fetch_add(1, Ordering::AcqRel);
         crate::surface::snapshot_watch::watch(self, stop, each);
         self.following.fetch_sub(1, Ordering::AcqRel);

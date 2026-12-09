@@ -102,10 +102,33 @@ mod tests {
         assert_eq!((code, needed), (status::OK, buffer.len()));
         let said = String::from_utf8(buffer).expect("UTF-8");
         assert!(said.starts_with("{\"kinds\":["), "{said}");
-        for name in ["Regulation", "Firewall"] {
-            assert!(said.contains(&format!("\"name\":\"{name}\"")), "{said}");
-        }
+        let list: serde_json::Value = serde_json::from_str(&said).expect("JSON");
+        let named = |name: &str| {
+            list["reports"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|entry| entry["name"] == name)
+                .cloned()
+        };
+        let regulation = named("Regulation").expect("the Regulation Report listed");
+        assert_eq!(
+            regulation["parameter"]["choices"],
+            serde_json::json!(REGULATIONS),
+            "every regulation of Xmip's own a surface offers"
+        );
+        assert!(named("Firewall").is_some(), "{said}");
     }
+
+    /// Xmip's own regulations, in the order every surface offers them.
+    const REGULATIONS: [&str; 6] = [
+        "GDPR",
+        "PDL",
+        "CLOUD Act",
+        "e-Evidence",
+        "Data Act",
+        "AI Act",
+    ];
 
     #[test]
     fn an_act_that_is_none_is_invalid_and_a_string_not_utf8_malformed() {
@@ -208,24 +231,30 @@ mod tests {
     fn a_configuration_that_cannot_be_read_fails_as_input_and_output() {
         let folder = file::temporary::Folder::new("operate-report-none");
         let missing = folder.join("node.xmip");
-        let arguments = serde_json::json!({
-            "report": "Regulation", "parameter": "GDPR",
-            "configuration": missing.display().to_string(), "program": "xmip",
-        })
-        .to_string();
-        let mut room = vec![0u8; 1024];
-        let mut length = 0usize;
-        // SAFETY: both strings are borrowed for the call and the room is ours.
-        let code = unsafe {
-            xmip_report_v1(
-                borrow("open"),
-                borrow(&arguments),
-                room.as_mut_ptr(),
-                room.len(),
-                &raw mut length,
-            )
-        };
-        assert_eq!(code, status::IO);
-        assert!(String::from_utf8_lossy(&room[..length]).starts_with("FAILED: "));
+        // Each regulation is taken by its name, a space and all, before the
+        // configuration is read: none is refused as no regulation.
+        for regulation in REGULATIONS {
+            let arguments = serde_json::json!({
+                "report": "Regulation", "parameter": regulation,
+                "configuration": missing.display().to_string(), "program": "xmip",
+            })
+            .to_string();
+            let mut room = vec![0u8; 1024];
+            let mut length = 0usize;
+            // SAFETY: both strings are borrowed for the call and the room is
+            // ours.
+            let code = unsafe {
+                xmip_report_v1(
+                    borrow("open"),
+                    borrow(&arguments),
+                    room.as_mut_ptr(),
+                    room.len(),
+                    &raw mut length,
+                )
+            };
+            let said = String::from_utf8_lossy(&room[..length]).to_string();
+            assert_eq!(code, status::IO, "{regulation}: {said}");
+            assert!(said.starts_with("FAILED: "), "{said}");
+        }
     }
 }

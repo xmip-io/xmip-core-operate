@@ -43,8 +43,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use action::ActionId;
 use observe::topology::from_to::FromTo;
-use observe::{ActionId, Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming};
+use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 
 use acted::{Acted, ScopeAction, ScopeOperation, SecretOperation, SecretRecord};
@@ -212,9 +213,14 @@ pub trait OperatorSurface {
     /// there and the state its asker found it in — as `who`: what came of
     /// each, in their order (ADR-0052, amendment 2026-12-09). A surface that
     /// reaches nodes asks each once, carrying every object of its own.
-    fn act(&self, action: ActionId, objects: &[Asked], _who: &str) -> Vec<Acted> {
-        let said = declined(&self.source(), action);
-        objects.iter().map(|_| said.clone()).collect()
+    fn act(&self, action: ActionId, objects: &[Asked], who: &str) -> Vec<Acted>;
+
+    /// Why this surface declines every act asked of it, in its own words —
+    /// a snapshot's, which is never acted on — or `None` where an act is
+    /// asked at a node's door, which still decides. What a surface reads to
+    /// offer no act it would only decline: never its kind or its name.
+    fn declines(&self) -> Option<String> {
+        None
     }
 
     /// Pause or resume `scope`, as `who`.
@@ -314,14 +320,4 @@ pub fn by_node(objects: &[Asked]) -> Vec<(&str, Vec<usize>)> {
         }
     }
     nodes
-}
-
-/// What a surface that takes no action says to one, naming itself by
-/// `source`: in the type's words, `… does not act on a Message`.
-#[must_use]
-pub fn declined(source: &str, action: ActionId) -> Acted {
-    Acted::declined(match action.declared() {
-        Some((of, declared)) => format!("{source} does not {} {}", declared.word(), of.called),
-        None => format!("{source} takes no action Xmip does not declare"),
-    })
 }

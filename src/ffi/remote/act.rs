@@ -11,7 +11,7 @@ use abi::operate::remote::Remote as RemoteHandle;
 use super::{held, texts};
 use crate::ffi::rule::refuse;
 use crate::ffi::text::scope_text;
-use observe::ActionId;
+use action::ActionId;
 use runtime::plane::Outcome;
 use serde_json::{Value, json};
 

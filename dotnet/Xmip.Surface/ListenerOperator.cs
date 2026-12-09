@@ -73,6 +73,11 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// how many it reached, the runtime's words and never this one's.</remarks>
     public string Source => held.Source;
 
+    /// <inheritdoc />
+    /// <remarks>Empty: an act is asked at the node's door, which decides,
+    /// and is refused in words where the node is not reached.</remarks>
+    public string Declines => held.Declines;
+
     /// <summary>Ask the node for its publication: whether it answered, why
     /// not in <see cref="Reason"/>.</summary>
     public bool Connect()

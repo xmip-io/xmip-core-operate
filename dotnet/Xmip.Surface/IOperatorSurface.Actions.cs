@@ -8,6 +8,16 @@ namespace Xmip.Surface;
 public partial interface IOperatorSurface
 {
     /// <summary>
+    /// Why this surface declines every act asked of it, in its own words — a
+    /// snapshot's, which is never acted on — or empty where an act is asked
+    /// at a node's door, which decides (<c>OperatorSurface::declines</c>,
+    /// section 28.2's standing). What a surface reads to offer no act it
+    /// would only decline, never its kind or its name. The default declines,
+    /// as <see cref="Act"/>'s does: this surface reaches no node.
+    /// </summary>
+    public string Declines => $"{Source} reaches no node, so takes no act";
+
+    /// <summary>
     /// What an operator sees before confirming <paramref name="action"/> on
     /// <paramref name="objects"/>: per object whether it applies and why
     /// not, and the one sentence a confirmation asks. Pure, the runtime's

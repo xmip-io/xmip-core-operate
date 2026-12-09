@@ -2,13 +2,13 @@ namespace Xmip.Operate;
 
 // An action belongs to the type of an object; the type implements the trait
 // that declares its actions (ADR-0052, amendment 2026-12-09). The model is
-// Rust's, observe::action, declared once as static data and read here from
+// Rust's, xmip-core-action, declared once as static data and read here from
 // the runtime library (xmip_operate.h section 30): nothing in this file
 // keeps a second copy of a type, an action, a word or a reason.
 
 /// <summary>
 /// What an action is, closed: the header's <c>XMIP_ACTION_KIND_*</c>
-/// (<c>observe::ActionKind</c>).
+/// (<c>action::ActionKind</c>).
 /// </summary>
 public enum ActionKind
 {
@@ -28,7 +28,7 @@ public enum ActionKind
 }
 
 /// <summary>
-/// One action a type declares (<c>observe::Action</c>), as
+/// One action a type declares (<c>action::Action</c>), as
 /// <c>xmip_action_types_v1</c> writes it.
 /// </summary>
 /// <param name="Id">Its typed identifier: the type's number in the high
@@ -51,7 +51,7 @@ public sealed record ActionDeclared(
     IReadOnlyList<KeyValuePair<string, string>> Otherwise);
 
 /// <summary>
-/// A type and the actions it declares (<c>observe::ObjectType</c>).
+/// A type and the actions it declares (<c>action::ObjectType</c>).
 /// </summary>
 /// <param name="Number">Its number: 1 to 0x7FFF Xmip's, 0x8000 and up a
 /// module's.</param>
@@ -76,7 +76,7 @@ public sealed record ObjectType(
 
 /// <summary>
 /// What an object a surface lists is, as an action needs it: the .NET side
-/// of <c>observe::Actionable</c>. Whatever view or Report found it, the
+/// of <c>action::Actionable</c>. Whatever view or Report found it, the
 /// same actions apply to it — its type's.
 /// </summary>
 public interface IActionable
@@ -120,7 +120,7 @@ public sealed record ActionPreview(
 public sealed record ObjectPreview(string Node, string Target, bool Applies, string Said);
 
 /// <summary>
-/// The number of each type Xmip declares, as <c>observe::action</c>'s
+/// The number of each type Xmip declares, as <c>xmip-core-action</c>'s
 /// statics carry it: what a listed record says it is. A test holds each to
 /// the runtime's descriptor (<see cref="RuntimeActions.Of"/>), so the two
 /// never drift.
@@ -157,7 +157,7 @@ public static class ObjectTypeNumber
 
 /// <summary>
 /// The states a listed record is found in where its list carries none, as
-/// <c>observe::Actionable::state</c> words them: a Message in a Dead Message
+/// <c>action::Actionable::state</c> words them: a Message in a Dead Message
 /// Queue has no Journey, and a failed Message's Journey is Failed.
 /// </summary>
 public static class ObjectState

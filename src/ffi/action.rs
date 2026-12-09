@@ -1,14 +1,14 @@
 //! `xmip_operate.h` section 30: actions, what the type of an object does
 //! (ADR-0052, amendment 2026-12-09). Every type Xmip declares and its
 //! actions, written once as the descriptor every surface draws its action
-//! bar from, and the preview an operator confirms: both `observe::action`'s
+//! bar from, and the preview an operator confirms: both `xmip-core-action`'s
 //! static data and rules, laid out as JSON. Pure: no handle, any thread,
 //! before, during and without a node.
 #![allow(unsafe_code)]
 
 use abi::ffi::{Str, status};
-use observe::action::preview::{Found, preview};
-use observe::action::{Action, ActionId, ObjectType, TYPES};
+use action::preview::{Found, preview};
+use action::{Action, ActionId, ObjectType, TYPES};
 use serde_json::{Value, json};
 
 use crate::ffi::rule::refuse;
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn xmip_action_preview_v1(
 mod tests {
     use super::*;
     use abi::operate::action as header;
-    use observe::action::{JOURNEY, SUBSCRIPTION};
+    use action::{JOURNEY, SUBSCRIPTION};
 
     #[test]
     fn the_exports_have_the_headers_shapes() {

@@ -15,9 +15,9 @@ use abi::ffi::Str;
 use abi::ffi::status;
 use abi::operate::publication::Publication as Handle;
 #[cfg(feature = "node")]
-use observe::ActionId;
+use action::ActionId;
 #[cfg(feature = "node")]
-use observe::action::EVENT_SUBSCRIPTION;
+use action::EVENT_SUBSCRIPTION;
 use observe::{EventSubscription, PauseState, Unheard};
 use serde_json::{Value, json};
 #[cfg(feature = "node")]

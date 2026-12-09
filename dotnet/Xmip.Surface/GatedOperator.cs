@@ -47,6 +47,9 @@ public sealed class GatedOperator(
     public string Source => inner.Source;
 
     /// <inheritdoc />
+    public string Declines => inner.Declines;
+
+    /// <inheritdoc />
     public IReadOnlyList<HealthRecord> Health(string scope)
     {
         return inner.Health(scope);

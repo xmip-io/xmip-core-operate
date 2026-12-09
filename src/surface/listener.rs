@@ -14,9 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use observe::topology::from_to::FromTo;
-use observe::{ActionId, Count, Counted, DeadMessage, EventSubscription, HealthRecord};
-use observe::{Subscription, Unheard, WorkProcessInstances};
+use action::ActionId;
+use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
+use observe::{Subscription, Unheard, WorkProcessInstances, topology::from_to::FromTo};
 use runtime::plane::Remote;
 use runtime::plane::remote::{Clustered, Follows};
 use xcore::Clock;

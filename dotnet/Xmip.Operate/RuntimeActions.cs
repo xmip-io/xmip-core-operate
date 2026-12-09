@@ -11,7 +11,7 @@ namespace Xmip.Operate;
 /// Section 30 of <c>include/xmip_operate.h</c>, crossed by P/Invoke: what the
 /// type of an object does (ADR-0052, amendment 2026-12-09). An action belongs
 /// to the type of an object; the type implements the trait that declares its
-/// actions (<c>observe::action</c>, the trait <c>Actionable</c>). Every type
+/// actions (<c>xmip-core-action</c>, the trait <c>Actionable</c>). Every type
 /// and action is declared once, in Rust, as static data, and read here once
 /// for the process; the preview a surface shows before an operator confirms
 /// is the runtime's too. Nothing here keeps a word or a reason of its own.

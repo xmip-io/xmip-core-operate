@@ -242,7 +242,7 @@ mod tests {
                     remote,
                     0,
                     borrow(&runtime::fixture::absent_node()),
-                    observe::action::SUBSCRIPTION.actions[0].id.wire(),
+                    action::SUBSCRIPTION.actions[0].id.wire(),
                     borrow(r#"[{"target":"orders","expected":""}]"#),
                     said.as_mut_ptr(),
                     said.len(),

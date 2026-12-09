@@ -193,7 +193,7 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     assert!(publication.is_null() && index.is_null());
 
     let act = serde_json::json!({
-        "action": observe::action::SUBSCRIPTION.actions[0].id.wire(),
+        "action": action::SUBSCRIPTION.actions[0].id.wire(),
         "objects": [{ "node": node(), "target": "s", "expected": "active" }],
     })
     .to_string();
@@ -209,6 +209,11 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
         )
     );
     assert_eq!(acted["said"], crate::surface::snapshot::NOT_ACTED);
+    // Its standing says so before anything is asked, so a surface offers
+    // no act it would only decline.
+    let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
+    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    assert_eq!(standing["declines"], crate::surface::snapshot::NOT_ACTED);
 
     let pause = serde_json::json!({ "scope": cluster(), "action": "pause", "who": "w" });
     let (_, control) = asked(xmip_surface_control_v1, surface, &pause.to_string(), "");
@@ -325,6 +330,11 @@ fn a_local_surface_naming_no_node_says_so_and_answers_nothing() {
     );
     let (code, refused) = asked(xmip_surface_secrets_v1, surface, &node(), "");
     assert_eq!((code, refused), (status::INVALID, source));
+    // A listener declines no act of itself: an act is asked at a node's
+    // door, which decides.
+    let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
+    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    assert_eq!(standing["declines"], "");
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
 }

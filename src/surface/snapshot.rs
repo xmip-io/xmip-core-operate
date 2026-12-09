@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use action::ActionId;
 use observe::topology::from_to::FromTo;
-use observe::{ActionId, Count, Counted, DeadMessage, EventSubscription, HealthRecord};
+use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::Clock;
 use xcore::lock::Locked;
@@ -268,6 +269,10 @@ impl OperatorSurface for SnapshotSurface {
 
     fn act(&self, _action: ActionId, objects: &[Asked], _who: &str) -> Vec<Acted> {
         vec![Acted::declined(NOT_ACTED); objects.len()]
+    }
+
+    fn declines(&self) -> Option<String> {
+        Some(NOT_ACTED.to_string())
     }
 
     fn control(&self, scope: &str, action: ScopeAction, who: &str) -> ScopeOperation {

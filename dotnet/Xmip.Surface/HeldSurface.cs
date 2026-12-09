@@ -50,6 +50,10 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
 
     public string Source => Node.Source();
 
+    /// <summary>Why the runtime's surface declines every act, empty where an
+    /// act is asked at a node's door (<see cref="SurfaceStanding"/>).</summary>
+    public string Declines => Node.Standing().Declines;
+
     /// <summary>What the surface answers from now, read again only where the
     /// runtime says another reading is there.</summary>
     public PublicationReading Read()

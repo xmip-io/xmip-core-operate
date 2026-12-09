@@ -169,6 +169,10 @@ public sealed class LocalOperatorTest
         Assert.False(absent.Connect());
         Assert.Contains(" unreachable: ", absent.Source, StringComparison.Ordinal);
         Assert.Empty(absent.Health(ScopeTree.Root));
+        // A listener declines no act of itself: an act is asked at the
+        // node's door, which decides, unreached or not (ADR-0052, amendment
+        // 2026-12-09).
+        Assert.Equal(string.Empty, absent.Declines);
 
         using LocalOperator unnamed = new(null);
         Assert.False(unnamed.Connect());

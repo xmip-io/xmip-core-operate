@@ -48,6 +48,11 @@ public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposabl
     public string Source => held.Source;
 
     /// <inheritdoc />
+    /// <remarks>The runtime's words for a snapshot, <see cref="NotActed"/>:
+    /// it reports what was published and is never acted on.</remarks>
+    public string Declines => held.Declines;
+
+    /// <inheritdoc />
     public ScopeIndex Index()
     {
         return held.Read().Index;

@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(revision, 2);
         assert!(posted.elapsed() < Duration::from_secs(1));
 
-        let pause = observe::action::SUBSCRIPTION.actions[0].id.wire();
+        let pause = action::SUBSCRIPTION.actions[0].id.wire();
         // SAFETY: as above.
         let code = unsafe {
             xmip_remote_act_v1(

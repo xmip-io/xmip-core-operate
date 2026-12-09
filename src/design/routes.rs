@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use crate::design::filter::{self, FilterPart};
 use crate::design::keys::keys;
+use crate::design::kinds::KINDS;
 use configure::application::XmipApplication;
 use configure::port::ALLOW_LARGE_MESSAGE;
 
@@ -47,6 +48,9 @@ pub struct RouteNode {
     /// `receive-location`, `subscription`, `work-process`, `send-port-group`
     /// or `send-port`.
     pub kind: &'static str,
+    /// What a person calls its kind, as a surface draws and lists it
+    /// ([`title`]).
+    pub title: &'static str,
     pub name: String,
     /// Its place along the route, left to right, from 0.
     pub column: u32,
@@ -129,6 +133,7 @@ impl Routes {
         let plain = |kind: &'static str, name: &str, column: u32, target: bool| RouteNode {
             id: node_id(kind, name),
             kind,
+            title: title(kind),
             name: name.to_string(),
             column,
             target,
@@ -206,6 +211,17 @@ pub fn large_meaning() -> &'static str {
         .unwrap_or_default()
 }
 
+/// What a person calls a node's `kind`: its title among the designer's
+/// kinds ([`KINDS`]), and a Subscription's, which is no artifact kind of
+/// its own.
+#[must_use]
+pub fn title(kind: &str) -> &'static str {
+    KINDS
+        .iter()
+        .find(|(word, _, _)| *word == kind)
+        .map_or("Subscription", |(_, title, _)| *title)
+}
+
 fn edge(kind: &str, name: &str, to: String, relation: &'static str) -> RouteEdge {
     RouteEdge {
         from: node_id(kind, name),
@@ -277,6 +293,19 @@ filter = "true"
         );
         let columns = routes.nodes.iter().map(|n| n.column).collect::<Vec<_>>();
         assert_eq!(columns, [0, 1, 1, 2, 2, 3, 3]);
+        let titles = routes.nodes.iter().map(|n| n.title).collect::<Vec<_>>();
+        assert_eq!(
+            titles,
+            [
+                "Receive Location",
+                "Subscription",
+                "Subscription",
+                "Work Process",
+                "Send Port Group",
+                "Send Port",
+                "Send Port",
+            ]
+        );
 
         let said = routes
             .edges

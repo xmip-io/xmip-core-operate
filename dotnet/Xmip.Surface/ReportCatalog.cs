@@ -9,13 +9,14 @@ namespace Xmip.Surface;
 /// <summary>
 /// Every Report, listed, and one opened, for every .NET surface (ADR-0072,
 /// amendment 2026-11-10): <c>xmip report</c>, <c>Get-XmipReport</c> and the
-/// GUI's Reports view. The list, each entry's kind, what each probe finds
-/// and every refusal are the runtime's (<c>xmip_operate.h</c> section 25,
+/// GUI's Reports view. The list, each entry's kind, what each opening finds
+/// — a Report read or a Quest's probe, in one shape (amendment 2026-12-09)
+/// — and every refusal are the runtime's (<c>xmip_operate.h</c> section 25,
 /// <see cref="RuntimeReports"/>), and the runtime's are
 /// <c>xmip-core-report</c>'s; this asks and reads the answer into records.
 /// A Quest's last probe is read back from where the surface's own audit
-/// records go (<see cref="ProgramAudit"/>), and a probe is recorded there,
-/// under the surface's program, by the runtime.
+/// records go (<see cref="ProgramAudit"/>), and each opening is recorded
+/// there, under the surface's program, by the runtime.
 /// </summary>
 public static class ReportCatalog
 {
@@ -65,10 +66,10 @@ public static class ReportCatalog
         return Listed(reports.Ask("list", arguments.ToJsonString()));
     }
 
-    /// <summary>The Report <paramref name="probe"/> names opened: its Quest
-    /// probes the configuration the probe gives and changes nothing, and the
-    /// probe is audited under <paramref name="audit"/>'s program, where its
-    /// records go.</summary>
+    /// <summary>The Report <paramref name="probe"/> names opened: it reads
+    /// the configuration the probe gives, or its Quest probes it, and
+    /// changes nothing, and the opening is audited under
+    /// <paramref name="audit"/>'s program, where its records go.</summary>
     /// <exception cref="InvalidOperationException">The runtime is not
     /// loaded, is a remote build, or did not answer: its sentence, opening
     /// REFUSED or FAILED.</exception>
@@ -128,12 +129,14 @@ public static class ReportCatalog
             Text(root, "title"),
             Text(root, "node"),
             Text(root, "row"),
+            Text(root, "detail"),
+            Text(root, "done"),
             Number(root, "took_ms") ?? 0,
             All(Each(root, "tally").Select(count => new ReportCount(
                 Text(count, "state"), (int)(Number(count, "count") ?? 0)))),
             All(Each(root, "rows").Select(row => new ReportRow(
-                Text(row, "name"), Text(row, "citation"), Text(row, "state")))),
-            root.TryGetProperty("requirement", out JsonElement one) ? Requirement(one) : null,
+                Text(row, "name"), Text(row, "detail"), Text(row, "state")))),
+            root.TryGetProperty("full", out JsonElement one) ? Full(one) : null,
             answer);
     }
 
@@ -163,11 +166,11 @@ public static class ReportCatalog
                 : null);
     }
 
-    private static ReportRequirement Requirement(JsonElement one)
+    private static ReportFull Full(JsonElement one)
     {
-        return new ReportRequirement(
+        return new ReportFull(
             Text(one, "name"),
-            Text(one, "citation"),
+            Text(one, "detail"),
             Text(one, "state"),
             Text(one, "says"),
             All(Each(one, "behind").Select(behind => new ReportBehind(
@@ -234,17 +237,17 @@ public static class ReportCatalog
 }
 
 /// <summary>What a Report is opened for: the <paramref name="Report"/>
-/// named, and the <paramref name="Configuration"/> its Quest probes, by
-/// path — a node's configuration, or a cluster's <c>cluster.xmip</c> with
-/// the <see cref="Node"/> it is sliced for, told apart by the runtime by what
-/// the file holds.</summary>
+/// named, and the <paramref name="Configuration"/> it reads or its Quest
+/// probes, by path — a node's configuration, or a cluster's
+/// <c>cluster.xmip</c> with the <see cref="Node"/> it is sliced for, told
+/// apart by the runtime by what the file holds.</summary>
 public sealed record ReportProbe(string Report, string Configuration)
 {
     /// <summary>The choice of the Report's parameter: <c>GDPR</c>.</summary>
     public string? Parameter { get; init; }
 
     /// <summary>The row of its second level to open in full: a
-    /// requirement.</summary>
+    /// requirement, a Party.</summary>
     public string? Row { get; init; }
 
     /// <summary>The node a cluster's <c>cluster.xmip</c> is sliced

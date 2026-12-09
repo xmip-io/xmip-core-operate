@@ -1,7 +1,8 @@
 //! `xmip_operate.h` section 25: every Report listed, and one opened
 //! (ADR-0072, amendment 2026-11-10). The export only — what it answers is
-//! `runtime::report`'s, and the list and its answers are `xmip-core-report`'s.
-//! A node's build only, as section 23.
+//! `runtime::report`'s, over Xmip's own Reports carried into it first
+//! (`crate::reports`; amendment 2026-12-09), and the list's seam and its
+//! answers are `xmip-core-report`'s. A node's build only, as section 23.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the act and the arguments a
@@ -49,6 +50,7 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
     // An open too long for `cap` is answered for its length and not
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
+    crate::reports::carried();
     let (code, text) = match report::act(act, arguments, room, &crate::ffi::audit::program) {
         Ok(answer) => (status::OK, answer),
         Err(Unanswered::Refused(refusal)) => (status::INVALID, refusal),

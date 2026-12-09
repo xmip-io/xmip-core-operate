@@ -207,13 +207,16 @@ rather than throwing. The evidence a Send
 Port publishes is read in one place each: the last Message that ever failed
 there by `MessageOperation.FailedIn`, how many wait in its queue now by
 `MessageOperation.FailingIn`.
-Section 29 — a Work Process's Instances (runtime-model.md section 22;
-ADR-0066, amendment 2026-11-25) — is `ffi::instance`: `xmip_instances_v1`
-the Instances of each Work Process of the nodes running in the process, read
-from the Ledger through `runtime::work_step::WorkStep::instances`, and
+Section 29 — the Instances of a Work Process, a Receive Location and a
+Send Location (runtime-model.md section 22; ADR-0066, amendments
+2026-11-25 and 2026-12-09) — is `ffi::instance`: `xmip_instances_v1` the
+Instances of each Definition of the nodes running in the process, read from
+the Ledger through `runtime::work_step::WorkStep::instances` and
+`located_instances`, each list with its `kind` and `kind_name`, and
 `xmip_publication_instances_v1` what a read publication carries; every
 surface chooses among them by the one query, `surface::instance_query`
-(`InstanceQuery`: where, the Work Process, one Instance, and the order —
+(`InstanceQuery`: where, the kind, the Definition, one Instance, and the
+order —
 newest started first unless a column, `name`, `state`, `started` or
 `duration`, is asked, the identifier breaking a tie; ADR-0066, amendment
 2026-12-08), which the CLI asks
@@ -225,8 +228,16 @@ Work Process's name, then its identifier, with the tooltip saying each
 directly, and section 29 carries it to .NET as each Instance's `heading` and
 `heading_title`, `WorkProcessInstanceRecord.Heading` and `HeadingTitle`; and
 when each started and stopped and how long it ran, `Started`, `Stopped`,
-`Duration` and `DurationSaid`, the duration said by `english::lasted`. A
-Message that failed at a Work Process takes section 16's acts.
+`Duration` and `DurationSaid`, the duration said by `english::lasted`. Each
+Instance says its path, every step a Message of it took, oldest first, as
+`surface::instance_path` says it (`InstancePath`; ADR-0066, amendment
+2026-12-09): each hop with its node, Definition, Send Port where it was
+sent, Message, Journey, time and words — `sent by Billing through
+BillingHttps on TX3` — and the path by its nodes' names, `RX1 › WP1 › TX3`,
+its tooltip each hop's words; section 29 carries them as `path`,
+`path_shown` and `path_title`, `WorkProcessInstanceRecord.Path`
+(`InstanceHopRecord`), `PathShown` and `PathTitle`. A Message that failed
+at a Work Process takes section 16's acts.
 Section 17 — a node reached at its operate listener (ADR-0014, amendments
 2026-10-12 and 2026-10-13) — is `RuntimeRules.Remotes` (`RuntimeRemotes`):
 `Open` gives a `RemoteNode` over `host:port` with PEM certificate, key and

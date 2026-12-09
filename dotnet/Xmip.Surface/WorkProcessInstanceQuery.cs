@@ -5,14 +5,15 @@ using Xmip.Operate;
 namespace Xmip.Surface;
 
 /// <summary>
-/// What a surface asks of the Work Processes' Instances it lists
-/// (runtime-model.md section 22; ADR-0066, amendment 2026-11-25), in the words
-/// every surface uses: the Instances view's address and
-/// <c>Get-XmipInstance</c>'s parameters are these names, as <c>xmip
-/// instances</c>'s are <c>--location</c>, its argument and
-/// <c>--instance</c>. Where the drill stands — a cluster or a node, and every
-/// Work Process run at or beneath it — the Work Process, one Instance and the
-/// order: written once, in the runtime
+/// What a surface asks of the Instances it lists — a Work Process's, a Receive
+/// Location's and a Send Location's (runtime-model.md section 22; ADR-0066,
+/// amendments 2026-11-25 and 2026-12-09) — in the words every surface uses:
+/// the Instances view's address and <c>Get-XmipInstance</c>'s parameters are
+/// these names, as <c>xmip instances</c>'s are <c>--location</c>,
+/// <c>--kind</c>, its argument and <c>--instance</c>. Where the drill stands
+/// — a cluster or a node, and every Definition run at or beneath it — the
+/// kind, the Definition, one Instance and the order: written once, in the
+/// runtime
 /// (<c>operate::surface::instance_query</c>), which <c>xmip instances</c>
 /// asks and every .NET surface asks here. Newest started first unless asked
 /// otherwise, the identifier breaking a tie (ADR-0066, amendment 2026-12-08;
@@ -30,7 +31,13 @@ public sealed record WorkProcessInstanceQuery
     /// Process run at or beneath it.</summary>
     public string? Location { get; init; }
 
-    /// <summary>One Work Process, by its configured name.</summary>
+    /// <summary>One kind of Instance, by the runtime's word:
+    /// <c>work-process</c>, <c>receive-location</c> or <c>send-location</c>; null is
+    /// every kind.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>One Definition, by its configured name: a Work Process, a
+    /// Receive Location or a Send Location.</summary>
     public string? WorkProcess { get; init; }
 
     /// <summary>One Instance, by its identifier.</summary>
@@ -122,6 +129,7 @@ public sealed record WorkProcessInstanceQuery
             writer =>
             {
                 ListQuery.Text(writer, "location", Location);
+                ListQuery.Text(writer, "kind", Kind);
                 ListQuery.Text(writer, "work_process", WorkProcess);
                 ListQuery.Text(writer, "instance", Instance);
                 ListQuery.Text(writer, "sort", Sort);
@@ -163,6 +171,7 @@ public sealed record WorkProcessInstanceQuery
     private static void Write(Utf8JsonWriter writer, WorkProcessInstances process)
     {
         writer.WriteString("node", process.Node);
+        writer.WriteString("kind", process.Kind);
         writer.WriteString("work_process", process.WorkProcess);
         writer.WriteStartArray("instances");
         foreach (WorkProcessInstanceRecord one in process.Instances)

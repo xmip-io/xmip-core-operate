@@ -17,19 +17,51 @@ public sealed record InstanceHandledRecord(
     DateTimeOffset At, string What, string Message, string Journey);
 
 /// <summary>
-/// One Instance of a Work Process (runtime-model.md section 22; ADR-0066,
-/// amendment 2026-11-25): <c>observe::WorkProcessInstance</c>, read from the
-/// JSON section 29 writes. <see cref="Node"/>, <see cref="WorkProcess"/> and
-/// <see cref="Instance"/> together name it; every surface heads it with
-/// <see cref="Heading"/>, its tooltip <see cref="HeadingTitle"/> (ADR-0066,
-/// amendment 2026-12-08).
+/// One step of an Instance's path (ADR-0066, amendment 2026-12-09):
+/// <c>observe::InstanceHop</c>, read from the JSON section 29 writes.
 /// </summary>
-/// <param name="Node">The node that runs its Work Process.</param>
-/// <param name="WorkProcess">The Work Process, by its configured name.</param>
+/// <param name="Step"><c>received</c>, <c>work-processed</c> or <c>sent</c>,
+/// the runtime's word.</param>
+/// <param name="Node">The node that took it.</param>
+/// <param name="Definition">The Receive Location, the Work Process or the
+/// Send Location, by its configured name.</param>
+/// <param name="Port">For a step sent, the Send Port whose Send Location
+/// sent it; empty for any other.</param>
+/// <param name="Message">The Message, by its identifier.</param>
+/// <param name="Journey">The Journey it took the step on; empty for a
+/// Message received.</param>
+/// <param name="At">When.</param>
+/// <param name="Said">The step in words — <c>received at OrdersIn on
+/// RX1</c> — the runtime's (<c>operate::surface::instance_path</c>).</param>
+public sealed record InstanceHopRecord(
+    string Step,
+    string Node,
+    string Definition,
+    string Port,
+    string Message,
+    string Journey,
+    DateTimeOffset At,
+    string Said);
+
+/// <summary>
+/// One Instance of a Work Process, a Receive Location or a Send Location
+/// (runtime-model.md section 22; ADR-0066, amendments 2026-11-25 and
+/// 2026-12-09): <c>observe::WorkProcessInstance</c>, read from the JSON section
+/// 29 writes. <see cref="Node"/>, <see cref="Kind"/>,
+/// <see cref="WorkProcess"/> and <see cref="Instance"/> together name it;
+/// every surface heads it with <see cref="Heading"/>, its tooltip
+/// <see cref="HeadingTitle"/> (ADR-0066, amendment 2026-12-08).
+/// </summary>
+/// <param name="Node">The node that runs its Definition.</param>
+/// <param name="Kind"><c>work-process</c>, <c>receive-location</c> or
+/// <c>send-location</c>, the runtime's word.</param>
+/// <param name="WorkProcess">The Definition, by its configured name: the Work
+/// Process, the Receive Location or the Send Location.</param>
 /// <param name="Instance">Its identifier: the Journey of the Message that
-/// started it.</param>
+/// started it; a Receive Location's, the Message received; a Send
+/// Location's, the Journey it was sent on.</param>
 /// <param name="Heading">What every surface heads it with: its kind, its
-/// Work Process's name, then its identifier — <c>Work Process Order in parts
+/// Definition's name, then its identifier — <c>Work Process Order in parts
 /// · 0198…</c>. The runtime's (<c>operate::surface::instance_heading</c>).</param>
 /// <param name="HeadingTitle">The tooltip beside the heading, saying what each
 /// part is; a text surface shows it beside the heading.</param>
@@ -49,7 +81,12 @@ public sealed record InstanceHandledRecord(
 /// <param name="History">The Messages it handled, oldest first.</param>
 /// <param name="Earlier">How many entries of its history came before those
 /// kept.</param>
-/// <param name="Turns">How many turns it has taken.</param>
+/// <param name="Path">Each step its Messages took, oldest first.</param>
+/// <param name="PathShown">That, as every surface shows it: each step's node,
+/// by its name — <c>RX1 › WP1 › TX3</c>. The runtime's
+/// (<c>operate::surface::instance_path</c>).</param>
+/// <param name="PathTitle">The tooltip beside it, each step in words; a text
+/// surface lists them beneath it.</param>
 /// <param name="Updated">When Xmip Storage last wrote it.</param>
 /// <param name="Started">When it started: what every surface lists it by,
 /// newest first (ADR-0066, amendment 2026-12-08).</param>
@@ -61,6 +98,7 @@ public sealed record InstanceHandledRecord(
 /// (<c>operate::surface::english::lasted</c>).</param>
 public sealed record WorkProcessInstanceRecord(
     string Node,
+    string Kind,
     string WorkProcess,
     string Instance,
     string Heading,
@@ -75,7 +113,9 @@ public sealed record WorkProcessInstanceRecord(
     IReadOnlyList<KeyValuePair<string, string>> Values,
     IReadOnlyList<InstanceHandledRecord> History,
     ulong Earlier,
-    ulong Turns,
+    IReadOnlyList<InstanceHopRecord> Path,
+    string PathShown,
+    string PathTitle,
     DateTimeOffset Updated,
     DateTimeOffset Started,
     DateTimeOffset? Stopped,
@@ -83,13 +123,19 @@ public sealed record WorkProcessInstanceRecord(
     string DurationSaid);
 
 /// <summary>
-/// One Work Process's Instances on one node, and the Messages that failed in
-/// its queue: <c>observe::WorkProcessInstances</c>. A failed Message is a
+/// One Definition's Instances on one node — a Work Process's, a Receive
+/// Location's or a Send Location's — and the Messages that failed in its queue:
+/// <c>observe::WorkProcessInstances</c>. A failed Message is a
 /// <see cref="FailedMessageRecord"/> whose port is empty: it waits at the Work
 /// Process, and takes the acts every failed Message takes.
 /// </summary>
 /// <param name="Node">The node that runs it.</param>
-/// <param name="WorkProcess">The Work Process, by its configured name.</param>
+/// <param name="Kind"><c>work-process</c>, <c>receive-location</c> or
+/// <c>send-location</c>, the runtime's word.</param>
+/// <param name="KindName">That, as a person reads it: <c>Work Process</c>,
+/// <c>Receive Location</c> or <c>Send Location</c>. The runtime's
+/// (<c>operate::surface::instance_heading::kind_name</c>).</param>
+/// <param name="WorkProcess">The Definition, by its configured name.</param>
 /// <param name="FailedCount">How many Messages that failed wait in its queue
 /// now.</param>
 /// <param name="Failed">The oldest of them, oldest first.</param>
@@ -97,13 +143,16 @@ public sealed record WorkProcessInstanceRecord(
 /// surface orders them by the one query, newest started first.</param>
 public sealed record WorkProcessInstances(
     string Node,
+    string Kind,
+    string KindName,
     string WorkProcess,
     ulong FailedCount,
     IReadOnlyList<FailedMessageRecord> Failed,
     IReadOnlyList<WorkProcessInstanceRecord> Instances);
 
 /// <summary>
-/// The Instances of the Work Processes a node or a publication carries.
+/// The Instances of the Work Processes, Receive Locations and Send Locations a
+/// node or a publication carries.
 /// </summary>
 /// <param name="WorkProcesses">Each Work Process's, by node and Work
 /// Process.</param>
@@ -132,10 +181,13 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
     private static WorkProcessInstances Process(JsonElement process)
     {
         string node = Text(process, "node");
+        string kind = Text(process, "kind");
         string name = Text(process, "work_process");
 
         return new WorkProcessInstances(
             node,
+            kind,
+            Text(process, "kind_name"),
             name,
             process.GetProperty("failed_count").GetUInt64(),
             [
@@ -148,17 +200,19 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
                         Text(failed, "reason"))),
             ],
             [.. process.GetProperty("instances").EnumerateArray().Select(one => Instance(
-                node, name, one))]);
+                (node, kind, name), one))]);
     }
 
-    private static WorkProcessInstanceRecord Instance(string node, string name, JsonElement one)
+    private static WorkProcessInstanceRecord Instance(
+        (string Node, string Kind, string Name) of, JsonElement one)
     {
         JsonElement until = one.GetProperty("until_unix_nanos");
         JsonElement stopped = one.GetProperty("stopped_unix_nanos");
 
         return new WorkProcessInstanceRecord(
-            node,
-            name,
+            of.Node,
+            of.Kind,
+            of.Name,
             Text(one, "instance"),
             Text(one, "heading"),
             Text(one, "heading_title"),
@@ -179,7 +233,20 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
                         Text(entry, "journey"))),
             ],
             one.GetProperty("earlier").GetUInt64(),
-            one.GetProperty("turns").GetUInt64(),
+            [
+                .. one.GetProperty("path").EnumerateArray().Select(hop =>
+                    new InstanceHopRecord(
+                        Text(hop, "step"),
+                        Text(hop, "node"),
+                        Text(hop, "definition"),
+                        Optional(hop, "port"),
+                        Text(hop, "message"),
+                        Optional(hop, "journey"),
+                        Operator.FromNanos(hop.GetProperty("at_unix_nanos").GetInt64()),
+                        Text(hop, "said"))),
+            ],
+            Text(one, "path_shown"),
+            Text(one, "path_title"),
             Operator.FromNanos(one.GetProperty("updated_unix_nanos").GetInt64()),
             Operator.FromNanos(one.GetProperty("started_unix_nanos").GetInt64()),
             stopped.ValueKind == JsonValueKind.Number
@@ -192,6 +259,14 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
     private static string Text(JsonElement element, string name)
     {
         return element.GetProperty(name).GetString() ?? string.Empty;
+    }
+
+    // A member section 29 may leave out where it holds nothing.
+    private static string Optional(JsonElement element, string name)
+    {
+        return element.TryGetProperty(name, out JsonElement value)
+            ? value.GetString() ?? string.Empty
+            : string.Empty;
     }
 
     private static KeyValuePair<string, string>[] Pairs(JsonElement pairs)

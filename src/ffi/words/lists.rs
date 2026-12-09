@@ -23,12 +23,12 @@ use crate::surface::subscription_query::{self, SubscriptionQuery};
 /// "name" | "id" | "message", "sort", "order"}` — answered as
 /// `{"places": [...]}`, each a place in the list, and for Event
 /// subscriptions `"unheard"`, the places of the members not heard that
-/// stand there; for Instances, `"instances"`, each chosen Work Process's in
-/// the order asked, `"ordered"`, every one chosen as its Work Process's
-/// place and its own, in that order, and the `"column"` and whether
-/// `"descending"`, each column's own direction where none is asked;
-/// `XMIP_E_INVALID` with the REFUSED
-/// sentence of a column or an order the list does not take.
+/// stand there; for Instances, chosen by `"kind"` too, `"instances"`,
+/// each chosen Definition's in the order asked, `"ordered"`, every one
+/// chosen as its Definition's place and its own, in that order, and the
+/// `"column"` and whether `"descending"`, each column's own direction
+/// where none is asked; `XMIP_E_INVALID` with the REFUSED sentence of a
+/// column, an order or a kind the list does not take.
 ///
 /// # Safety
 /// Both texts readable for their lengths; `out` has room for `cap` bytes;
@@ -94,6 +94,7 @@ fn chosen(which: i32, entries: &Value, query: &Value) -> Result<Value, String> {
         list::INSTANCES => {
             let asked = InstanceQuery {
                 location: text("location"),
+                kind: text("kind"),
                 work_process: text("work_process"),
                 instance: text("instance"),
                 sort: text("sort"),
@@ -353,7 +354,7 @@ mod tests {
                 { "instance": "a", "state": "completed", "started_unix_nanos": 1_000_000_000_i64,
                   "stopped_unix_nanos": 2_000_000_000_i64 },
             ]},
-            { "node": b, "work_process": "Order in parts", "instances": [
+            { "node": b, "kind": "send-location", "work_process": "BillingHttps", "instances": [
                 { "instance": "b", "state": "waiting", "started_unix_nanos": 5_000_000_000_i64 },
             ]},
         ]});
@@ -371,6 +372,17 @@ mod tests {
         let by_name = json!({ "sort": "name", "location": a });
         let by_name = chosen(list::INSTANCES, &instances, &by_name).expect("chosen");
         assert_eq!(by_name["ordered"], json!([[0, 1], [0, 0]]));
+        let sent = chosen(
+            list::INSTANCES,
+            &instances,
+            &json!({ "kind": "send-location" }),
+        );
+        assert_eq!(sent.expect("chosen")["ordered"], json!([[1, 0]]));
+        let no_kind = chosen(list::INSTANCES, &instances, &json!({ "kind": "dead" }));
+        assert!(
+            no_kind.is_err_and(|said| said.starts_with("REFUSED: 'dead' is no kind")),
+            "a kind no Instance has is refused in words"
+        );
 
         let refused = chosen(list::SUBSCRIPTIONS, &entries, &json!({ "sort": "colour" }));
         assert_eq!(

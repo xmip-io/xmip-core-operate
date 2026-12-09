@@ -9,7 +9,9 @@ namespace Xmip.Surface.Test;
 /// and history, and the Messages that failed in its queue — the gate passes
 /// the list through, the one query narrows it by where, Work Process and
 /// Instance and orders it, newest started first unless a column sorts it
-/// (ADR-0066, amendment 2026-12-08), and a Message that failed there takes
+/// (ADR-0066, amendment 2026-12-08), a Send Location's beside them chosen by its
+/// kind with the path its Messages took (ADR-0066, amendment 2026-12-09),
+/// and a Message that failed there takes
 /// the act every failed Message takes, which a snapshot declines (ADR-0014,
 /// amendment 2026-11-13).
 /// </summary>
@@ -104,6 +106,39 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     }
 
     [Fact]
+    public void TheQueryChoosesAKindByItsWordAndASendLocationsInstanceSaysItsPath()
+    {
+        string sent =
+            $"[[work_process_instances]]\nnode = \"{Processing}\"\nkind = \"send-location\"\n"
+            + "work_process = \"BillingHttps\"\n"
+            + Instance("j-9", "state = \"completed\"\nstarted_unix_nanos = 500000000\n"
+                + "stopped_unix_nanos = 600000000\n")
+            + "[[work_process_instances.instances.path]]\nstep = \"sent\"\n"
+            + $"node = \"{Processing}\"\ndefinition = \"BillingHttps\"\nport = \"Billing\"\n"
+            + "message = \"m-9\"\njourney = \"j-9\"\nat_unix_nanos = 600000000\n";
+        WorkProcessInstanceList listed = Over(sent).WorkProcessInstances();
+        string[] Names(string? kind) =>
+            [.. new WorkProcessInstanceQuery { Kind = kind }.Apply(listed)
+                .Select(process => process.WorkProcess)];
+
+        Assert.Equal(["Order in parts", "Returns", "BillingHttps"], Names(null));
+        Assert.Equal(["Order in parts", "Returns"], Names("work-process"));
+        Assert.Equal(["BillingHttps"], Names("send-location"));
+        Assert.Empty(Names("receive-location"));
+        Assert.Throws<ArgumentException>(() => Names("dead-message"));
+        WorkProcessInstances billing = listed.WorkProcesses[2];
+        Assert.Equal(("send-location", "Send Location"), (billing.Kind, billing.KindName));
+        WorkProcessInstanceRecord one = Assert.Single(billing.Instances);
+        string name = Processing[(Processing.LastIndexOf('/') + 1)..];
+        Assert.Equal(
+            ("Send Location BillingHttps · j-9", name),
+            (one.Heading, one.PathShown));
+        Assert.Equal($"sent by Billing through BillingHttps on {name}", one.PathTitle);
+        Assert.Equal("Billing", Assert.Single(one.Path).Port);
+        Assert.Contains("for the Send Port Billing", one.HeadingTitle, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheGatePassesTheListAndAFailedMessageTakesTheMessageAct()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
@@ -127,8 +162,9 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     }
 
     // Order in parts on the work processing node: one Instance waiting, one failed
-    // by a Message that waits in its queue; Returns on the receiving node.
-    private SnapshotOperator Over()
+    // by a Message that waits in its queue; Returns on the receiving node; and
+    // `more`, where a test adds to them.
+    private SnapshotOperator Over(string more = "")
     {
         string file = scratch.Inside($"snapshot-{Guid.NewGuid():N}.xmip");
         File.WriteAllText(
@@ -148,7 +184,8 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
             + "reason = \"Order in parts threw offline\"\n"
             + $"[[work_process_instances]]\nnode = \"{Receiving}\"\nwork_process = \"Returns\"\n"
             + Instance("i-3", "state = \"completed\"\nstarted_unix_nanos = 2000000000\n"
-                + "stopped_unix_nanos = 5000000000\n"));
+                + "stopped_unix_nanos = 5000000000\n")
+            + more);
 
         return new SnapshotOperator(file);
     }
@@ -156,6 +193,6 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     private static string Instance(string id, string rest)
     {
         return $"[[work_process_instances.instances]]\ninstance = \"{id}\"\n{rest}"
-            + "turns = 2\nupdated_unix_nanos = 5000000000\n";
+            + "updated_unix_nanos = 5000000000\n";
     }
 }

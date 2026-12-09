@@ -350,4 +350,40 @@ mod tests {
         reading.read_to_string(&mut read).expect("read");
         assert_eq!(read, last, "the last, whole, to the reader holding it");
     }
+
+    #[test]
+    fn a_row_has_its_own_from_and_to_or_its_location_s_and_a_node_s_leaf_has_none() {
+        // ADR-0052, amendment 2026-12-09: what carries no traffic beneath a
+        // node says no from or to, never the node's.
+        let cluster = configure::fixture::test_cluster();
+        let (name, node) = (cluster.node(0).name.clone(), cluster.node_scope(0));
+        let party = format!("party/sending/node/{name}");
+        let text = format!(
+            "node = \"{root}\"\n\n\
+             [[records]]\nscope = \"{node}/receive/In\"\nstate = \"fine\"\n\n\
+             [topology]\nobserved_unix_nanos = 5\n\n\
+             [[topology.nodes]]\nid = \"node/{name}\"\nkind = \"node\"\nscope = \"{node}\"\n\n\
+             [[topology.nodes]]\nid = \"node/{name}/receive/In\"\nkind = \"endpoint\"\n\
+             scope = \"{node}/receive/In\"\n\n\
+             [[topology.nodes]]\nid = \"{party}\"\nkind = \"party\"\nlabel = \"TX-Party 1\"\n\n\
+             [[topology.links]]\nid = \"party\"\nfrom = \"{party}\"\n\
+             to = \"node/{name}/receive\"\nprotocol = \"file\"\n",
+            root = cluster.scope()
+        );
+        let folder = Folder::new("operate-snapshot-ends");
+        let path = folder.join("snapshot.xmip");
+        write_atomic(&path, &text).expect("published");
+        let surface = SnapshotSurface::new(&path, Arc::new(xcore::SystemClock));
+
+        let from = |scope: &str| surface.ends(scope).from;
+        assert_eq!(from(&node), "TX-Party 1 over file", "the node's own");
+        assert_eq!(
+            from(&format!("{node}/receive/In/delivery")),
+            "TX-Party 1 over file",
+            "its Location's"
+        );
+        for leaf in ["capability/receive", "pressure/carries/small", "receive"] {
+            assert_eq!(from(&format!("{node}/{leaf}")), "", "{leaf}");
+        }
+    }
 }

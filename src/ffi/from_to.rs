@@ -131,6 +131,10 @@ mod tests {
         assert_eq!(found["from"], "In [".to_string() + &receiving + "]");
         assert_eq!(found["to"], "RX-Party 1 over file");
         assert_eq!(found["unrouted"], "no Subscription");
+        assert_eq!(
+            found["beneath"], true,
+            "what is beneath a Send Port has its from and to"
+        );
         let kinds: Vec<&str> = found["hops"]
             .as_array()
             .expect("hops")

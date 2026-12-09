@@ -122,7 +122,11 @@ pub trait OperatorSurface {
     }
 
     /// Where the work observed at `scope` came from and went, its two ends:
-    /// as the nearest thing at or above it that the publication draws says.
+    /// its own where the publication draws it, else the nearest thing above
+    /// it that the publication draws, where what is beneath that carries its
+    /// traffic (`FromTo::beneath`) — a leaf of a Receive Location has its
+    /// Location's, a node's capability none (ADR-0052, amendment
+    /// 2026-12-09).
     fn ends(&self, scope: &str) -> FromTo {
         let paths = self.paths();
 
@@ -130,11 +134,16 @@ pub trait OperatorSurface {
             return FromTo::default();
         }
 
-        let mut at = scope_tree::join(&scope_tree::parts(scope));
+        let own = scope_tree::join(&scope_tree::parts(scope));
+        let mut at = own.clone();
 
         loop {
             if let Some(said) = paths.get(&at) {
-                return said.clone();
+                return if at == own || said.beneath {
+                    said.clone()
+                } else {
+                    FromTo::default()
+                };
             }
             if at == ROOT {
                 return FromTo::default();

@@ -118,6 +118,9 @@ mod tests {
             "every regulation of Xmip's own a surface offers"
         );
         assert!(named("Firewall").is_some(), "{said}");
+        let proxy = named("Proxy").expect("the Proxy Report listed beside the Firewall Report");
+        assert!(proxy["parameter"].is_null(), "{said}");
+        assert_eq!(proxy["available"], true, "{said}");
     }
 
     /// Xmip's own regulations, in the order every surface offers them.

@@ -4,7 +4,7 @@ using Xmip.Operate;
 namespace Xmip.Surface;
 
 /// <summary>
-/// The scope tree, once. A scope is an Xmip URI (ADR-0027 clause 3) and the
+/// The scope tree, once. A scope is a Xmip URI (ADR-0027 clause 3) and the
 /// tree beneath a node names each artifact by kind and name,
 /// <c>ReceivePort/&lt;name&gt;/ReceiveLocation/&lt;name&gt;</c> (ADR-0027,
 /// amendment 2026-12-09); every surface asks

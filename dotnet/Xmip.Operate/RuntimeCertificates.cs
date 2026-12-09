@@ -33,7 +33,7 @@ public sealed partial class RuntimeCertificates
     private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
         _sign;
 
-    // An xmip_slice of bytes has the layout of an xmip_str (the header's
+    // A xmip_slice of bytes has the layout of a xmip_str (the header's
     // typedef), so the two halves cross as XmipStr over bytes.
     private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
         _information;

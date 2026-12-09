@@ -12,8 +12,9 @@
 
 use abi::ffi::{Str, status};
 
+use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{borrow, scope_text, texts};
+use crate::ffi::text::{borrow, scope_text, tell, texts};
 use runtime::plane::held;
 use runtime::plane::role::{Role, act_admitted};
 
@@ -85,14 +86,12 @@ pub unsafe extern "C" fn xmip_act_admitted_v1(
         let Some(role) = Role::from_wire(role) else {
             return status::INVALID;
         };
-        let (code, sentence) = match act_admitted(caller, role, (act, target)) {
-            Ok(()) => (status::OK, String::new()),
-            Err(refused) => (status::AUTH, refused),
-        };
+        let admitted = act_admitted(caller, role, (act, target))
+            .map(|()| String::new())
+            .map_err(Refusal::Auth);
         // SAFETY: `said` has room for `cap` bytes and `said_len` is
         // writable, per the contract.
-        unsafe { refuse(&sentence, said, cap, said_len) };
-        code
+        unsafe { tell(admitted, said, cap, said_len) }
     })
 }
 
@@ -135,9 +134,7 @@ pub unsafe extern "C" fn xmip_caller_named_v1(
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
-        let name = held::proven(caller)
-            .map(|caller| caller.value)
-            .unwrap_or_default();
+        let name = held::proven(caller).map_or_default(|caller| caller.value);
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable,
         // per the contract.
         unsafe { refuse(&name, out, cap, out_len) };
@@ -167,22 +164,24 @@ pub unsafe extern "C" fn xmip_caller_process_v1(
     abi::guarded(status::PANIC, || {
         let proven = runtime::plane::local::running_as()
             .and_then(|account| runtime::plane::caller::local(&account));
-        let (code, handle, text) = match proven {
+        let (handle, told) = match proven {
             Ok(caller) => {
                 let name = caller.value.clone();
                 match held::hold(caller, None, None, None) {
-                    0 => (status::AUTH, 0, format!("REFUSED. {name} is not held")),
-                    handle => (status::OK, handle, name),
+                    0 => (
+                        0,
+                        Err(Refusal::Auth(format!("REFUSED. {name} is not held"))),
+                    ),
+                    handle => (handle, Ok(name)),
                 }
             }
-            Err(refused) => (status::AUTH, 0, refused),
+            Err(refused) => (0, Err(Refusal::Auth(refused))),
         };
         // SAFETY: `out_caller` is writable per the contract.
         unsafe { *out_caller = handle };
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable,
         // per the contract.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { tell(told, out, cap, out_len) }
     })
 }
 
@@ -239,10 +238,8 @@ mod tests {
         // Another holder outlives the first's release.
         let mut circuit = 0u64;
         // SAFETY: `circuit` is writable.
-        assert_eq!(
-            unsafe { xmip_caller_hold_v1(a, &raw mut circuit) },
-            status::OK
-        );
+        let held = unsafe { xmip_caller_hold_v1(a, &raw mut circuit) };
+        assert_eq!(held, status::OK);
         xmip_caller_release_v1(a);
         assert_eq!(asked(circuit, 1).0, status::OK);
         xmip_caller_release_v1(circuit);
@@ -283,10 +280,8 @@ mod tests {
     fn a_word_names_its_role_and_a_role_its_words() {
         let mut role = -1;
         // SAFETY: `role` is writable.
-        assert_eq!(
-            unsafe { xmip_security_role_named_v1(text("Operator"), &raw mut role) },
-            status::OK
-        );
+        let named = unsafe { xmip_security_role_named_v1(text("Operator"), &raw mut role) };
+        assert_eq!(named, status::OK);
         assert_eq!(role, 1);
         let (mut word, mut described) = (text(""), text(""));
         // SAFETY: both are writable.
@@ -294,9 +289,7 @@ mod tests {
         assert_eq!(code, status::OK);
         assert_eq!(word.len, "Developer".len());
         // SAFETY: as above.
-        assert_eq!(
-            unsafe { xmip_security_role_words_v1(9, &raw mut word, &raw mut described) },
-            status::INVALID
-        );
+        let unknown = unsafe { xmip_security_role_words_v1(9, &raw mut word, &raw mut described) };
+        assert_eq!(unknown, status::INVALID);
     }
 }

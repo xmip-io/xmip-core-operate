@@ -24,13 +24,27 @@ use abi::ffi::status;
 use abi::operate::surface::Surface as Handle;
 use xcore::lock::Locked;
 
+pub use asked::{
+    xmip_surface_act_v1, xmip_surface_control_v1, xmip_surface_failed_v1, xmip_surface_secrets_v1,
+    xmip_surface_set_secret_v1, xmip_surface_standing_v1,
+};
+pub use chosen::{
+    xmip_surface_decided_v1, xmip_surface_local_refusal_v1, xmip_surface_named_v1,
+    xmip_surface_not_acted_v1, xmip_surface_port_at_v1, xmip_surface_remote_refusal_v1,
+    xmip_surface_unlisted_v1, xmip_surface_unnamed_v1,
+};
+pub use opened::{
+    xmip_surface_answers_v1, xmip_surface_local_v1, xmip_surface_remote_kept_v1,
+    xmip_surface_remote_v1, xmip_surface_snapshot_v1, xmip_surface_source_v1,
+};
+pub use read::xmip_surface_read_v1;
+
 use crate::ffi::text::with_held;
 use crate::surface::SurfaceChange;
 use crate::surface::choice::Chosen;
 use crate::surface::publication_reading::PublicationReading;
 
-/// What a follow has told: how many times, the revision and source it last
-/// told.
+/// What a follow has told: how many times, and the revision it last told.
 #[derive(Default)]
 struct Told {
     times: u64,
@@ -83,10 +97,12 @@ impl Held {
                         let mut state = state.locked();
                         state.times += 1;
                         state.revision = change.revision;
+                        drop(state);
                         changed.notify_all();
                     });
             })?;
         *following = Some(started);
+        drop(following);
         Ok(())
     }
 
@@ -177,7 +193,7 @@ pub unsafe extern "C" fn xmip_surface_wait_v1(
     let waited = |held: &Held| {
         let Ok((told, revision)) = held.wait(seen, Duration::from_millis(u64::from(within))) else {
             // The export has no room for words: the status says a thread
-            // could not be started, as section 13's listen does.
+            // could not be started, as section 11's listen does.
             return status::CAPACITY;
         };
         // SAFETY: `out_told` is writable per the contract above.

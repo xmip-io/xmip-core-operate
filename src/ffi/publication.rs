@@ -27,8 +27,9 @@ use abi::operate::publication::{
 use abi::operate::{HealthEntry, Measurement};
 use observe::{Publication, RunList};
 
-use crate::ffi::rule::{fill, fill_copied, refuse};
-use crate::ffi::text::{borrow, scope_text, with_held};
+use crate::Refusal;
+use crate::ffi::rule::{fill, fill_copied};
+use crate::ffi::text::{borrow, scope_text, tell, with_held};
 use crate::wire::{wire_counted, wire_health, wire_kind, wire_origin, wire_pattern, wire_relation};
 
 /// A read publication and its values laid out as the header's, each string
@@ -212,8 +213,7 @@ pub unsafe extern "C" fn xmip_publication_read_v1(
                 unsafe { *out = core::ptr::null_mut() };
                 // SAFETY: `report` has room for `cap` bytes and `out_len` is
                 // writable, per the contract.
-                unsafe { refuse(&said, report, cap, out_len) };
-                status::INVALID
+                unsafe { tell(Err(Refusal::Invalid(said)), report, cap, out_len) }
             }
         }
     })
@@ -380,8 +380,8 @@ unsafe fn publication_run(
             out,
             cap,
             out_len,
-        )
-    };
+        );
+    }
     status::OK
 }
 
@@ -496,93 +496,17 @@ attempts = 2
     ) -> Vec<T> {
         let mut len = 0usize;
         // SAFETY: a live handle; nothing is written for no room.
-        assert_eq!(
-            unsafe { fill(handle, core::ptr::null_mut(), 0, &raw mut len) },
-            status::OK
-        );
+        let counted = unsafe { fill(handle, core::ptr::null_mut(), 0, &raw mut len) };
+        assert_eq!(counted, status::OK);
         let mut out = vec![empty; len];
         // SAFETY: `out` has room for `len` entries.
-        assert_eq!(
-            unsafe { fill(handle, out.as_mut_ptr(), len, &raw mut len) },
-            status::OK
-        );
+        let filled = unsafe { fill(handle, out.as_mut_ptr(), len, &raw mut len) };
+        assert_eq!(filled, status::OK);
         out
     }
 
-    #[test]
-    fn every_export_has_the_shape_the_binding_declares() {
-        let _: publication::ReadFn = xmip_publication_read_v1;
-        let _: publication::FreeFn = xmip_publication_free_v1;
-        let _: publication::HeadFn = xmip_publication_head_v1;
-        let _: publication::RecordsFn = xmip_publication_records_v1;
-        let _: publication::CountsFn = xmip_publication_counts_v1;
-        let _: publication::NodesFn = xmip_publication_nodes_v1;
-        let _: publication::LinksFn = xmip_publication_links_v1;
-        let _: publication::RunFn = xmip_publication_run_v1;
-    }
-
-    #[test]
-    fn a_roll_crosses_whole_as_observe_reads_it() {
-        let cluster = configure::fixture::test_cluster();
-        let (code, handle, said) = read(&roll());
-        assert_eq!((code, said.as_str()), (status::OK, ""));
-
-        let mut head = PublicationHead {
-            source: Str::empty(),
-            node: Str::empty(),
-            has_run: 9,
-            cluster: Str::empty(),
-            stress: Str::empty(),
-            has_topology: 9,
-            topology_source: Str::empty(),
-            topology_observed_unix_nanos: 0,
-            short_name: Str::empty(),
-            cluster_file: Str::empty(),
-        };
-        // SAFETY: a live handle; `head` is writable.
-        assert_eq!(
-            unsafe { xmip_publication_head_v1(handle, &raw mut head) },
-            status::OK
-        );
-        assert_eq!(text(head.node), cluster.scope());
-        assert_eq!((head.has_run, text(head.stress)), (1, "harsh".to_string()));
-        assert_eq!(
-            (text(head.short_name), text(head.cluster_file)),
-            ("Ab".to_string(), "c/a.xmip".to_string())
-        );
-        assert_eq!(
-            (head.has_topology, head.topology_observed_unix_nanos),
-            (1, 5)
-        );
-
-        let empty = HealthEntry {
-            scope: Str::empty(),
-            health: -1,
-            severity: 0,
-            evidence: Str::empty(),
-            observed_unix_nanos: 0,
-        };
-        let records = listed(handle, xmip_publication_records_v1, empty);
-        let moods: Vec<i32> = records.iter().map(|record| record.health).collect();
-        assert_eq!(
-            moods,
-            [health::DONE, health::STRESSED],
-            "an unknown mood shows"
-        );
-
-        let none = Measurement {
-            scope: Str::empty(),
-            counted: 0,
-            value: 0,
-            window_start_unix_nanos: 0,
-            window_end_unix_nanos: 0,
-            observed_unix_nanos: 0,
-        };
-        let counts = listed(handle, xmip_publication_counts_v1, none);
-        assert_eq!(counts.len(), 1, "an unknown kind is skipped");
-        assert_eq!((counts[0].counted, counts[0].value), (counted::STREAMS, 4));
-        assert_eq!(text(counts[0].scope), cluster.scope());
-
+    /// The roll's topology as it crosses: its nodes, then its links.
+    fn the_topology_crosses(handle: *const Handle) {
         let blank = Node {
             id: Str::empty(),
             parent: Str::empty(),
@@ -635,6 +559,81 @@ attempts = 2
         let links = listed(handle, xmip_publication_links_v1, unlinked);
         assert_eq!((links[0].pattern, links[0].attempts), (pattern::RETRY, 2));
         assert_eq!(links[0].relation, relation::HANDS_WORK_TO);
+    }
+
+    #[test]
+    fn every_export_has_the_shape_the_binding_declares() {
+        let _: publication::ReadFn = xmip_publication_read_v1;
+        let _: publication::FreeFn = xmip_publication_free_v1;
+        let _: publication::HeadFn = xmip_publication_head_v1;
+        let _: publication::RecordsFn = xmip_publication_records_v1;
+        let _: publication::CountsFn = xmip_publication_counts_v1;
+        let _: publication::NodesFn = xmip_publication_nodes_v1;
+        let _: publication::LinksFn = xmip_publication_links_v1;
+        let _: publication::RunFn = xmip_publication_run_v1;
+    }
+
+    #[test]
+    fn a_roll_crosses_whole_as_observe_reads_it() {
+        let cluster = configure::fixture::test_cluster();
+        let (code, handle, said) = read(&roll());
+        assert_eq!((code, said.as_str()), (status::OK, ""));
+
+        let mut head = PublicationHead {
+            source: Str::empty(),
+            node: Str::empty(),
+            has_run: 9,
+            cluster: Str::empty(),
+            stress: Str::empty(),
+            has_topology: 9,
+            topology_source: Str::empty(),
+            topology_observed_unix_nanos: 0,
+            short_name: Str::empty(),
+            cluster_file: Str::empty(),
+        };
+        // SAFETY: a live handle; `head` is writable.
+        let headed = unsafe { xmip_publication_head_v1(handle, &raw mut head) };
+        assert_eq!(headed, status::OK);
+        assert_eq!(text(head.node), cluster.scope());
+        assert_eq!((head.has_run, text(head.stress)), (1, "harsh".to_string()));
+        assert_eq!(
+            (text(head.short_name), text(head.cluster_file)),
+            ("Ab".to_string(), "c/a.xmip".to_string())
+        );
+        assert_eq!(
+            (head.has_topology, head.topology_observed_unix_nanos),
+            (1, 5)
+        );
+
+        let empty = HealthEntry {
+            scope: Str::empty(),
+            health: -1,
+            severity: 0,
+            evidence: Str::empty(),
+            observed_unix_nanos: 0,
+        };
+        let records = listed(handle, xmip_publication_records_v1, empty);
+        let moods: Vec<i32> = records.iter().map(|record| record.health).collect();
+        assert_eq!(
+            moods,
+            [health::DONE, health::STRESSED],
+            "an unknown mood shows"
+        );
+
+        let none = Measurement {
+            scope: Str::empty(),
+            counted: 0,
+            value: 0,
+            window_start_unix_nanos: 0,
+            window_end_unix_nanos: 0,
+            observed_unix_nanos: 0,
+        };
+        let counts = listed(handle, xmip_publication_counts_v1, none);
+        assert_eq!(counts.len(), 1, "an unknown kind is skipped");
+        assert_eq!((counts[0].counted, counts[0].value), (counted::STREAMS, 4));
+        assert_eq!(text(counts[0].scope), cluster.scope());
+
+        the_topology_crosses(handle);
 
         let mut words = [Str::empty(); 2];
         let mut len = 0usize;
@@ -675,11 +674,10 @@ attempts = 2
             )
         };
         assert_eq!((runless, len), (status::NOT_FOUND, 0));
-        // SAFETY: freed once; a null handle is nothing to free.
-        unsafe {
-            xmip_publication_free_v1(handle);
-            xmip_publication_free_v1(core::ptr::null_mut());
-        }
+        // SAFETY: freed once.
+        unsafe { xmip_publication_free_v1(handle) };
+        // SAFETY: a null handle is nothing to free.
+        unsafe { xmip_publication_free_v1(core::ptr::null_mut()) };
 
         let (code, handle, said) = read("not = [toml");
         assert_eq!(code, status::INVALID);

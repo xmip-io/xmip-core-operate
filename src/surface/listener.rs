@@ -11,6 +11,7 @@ mod follow;
 mod secret;
 
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,6 +24,7 @@ use runtime::plane::remote::{Clustered, Follows};
 use xcore::Clock;
 use xcore::lock::Locked;
 
+use crate::Refusal;
 use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
 use crate::surface::acted::{SecretOperation, SecretRecord};
 use crate::surface::failed_message_list::FailedMessageList;
@@ -75,6 +77,19 @@ pub struct ListenerSurface {
     state: Mutex<State>,
     reading: Mutex<()>,
     following: AtomicBool,
+}
+
+// By hand: the node's connection and what the follow knows say nothing of
+// which surface it is.
+impl fmt::Debug for ListenerSurface {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ListenerSurface")
+            .field("kind", &self.kind)
+            .field("address", &self.address)
+            .field("following", &self.following)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ListenerSurface {
@@ -248,7 +263,7 @@ impl OperatorSurface for ListenerSurface {
     fn source(&self) -> String {
         let state = self.state.locked();
 
-        if !state.connected {
+        let said = if !state.connected {
             format!(
                 "{} — {} unreachable: {}",
                 self.kind, self.address, state.reason
@@ -257,7 +272,9 @@ impl OperatorSurface for ListenerSurface {
             format!("{} — {} — {}", self.kind, self.address, state.gathered)
         } else {
             format!("{} — {}", self.kind, self.address)
-        }
+        };
+        drop(state);
+        said
     }
 
     fn health(&self, scope: &str) -> Vec<HealthRecord> {
@@ -338,7 +355,7 @@ impl OperatorSurface for ListenerSurface {
         self.control_as(0, scope, action)
     }
 
-    fn secrets(&self, node: &str) -> Result<Vec<SecretRecord>, String> {
+    fn secrets(&self, node: &str) -> Result<Vec<SecretRecord>, Refusal> {
         self.secrets_as(0, node)
     }
 

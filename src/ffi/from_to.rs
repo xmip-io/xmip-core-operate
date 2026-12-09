@@ -17,9 +17,9 @@ use abi::ffi::{Str, status};
 use abi::operate::publication::Publication as Handle;
 use observe::topology::from_to::from_to;
 
+use crate::Refusal;
 use crate::ffi::publication::Read;
-use crate::ffi::rule::refuse;
-use crate::ffi::text::{scope_text, with_held};
+use crate::ffi::text::{scope_text, tell, with_held};
 
 /// The from and to of `scope` in a read publication, as JSON: `from` and
 /// `to` in words, `hops` in path order — each its `kind`, `name`, `node`
@@ -44,16 +44,13 @@ pub unsafe extern "C" fn xmip_publication_from_to_v1(
             return status::MALFORMED;
         };
         let found = from_to(read.snapshot(), read.publication.topology.as_ref(), scope);
-        let (code, text) = match serde_json::to_string(&found) {
-            Ok(text) => (status::OK, text),
-            Err(failure) => (
-                status::INTERNAL,
-                format!("the from and to of {scope} did not write as JSON: {failure}"),
-            ),
-        };
+        let written = serde_json::to_string(&found).map_err(|failure| {
+            Refusal::Internal(format!(
+                "the from and to of {scope} did not write as JSON: {failure}"
+            ))
+        });
         // SAFETY: `out` and `out_len` per the contract above.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { tell(written, out, cap, out_len) }
     };
     // SAFETY: `publication` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {

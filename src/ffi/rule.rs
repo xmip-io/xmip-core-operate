@@ -52,7 +52,9 @@ pub(crate) unsafe fn fill<'a>(
     for item in items {
         if count < cap && !out.is_null() {
             // SAFETY: `count < cap` and `out` has room for `cap` entries.
-            unsafe { out.add(count).write(borrow(item)) };
+            let slot = unsafe { out.add(count) };
+            // SAFETY: `slot` is one of those entries, writable.
+            unsafe { slot.write(borrow(item)) };
         }
         count += 1;
     }
@@ -309,9 +311,10 @@ unsafe fn capability_published(
     // from the caller's `scope`.
     unsafe { out_node.write(borrow(node)) };
     // SAFETY: the roles' and the refusal's buffers per the contract above.
-    let declared =
-        unsafe { node::write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) };
-    if declared {
+    let declared = unsafe {
+        node::write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len)
+    };
+    if declared == status::OK {
         let named = ::node::Capability::named_in(evidence);
         // SAFETY: the capabilities' buffer per the contract above; each
         // borrows from the caller's `evidence`.
@@ -323,12 +326,11 @@ unsafe fn capability_published(
                 capabilities_len,
             );
         }
-        status::OK
     } else {
         // SAFETY: `capabilities_len` is writable per the contract.
         unsafe { *capabilities_len = 0 };
-        status::INVALID
     }
+    declared
 }
 
 #[cfg(test)]
@@ -350,8 +352,8 @@ mod tests {
                 core::ptr::null_mut(),
                 1,
                 core::ptr::null_mut(),
-            )
-        };
+            );
+        }
     }
 
     use crate::ffi::text::lent as text;
@@ -485,7 +487,7 @@ mod tests {
                 format!("xmip://localhost/{name}"),
                 format!("{scope}/receive"),
             ),
-            (format!("XMIP:///{name}"), scope.clone()),
+            (format!("XMIP:///{name}"), scope),
         ] {
             assert_eq!(
                 contains(&scope, &candidate),

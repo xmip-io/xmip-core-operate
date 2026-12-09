@@ -72,7 +72,7 @@ unsafe fn publication_layout(
         return status::MALFORMED;
     };
     // SAFETY: `shown` has `shown_len` strings per the contract.
-    let shown = unsafe { items(shown, shown_len) };
+    let shown = unsafe { items(&shown, shown_len) };
     let mut named = Vec::with_capacity(shown.len());
     for id in shown {
         // SAFETY: each string points at its stated length.
@@ -138,8 +138,7 @@ fn crossing(read: &Read, places: Vec<Place>) -> Vec<TopologyPlace> {
 mod tests {
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
-    use crate::ffi::text::borrow;
-    use crate::ffi::text::lent as text;
+    use crate::ffi::text::{borrow, lent as text};
     use abi::operate::publication::{LayoutFn, band, column};
 
     #[test]

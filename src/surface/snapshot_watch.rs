@@ -27,25 +27,25 @@ pub(crate) fn watch(
     each: &mut dyn FnMut(&SurfaceChange),
 ) {
     let full = std::path::absolute(surface.path()).unwrap_or_else(|_| surface.path().into());
-    let directory = full
-        .parent()
-        .map_or_else(|| full.clone(), Path::to_path_buf);
+    let directory = full.parent().unwrap_or(full.as_path());
     let waited = !directory.is_dir();
     let mut announced = 0;
 
     if waited {
         each(&told(0, surface));
-        if !arrived(&directory, stop) {
+        if !arrived(directory, stop) {
             return;
         }
     }
 
     let (notice, notices) = sync_channel::<()>(1);
-    let watch = watched(&directory, &notice);
+    // Held to the end of the follow: dropping it ends the operating
+    // system's watch.
+    let watch = watched(directory, &notice);
     let polling = watch.is_none();
 
     if !surface.reread() {
-        let _ = notice.try_send(());
+        tell(&notice);
     }
 
     if waited {
@@ -55,14 +55,13 @@ pub(crate) fn watch(
     // another was read: held, never an address an index freed may share.
     let mut last = surface.index();
     each(&told(announced, surface));
-    let _watch = watch;
 
     while let Some(()) = next(&notices, stop, polling) {
         std::thread::sleep(SETTLE);
         while notices.try_recv().is_ok() {}
 
         if !surface.reread() {
-            let _ = notice.try_send(());
+            tell(&notice);
             continue;
         }
 
@@ -102,23 +101,34 @@ fn next(notices: &Receiver<()>, stop: &AtomicBool, polling: bool) -> Option<()> 
     }
 }
 
-// The operating system's watch of `directory`, telling `notice`; where it
-// will not watch, `None`, and the follow looks each turn.
-#[cfg(feature = "node")]
-fn watched(
-    directory: &Path,
-    notice: &SyncSender<()>,
-) -> Option<runtime::directory_watch::DirectoryWatch> {
-    let notice = notice.clone();
-    runtime::directory_watch::DirectoryWatch::spawn(directory, move || {
-        let _ = notice.try_send(());
-    })
-    .ok()
+// Tell the follow to look again.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "a notice already waiting says the same, and a follow that ended hears nothing \
+              more: a full or closed channel loses nothing"
+)]
+fn tell(notice: &SyncSender<()>) {
+    let _ = notice.try_send(());
 }
 
-#[cfg(not(feature = "node"))]
-fn watched(_directory: &Path, _notice: &SyncSender<()>) -> Option<()> {
-    None
+cfg_select! {
+    feature = "node" => {
+        // The operating system's watch of `directory`, telling `notice`;
+        // where it will not watch, `None`, and the follow looks each turn.
+        fn watched(
+            directory: &Path,
+            notice: &SyncSender<()>,
+        ) -> Option<runtime::directory_watch::DirectoryWatch> {
+            let notice = notice.clone();
+            runtime::directory_watch::DirectoryWatch::spawn(directory, move || tell(&notice)).ok()
+        }
+    }
+    _ => {
+        // A remote build watches nothing: the follow looks each turn.
+        fn watched(_directory: &Path, _notice: &SyncSender<()>) -> Option<()> {
+            None
+        }
+    }
 }
 
 // Whether `directory` came to be before `stop` was set, waiting on the

@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use self::entry::Listed;
 use crate::Refusal;
 use crate::ffi::rule::fill;
-use crate::ffi::text::answer;
+use crate::ffi::text::{answer, json_of};
 use crate::surface::dead_message_query::{self, DeadMessageQuery};
 use crate::surface::event_subscription_query::{self, EventSubscriptionQuery};
 use crate::surface::instance_query::{self, InstanceQuery};
@@ -53,13 +53,9 @@ pub unsafe extern "C" fn xmip_list_query_v1(
     // SAFETY: the caller's contract is `answer`'s, passed on whole.
     unsafe {
         answer(entries, query, out, cap, out_len, |entries, query| {
-            let entries: Listed = serde_json::from_str(entries).map_err(|failure| {
-                Refusal::Malformed(format!("the list is not JSON: {failure}"))
-            })?;
-            let query: Query = serde_json::from_str(if query.is_empty() { "{}" } else { query })
-                .map_err(|failure| {
-                    Refusal::Malformed(format!("the query is not JSON: {failure}"))
-                })?;
+            let entries: Listed = json_of(entries, "the list is not JSON: ")?;
+            let query = if query.is_empty() { "{}" } else { query };
+            let query: Query = json_of(query, "the query is not JSON: ")?;
             Ok(chosen(which, entries, query)?.to_string())
         })
     }
@@ -91,8 +87,11 @@ fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
                 sort: query.sort,
                 order: query.order,
             };
-            let subscriptions: Vec<Subscription> =
-                entries.subscriptions.into_iter().map(Subscription::from).collect();
+            let subscriptions: Vec<Subscription> = entries
+                .subscriptions
+                .into_iter()
+                .map(Subscription::from)
+                .collect();
             Ok(json!({ "places": asked.places(&subscriptions)? }))
         }
         list::EVENT_SUBSCRIPTIONS => {
@@ -108,8 +107,11 @@ fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
                 .into_iter()
                 .map(EventSubscription::from)
                 .collect();
-            let unheard: Vec<observe::Unheard> =
-                entries.unheard.into_iter().map(observe::Unheard::from).collect();
+            let unheard: Vec<observe::Unheard> = entries
+                .unheard
+                .into_iter()
+                .map(observe::Unheard::from)
+                .collect();
             Ok(json!({
                 "places": asked.places(&subscriptions)?,
                 "unheard": asked.unheard_places(&unheard),
@@ -123,8 +125,11 @@ fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
                 sort: query.sort,
                 order: query.order,
             };
-            let dead: Vec<DeadMessage> =
-                entries.dead_messages.into_iter().map(DeadMessage::from).collect();
+            let dead: Vec<DeadMessage> = entries
+                .dead_messages
+                .into_iter()
+                .map(DeadMessage::from)
+                .collect();
             Ok(json!({ "places": asked.places(&dead)? }))
         }
         list::INSTANCES => {
@@ -261,11 +266,13 @@ mod tests {
         let _: SentenceFn = xmip_list_words_v1;
     }
 
+    /// The list and query read as the export reads them, then chosen.
     fn chosen_of(which: i32, entries: &Value, query: &Value) -> Result<Value, Refusal> {
+        let (entries, query) = (entries.to_string(), query.to_string());
         chosen(
             which,
-            serde_json::from_value(entries.clone()).expect("the list should read"),
-            serde_json::from_value(query.clone()).expect("the query should read"),
+            json_of(&entries, "the list is not JSON: ")?,
+            json_of(&query, "the query is not JSON: ")?,
         )
     }
 

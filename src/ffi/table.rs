@@ -41,6 +41,12 @@ impl Operator {
     }
 }
 
+/// The operator a table's `ctx` points at, as [`Operator::table`] boxed it:
+/// the header carries it as bytes, and it is aligned for an `Operator`.
+fn operator_at(ctx: *mut u8) -> *mut Operator {
+    ctx.cast()
+}
+
 /// `health` in the table. Fill up to `cap`, report the true count.
 ///
 /// # Safety
@@ -57,7 +63,7 @@ unsafe extern "C" fn health_entry(
         // SAFETY: `ctx` came from `Operator::table` per the contract; what a
         // call lends is valid only until the next call on the table (section
         // 5), so a surface makes one call on it at a time.
-        let operator = unsafe { &mut *ctx.cast::<Operator>() };
+        let operator = unsafe { &mut *operator_at(ctx) };
         // SAFETY: `scope` points at its stated length per the contract.
         let Some(text) = (unsafe { scope_text(&scope) }) else {
             return status::MALFORMED;
@@ -82,7 +88,9 @@ unsafe extern "C" fn health_entry(
             };
 
             // SAFETY: `index < cap` and `out` has room for `cap` entries.
-            unsafe { out.add(index).write(entry) };
+            let slot = unsafe { out.add(index) };
+            // SAFETY: `slot` is one of those entries, writable.
+            unsafe { slot.write(entry) };
         }
 
         status::OK
@@ -105,7 +113,7 @@ unsafe extern "C" fn measure_entry(
         // SAFETY: `ctx` came from `Operator::table` per the contract; what a
         // call lends is valid only until the next call on the table (section
         // 5), so a surface makes one call on it at a time.
-        let operator = unsafe { &mut *ctx.cast::<Operator>() };
+        let operator = unsafe { &mut *operator_at(ctx) };
         // SAFETY: `scope` points at its stated length per the contract.
         let Some(text) = (unsafe { scope_text(&scope) }) else {
             return status::MALFORMED;
@@ -160,7 +168,7 @@ unsafe extern "C" fn pause_entry(ctx: *mut u8, scope: Str, who: Str) -> i32 {
         // SAFETY: `ctx` came from `Operator::table` per the contract; what a
         // call lends is valid only until the next call on the table (section
         // 5), so a surface makes one call on it at a time.
-        let operator = unsafe { &mut *ctx.cast::<Operator>() };
+        let operator = unsafe { &mut *operator_at(ctx) };
         let strings = [scope, who];
         // SAFETY: both point at their stated lengths per the contract.
         let Some([text, who]) = (unsafe { texts(&strings) }) else {
@@ -190,7 +198,7 @@ unsafe extern "C" fn resume_entry(ctx: *mut u8, scope: Str) -> i32 {
         // SAFETY: `ctx` came from `Operator::table` per the contract; what a
         // call lends is valid only until the next call on the table (section
         // 5), so a surface makes one call on it at a time.
-        let operator = unsafe { &mut *ctx.cast::<Operator>() };
+        let operator = unsafe { &mut *operator_at(ctx) };
         // SAFETY: `scope` points at its stated length per the contract.
         let Some(text) = (unsafe { scope_text(&scope) }) else {
             return status::MALFORMED;
@@ -215,7 +223,7 @@ unsafe extern "C" fn destroy_entry(ctx: *mut u8) {
     abi::guarded((), || {
         // SAFETY: `ctx` was produced by `Box::into_raw` in `table`, and is
         // freed once.
-        drop(unsafe { Box::from_raw(ctx.cast::<Operator>()) });
+        drop(unsafe { Box::from_raw(operator_at(ctx)) });
     });
 }
 
@@ -227,7 +235,7 @@ unsafe extern "C" fn destroy_entry(ctx: *mut u8) {
 /// a change.
 ///
 /// # Safety
-/// out_revision must be writable.
+/// `out_revision` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_wait_change_v1(
     after_revision: u64,
@@ -341,7 +349,7 @@ mod tests {
                 borrow(&node()),
                 out.as_mut_ptr(),
                 out.len(),
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -366,7 +374,7 @@ mod tests {
                 borrow(&node()),
                 core::ptr::null_mut(),
                 0,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -396,9 +404,9 @@ mod tests {
                 table.ctx,
                 borrow(&node()),
                 counted::STREAMS,
-                &mut out,
+                &raw mut out,
                 1,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -412,9 +420,9 @@ mod tests {
                 table.ctx,
                 borrow(&nowhere),
                 counted::STREAMS,
-                &mut out,
+                &raw mut out,
                 1,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -474,7 +482,7 @@ mod tests {
                 borrow(&node()),
                 core::ptr::null_mut(),
                 0,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -498,7 +506,7 @@ mod tests {
                 99,
                 core::ptr::null_mut(),
                 0,
-                &mut len,
+                &raw mut len,
             )
         };
 

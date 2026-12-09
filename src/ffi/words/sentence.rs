@@ -27,7 +27,7 @@ use crate::surface::pressure_figures::PressureFigures;
 /// `strings` is null with `len` zero, or points at `len` readable strings.
 unsafe fn texts(strings: *const Str, len: usize) -> Option<Vec<String>> {
     // SAFETY: per the contract above.
-    let strings = unsafe { items(strings, len) };
+    let strings = unsafe { items(&strings, len) };
     strings
         .iter()
         // SAFETY: each string points at its stated length of readable bytes.
@@ -211,13 +211,13 @@ unsafe fn given(has: *const u8, values: *const u64, figures: &mut [Option<u64>])
     if has.is_null() || values.is_null() {
         return false;
     }
-    for (at, figure) in figures.iter_mut().enumerate() {
-        // SAFETY: `has` points at `figures.len()` readable entries, per the
-        // contract, and `at` is below it.
-        let has = unsafe { has.add(at).read() };
-        // SAFETY: as `has`, for `values`.
-        let value = unsafe { values.add(at).read() };
-        *figure = (has != 0).then_some(value);
+    // SAFETY: `has` points at `figures.len()` readable entries, per the
+    // contract.
+    let published = unsafe { items(&has, figures.len()) };
+    // SAFETY: as `has`, for `values`.
+    let values = unsafe { items(&values, figures.len()) };
+    for ((figure, has), value) in figures.iter_mut().zip(published).zip(values) {
+        *figure = (*has != 0).then_some(*value);
     }
     true
 }
@@ -298,9 +298,11 @@ pub unsafe extern "C" fn xmip_validated_v1(
         if problems.is_null() && problems_len > 0 {
             return status::INVALID;
         }
-        // SAFETY: the caller upholds the header's contract on every string.
-        let read = unsafe { (scope_text(&path), texts(problems, problems_len)) };
-        let (Some(path), Some(problems)) = read else {
+        // SAFETY: the caller upholds the header's contract on `path`.
+        let path = unsafe { scope_text(&path) };
+        // SAFETY: and on every string `problems` holds.
+        let problems = unsafe { texts(problems, problems_len) };
+        let (Some(path), Some(problems)) = (path, problems) else {
             return status::MALFORMED;
         };
         let verdict = ConfigurationVerdict::validated(path, code, problems);

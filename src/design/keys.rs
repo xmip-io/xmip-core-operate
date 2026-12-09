@@ -15,6 +15,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::design::field::beneath;
 use crate::design::shape::{Shape, Shapes, shapes};
 use configure::binding::BoundLocation;
 use configure::cluster::{CAPABILITIES, NODES, ROLES};
@@ -23,6 +24,10 @@ use configure::{ConfiguredLocation, LocationSettings, XmipApplication, XmipConfi
 
 /// One key a table of the file may hold.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "`key` is the member an editor reads beside `table`, `kind` and `choices`"
+)]
 pub struct Key {
     /// The table, by the keys its header writes: `["nodes", "*", "tuning"]`,
     /// `*` standing for any node's name; a list's entries share its path.
@@ -77,7 +82,7 @@ fn read() -> Vec<Key> {
     let declared = |key: &Key, at: usize| key.key == ROLES && key.table.len() == at;
     let mut keys: Vec<Key> = listed(&document, &[])
         .into_iter()
-        .filter(|key| !declared(key, 0) && !(key.key == CAPABILITIES && key.table.is_empty()))
+        .filter(|key| !declared(key, 0) && (key.key != CAPABILITIES || !key.table.is_empty()))
         .collect();
 
     keys.push(key(&[], NODES, "free", &[], false));
@@ -117,13 +122,12 @@ fn listed(shapes: &Shapes, at: &[&str]) -> Vec<Key> {
             .collect();
         let location = reads_as_location(shape);
         for field in &shape.fields {
-            let child = [path.clone(), vec![(*field).to_string()]].concat();
-            let held = shapes.get(&child).cloned().unwrap_or_default();
+            let held = shapes.get(&beneath(path, &[*field]));
             keys.push(Key {
                 table: table.clone(),
                 key: (*field).to_string(),
-                kind: kind_of(&held),
-                choices: held.choices,
+                kind: held.map_or("any", kind_of),
+                choices: held.map_or_default(|held| held.choices.clone()),
                 required: shape.required.contains(field),
                 meaning: meaning(location, field),
             });
@@ -189,11 +193,9 @@ fn key(
 /// required when the binding does not read without it. Read by writing one
 /// and reading it back, since a flattened type names no field of its own.
 fn bound_own(location: &Shapes, table: &[String]) -> Vec<Key> {
-    let configured = &location
+    let configured = location
         .get(&Vec::new())
-        .cloned()
-        .unwrap_or_default()
-        .fields;
+        .map_or(&[][..], |shape| shape.fields.as_slice());
     let one = BoundLocation {
         node: String::new(),
         location: ConfiguredLocation {

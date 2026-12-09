@@ -23,7 +23,7 @@ use action::ActionId;
 #[cfg(feature = "node")]
 use action::EVENT_SUBSCRIPTION;
 use observe::{EventSubscription, PauseState, Unheard};
-use serde_json::{Value, json};
+use serde_json::json;
 #[cfg(feature = "node")]
 use xcluster::delivery::hub::Hub;
 
@@ -31,7 +31,7 @@ use xcluster::delivery::hub::Hub;
 use crate::Refusal;
 use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::with_held;
+use crate::ffi::text::{object, with_held};
 #[cfg(feature = "node")]
 use crate::ffi::text::{scope_text, tell};
 
@@ -41,7 +41,7 @@ fn listed<'a>(
     subscriptions: impl Iterator<Item = &'a EventSubscription>,
     unheard: &[Unheard],
 ) -> String {
-    let subscriptions: Vec<Value> = subscriptions
+    let subscriptions = subscriptions
         .map(|subscription| {
             json!({
                 "node": subscription.node,
@@ -60,10 +60,10 @@ fn listed<'a>(
             })
         })
         .collect();
-    json!({
-        "event_subscriptions": subscriptions,
-        "unheard": super::unheard::listed(unheard),
-    })
+    object([
+        ("event_subscriptions", subscriptions),
+        ("unheard", super::unheard::listed(unheard)),
+    ])
     .to_string()
 }
 
@@ -180,6 +180,7 @@ pub unsafe extern "C" fn xmip_publication_event_subscriptions_v1(
 mod tests {
     use std::assert_matches;
 
+    use serde_json::Value;
     use xaudit::program_audit::ProgramAudit;
     use xevent::filter::Filter;
 
@@ -219,6 +220,10 @@ mod tests {
         said(code, &buffer, length)
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "a test's helper, beyond clippy's view of tests: a list that is not JSON fails it"
+    )]
     fn listed_here(node: &str) -> Value {
         let mut buffer = vec![0u8; 64 * 1024];
         let mut length = 0usize;
@@ -322,8 +327,8 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let list: Value =
-            serde_json::from_slice(&buffer[..length]).expect("what a publication carries should be JSON");
+        let list: Value = serde_json::from_slice(&buffer[..length])
+            .expect("what a publication carries should be JSON");
         // SAFETY: as above.
         unsafe { xmip_publication_free_v1(handle) };
         assert_eq!(

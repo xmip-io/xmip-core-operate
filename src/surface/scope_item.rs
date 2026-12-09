@@ -61,9 +61,7 @@ impl ScopeItem {
             is_container: placed.is_some_and(|placed| placed.is_container),
             health: placed.and_then(|placed| placed.row_mood),
             severity: worst.map(|worst| worst.severity),
-            evidence: worst
-                .map(|worst| worst.evidence.clone())
-                .unwrap_or_default(),
+            evidence: worst.map_or_default(|worst| worst.evidence.clone()),
             worst: worst.map(|worst| worst.scope.clone()),
             figures,
             pressure: PressureFigures::none(scope),

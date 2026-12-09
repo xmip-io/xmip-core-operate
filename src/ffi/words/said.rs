@@ -121,16 +121,12 @@ mod tests {
         let mut said = Str::empty();
 
         // SAFETY: a writable string.
-        assert_eq!(
-            unsafe { xmip_phrase_v1(phrase::NOTHING_RECORDED, &raw mut said) },
-            0
-        );
+        let phrased = unsafe { xmip_phrase_v1(phrase::NOTHING_RECORDED, &raw mut said) };
+        assert_eq!(phrased, 0);
         assert_eq!(text(said), "nothing recorded");
         // SAFETY: as above.
-        assert_eq!(
-            unsafe { xmip_phrase_v1(99, &raw mut said) },
-            status::INVALID
-        );
+        let unknown = unsafe { xmip_phrase_v1(99, &raw mut said) };
+        assert_eq!(unknown, status::INVALID);
 
         let mut outcome = -1;
         // SAFETY: a writable number and string.

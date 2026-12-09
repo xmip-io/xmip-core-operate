@@ -6,7 +6,7 @@
 
 use observe::{PauseState, Subscription};
 
-use crate::surface::list_order::{Key, ListOrder, cluster, patterned, placed};
+use crate::surface::list_order::{Key, ListOrder, cluster, patterned, placed, taken};
 use crate::surface::scope_tree;
 
 /// The columns a Subscription is sorted by, the first the default.
@@ -39,11 +39,7 @@ impl SubscriptionQuery {
     ///
     /// A column or an order the list does not take: the REFUSED sentence.
     pub fn apply(&self, subscriptions: &[Subscription]) -> Result<Vec<Subscription>, String> {
-        let places = self.places(subscriptions)?;
-        Ok(places
-            .into_iter()
-            .map(|at| subscriptions[at].clone())
-            .collect())
+        Ok(taken(subscriptions, &self.places(subscriptions)?))
     }
 
     /// The places in `subscriptions` of those the query selects, in its
@@ -59,7 +55,7 @@ impl SubscriptionQuery {
             subscriptions,
             |subscription| self.selected(subscription),
             key,
-            |entry| (entry.node.clone(), entry.name.clone()),
+            |entry| (entry.node.as_str(), entry.name.as_str()),
         ))
     }
 

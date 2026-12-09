@@ -20,9 +20,8 @@ use abi::ffi::Str;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::Refusal;
 use crate::database::{self, Upgrade};
-use crate::ffi::text::answer;
+use crate::ffi::text::{answer, json_of};
 
 /// `xmip_operator_sign_file_v1`: [`crate::certificate::sign_request`] — the
 /// request at the path `input` signed by the authority the node
@@ -43,12 +42,12 @@ pub unsafe extern "C" fn xmip_operator_sign_file_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |request, asked| {
-            let asked: SignAsked = read(asked)?;
-            Ok(crate::certificate::sign_request(
+            let asked: SignAsked = json_of(asked, "not JSON: ")?;
+            crate::certificate::sign_request(
                 Path::new(request),
                 Path::new(&asked.configuration),
                 asked.chain.as_deref().map(Path::new),
-            )?)
+            )
         })
     }
 }
@@ -80,7 +79,7 @@ pub unsafe extern "C" fn xmip_database_write_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |upgrade, folder| {
-            let given: UpgradeGiven = read(upgrade)?;
+            let given: UpgradeGiven = json_of(upgrade, "not JSON: ")?;
             let upgrade = Upgrade {
                 version: given.version,
                 scripts: given
@@ -113,11 +112,6 @@ struct UpgradeGiven {
 struct ScriptGiven {
     name: String,
     text: String,
-}
-
-/// `text` read as the JSON `T` is, or refused, naming what does not read.
-fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Refusal> {
-    serde_json::from_str(text).map_err(|unread| Refusal::Malformed(format!("not JSON: {unread}")))
 }
 
 /// `xmip_authority_name_v1`: [`crate::certificate::authority_name`] — the
@@ -184,7 +178,7 @@ mod tests {
         );
         assert_eq!(
             (code, said),
-            (status::INVALID, format!("No file at {request}."))
+            (status::NOT_FOUND, format!("No file at {request}."))
         );
     }
 

@@ -15,13 +15,13 @@ path = "src/lib.rs"
 # This is it.
 crate-type = ["rlib", "cdylib"]
 
-[lints.rust]
-# deny, not forbid, because forbid cannot be lowered anywhere. The C boundary
-# is one folder, src/ffi/ (ADR-0050, amendment 2026-11-16): the operator's
-# table and the exports of xmip_operate.h (ADR-0027). Each file there allows
-# unsafe at its top with its reason; nothing outside the folder may, and
-# test/Unsafe.Test.ps1 holds it.
-unsafe_code = "deny"
+# The workspace's lints, unsafe_code at deny among them. The C boundary is
+# one folder, src/ffi/ (ADR-0050, amendment 2026-11-16): the operator's
+# table and the exports of xmip_operate.h (ADR-0027). Each file there lowers
+# the lint at its top with `#![expect(unsafe_code, reason = "...")]`; nothing
+# outside the folder may, and test/Unsafe.Test.ps1 holds it.
+[lints]
+workspace = true
 
 # What a remote surface needs is always linked; every dependency marked
 # optional is the node's, and only the `node` feature turns it on (see

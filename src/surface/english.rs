@@ -67,7 +67,9 @@ pub fn value(value: &str) -> &str {
 #[must_use]
 pub fn age(observed: i64, now: i64) -> String {
     let age = u64::try_from(now.saturating_sub(observed)).unwrap_or(0);
-    format!("{} ago", lasted(age))
+    let mut said = lasted(age);
+    said.push_str(" ago");
+    said
 }
 
 /// How long `nanos` is, as a person reads it: seconds under a minute,
@@ -99,23 +101,37 @@ pub fn figures(figures: &Figures) -> String {
         "Streams", "Messages", "Journeys", "Bytes", "Retrying", "Failed",
     ];
 
-    NAMES
-        .iter()
-        .zip(KINDS)
-        .map(|(name, counted)| format!("{name} {}", figure(figures.of(counted))))
-        .collect::<Vec<_>>()
-        .join("  ")
+    named_figures(
+        NAMES
+            .iter()
+            .zip(KINDS)
+            .map(|(name, counted)| (*name, figure(figures.of(counted)))),
+    )
 }
 
 /// The pressure on what a node bounds, each figure published as its word
 /// and its figure, `threads 40  threads_most 48`; empty where none was.
 #[must_use]
 pub fn pressure(pressure: &PressureFigures) -> String {
-    pressure
-        .published()
-        .map(|(counted, value)| format!("{} {}", kind(counted), figure(Some(value))))
-        .collect::<Vec<_>>()
-        .join("  ")
+    named_figures(
+        pressure
+            .published()
+            .map(|(counted, value)| (kind(counted), figure(Some(value)))),
+    )
+}
+
+/// Each name and its figure, `name figure`, two spaces between them.
+fn named_figures<'a>(named: impl Iterator<Item = (&'a str, String)>) -> String {
+    let mut said = String::new();
+    for (name, figure) in named {
+        if !said.is_empty() {
+            said.push_str("  ");
+        }
+        said.push_str(name);
+        said.push(' ');
+        said.push_str(&figure);
+    }
+    said
 }
 
 /// Nothing is recorded at `scope` on the surface `source`.
@@ -161,7 +177,9 @@ pub fn to_the_second(at: &str) -> String {
 /// A stage's title, `Work Process`; the word itself where it is no stage.
 #[must_use]
 pub fn stage(stage: &str) -> String {
-    node::Stage::named(stage).map_or_else(|| stage.to_string(), |stage| stage.title().to_string())
+    node::Stage::named(stage)
+        .map_or(stage, |stage| stage.title())
+        .to_string()
 }
 
 /// What a process stage holding Subscriptions alone says.

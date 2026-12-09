@@ -14,8 +14,9 @@
 use abi::ffi::{Str, status};
 use node::{Capability, NodeRole, Stage};
 
-use super::{fill, hand, refuse};
-use crate::ffi::text::{borrow, scope_text};
+use super::fill;
+use crate::Refusal;
+use crate::ffi::text::{borrow, scope_text, tell};
 
 /// `node::Stage::WORDS`, forwarded. Static.
 ///
@@ -95,11 +96,7 @@ unsafe fn role_declared(
     let said = Capability::parse(declared);
 
     // SAFETY: per the contract above.
-    if unsafe { write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) } {
-        status::OK
-    } else {
-        status::INVALID
-    }
+    unsafe { write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) }
 }
 
 /// `node::NodeRole::stages`, forwarded: the stage words of the role a word
@@ -138,8 +135,8 @@ unsafe fn role_stages(role: Str, out: *mut Str, cap: usize, out_len: *mut usize)
             out,
             cap,
             out_len,
-        )
-    };
+        );
+    }
     status::OK
 }
 
@@ -169,17 +166,16 @@ unsafe fn role_purpose(declared: Str, out: *mut u8, cap: usize, out_len: *mut us
     let Some(raw) = (unsafe { scope_text(&declared) }) else {
         return status::MALFORMED;
     };
-    let (said, code) = match NodeRole::declared(raw) {
-        Ok(roles) => (NodeRole::purpose(&roles), status::OK),
-        Err(refusal) => (refusal, status::INVALID),
-    };
+    let purpose = NodeRole::declared(raw)
+        .map(|roles| NodeRole::purpose(&roles))
+        .map_err(Refusal::Invalid);
     // SAFETY: per the contract above.
-    unsafe { hand(said.as_bytes(), out, cap, out_len) };
-    code
+    unsafe { tell(purpose, out, cap, out_len) }
 }
 
-/// The stage a word names, or `None` for a word that is no stage or text
-/// that is not UTF-8.
+/// The stage a word names, or the status that refuses it:
+/// `XMIP_E_NOT_FOUND` for a word that is no stage, `XMIP_E_MALFORMED` for
+/// text that is not UTF-8.
 ///
 /// # Safety
 /// `stage` points at its stated length of readable bytes.
@@ -294,18 +290,12 @@ unsafe fn capability_entry(
     // SAFETY: `out_node` is writable per the contract above.
     unsafe { out_node.write(borrow(name)) };
     // SAFETY: per the contract above.
-    let declared =
-        unsafe { write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) };
-    if declared {
-        status::OK
-    } else {
-        status::INVALID
-    }
+    unsafe { write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) }
 }
 
 /// A declaration's answer in the header's shape: its roles in the fill
-/// shape and no refusal, or no role and the refusal written. Whether it
-/// was declared, rather than refused.
+/// shape and no refusal, `XMIP_OK`; or no role and the refusal written, as
+/// the wrong word it is, `XMIP_E_INVALID`.
 ///
 /// # Safety
 /// `roles` has room for `cap` entries and `refusal` for `refusal_cap`
@@ -318,7 +308,7 @@ pub(crate) unsafe fn write_declared(
     refusal: *mut u8,
     refusal_cap: usize,
     refusal_len: *mut usize,
-) -> bool {
+) -> i32 {
     match said {
         Ok(capability) => {
             let words = capability.roles().iter().map(|role| role.name());
@@ -326,14 +316,14 @@ pub(crate) unsafe fn write_declared(
             unsafe { fill(words, roles, cap, out_len) };
             // SAFETY: `refusal_len` is writable per the contract above.
             unsafe { *refusal_len = 0 };
-            true
+            status::OK
         }
         Err(sentence) => {
             // SAFETY: `out_len` is writable per the contract above.
             unsafe { *out_len = 0 };
+            let refused = Refusal::Invalid(sentence);
             // SAFETY: `refusal` has room for `refusal_cap` bytes per the contract above.
-            unsafe { refuse(&sentence, refusal, refusal_cap, refusal_len) };
-            false
+            unsafe { tell(Err(refused), refusal, refusal_cap, refusal_len) }
         }
     }
 }
@@ -480,7 +470,8 @@ mod tests {
         assert_eq!(words, [] as [String; 0]);
         assert_eq!(
             said,
-            NodeRole::declared("Sending+relay").expect_err("a word that is no role should be refused")
+            NodeRole::declared("Sending+relay")
+                .expect_err("a word that is no role should be refused")
         );
     }
 
@@ -488,21 +479,14 @@ mod tests {
     fn every_stage_crosses_with_the_facts_node_gives_it() {
         for stage in Stage::ALL {
             let (mut pausable, mut location, mut title) = (9u8, Str::empty(), Str::empty());
-            // SAFETY: the word is static; every out is writable.
-            unsafe {
-                assert_eq!(
-                    xmip_stage_pausable_v1(borrow(stage.name()), &raw mut pausable),
-                    status::OK
-                );
-                assert_eq!(
-                    xmip_stage_location_v1(borrow(stage.name()), &raw mut location),
-                    status::OK
-                );
-                assert_eq!(
-                    xmip_stage_title_v1(borrow(stage.name()), &raw mut title),
-                    status::OK
-                );
-            }
+            let word = borrow(stage.name());
+            // SAFETY: the word is static; `pausable` is writable.
+            let paused = unsafe { xmip_stage_pausable_v1(word, &raw mut pausable) };
+            // SAFETY: the word is static; `location` is writable.
+            let located = unsafe { xmip_stage_location_v1(word, &raw mut location) };
+            // SAFETY: the word is static; `title` is writable.
+            let titled = unsafe { xmip_stage_title_v1(word, &raw mut title) };
+            assert_eq!([paused, located, titled], [status::OK; 3]);
             assert_eq!(pausable, u8::from(stage.pausable()));
             assert_eq!(text(location), stage.location());
             assert_eq!(text(title), stage.title());

@@ -24,7 +24,7 @@ use context::IdentityFacts;
 use xcluster::delivery::hub::Hub;
 use xcore::Layer;
 
-use crate::ffi::text::borrow;
+use crate::ffi::text::{Context, borrow};
 
 /// The name a denial by the hosting program's policy carries.
 const NAME: &str = "hosting-program";
@@ -34,15 +34,6 @@ struct Hosted {
     decide: Decide,
     context: Context,
 }
-
-/// The program's context, handed back to its callback.
-struct Context(*mut c_void);
-
-// SAFETY: the header makes the context the program's, read only by its own
-// callback, which the program makes safe to call from any thread.
-unsafe impl Send for Context {}
-// SAFETY: as above; the runtime never reads or writes through it.
-unsafe impl Sync for Context {}
 
 impl Authorizer for Hosted {
     fn name(&self) -> &'static str {
@@ -57,14 +48,13 @@ impl Authorizer for Hosted {
         let accountable = identity.accountable();
         let party = accountable
             .party_id
-            .map(|party| party.to_string())
-            .unwrap_or_default();
+            .map_or_default(|party| party.to_string());
         let contract = attempt.contract.as_deref().unwrap_or("");
         // SAFETY: every string borrows a local that outlives the call; the
         // callback and its context are the program's, per the header.
         let answer = unsafe {
             (self.decide)(
-                self.context.0,
+                self.context.get(),
                 borrow(&party),
                 borrow(accountable.mechanism.name()),
                 borrow(&accountable.value),
@@ -99,7 +89,7 @@ pub unsafe extern "C" fn xmip_event_authorize_v1(
             .map(|decide| {
                 Arc::new(Hosted {
                     decide,
-                    context: Context(context),
+                    context: Context::new(context),
                 }) as Arc<dyn Authorizer>
             })
             .into_iter()

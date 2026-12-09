@@ -22,6 +22,7 @@ use xcluster::delivery::subscriber::Subscriber;
 use xevent::Event;
 use xevent::filter::Filter;
 
+use crate::Refusal;
 use crate::ffi::text::{borrow, items, scope_text, texts};
 use crate::wire::{outcome_of, stage_of, wire_outcome, wire_stage};
 use runtime::parties::Parties;
@@ -68,10 +69,11 @@ pub(super) unsafe fn asked(
 /// program names (the owner, 2026-11-10; ADR-0019, amendment 2026-11-11).
 ///
 /// # Errors
-/// The sentence that refuses it, audited in the program's audit with who
-/// asked and what for, as the hub's gate audits its own refusals.
-pub(super) fn subscriber(filter: &Filter, audit: &ProgramAudit) -> Result<Subscriber, String> {
-    runtime::plane::caller::subscriber(&Parties::serving(), filter, audit)
+/// [`Refusal::Auth`] with the sentence that refuses it, audited in the
+/// program's audit with who asked and what for, as the hub's gate audits
+/// its own refusals.
+pub(super) fn subscriber(filter: &Filter, audit: &ProgramAudit) -> Result<Subscriber, Refusal> {
+    runtime::plane::caller::subscriber(&Parties::serving(), filter, audit).map_err(Refusal::Auth)
 }
 
 /// A filter as the event crate reads one.
@@ -85,9 +87,9 @@ pub(super) fn subscriber(filter: &Filter, audit: &ProgramAudit) -> Result<Subscr
 )]
 pub(super) unsafe fn filter_of(wire: &EventFilter) -> Result<Filter, i32> {
     // SAFETY: `types` holds `types_len` strings per the contract.
-    let types = unsafe { items(wire.types, wire.types_len) };
+    let types = unsafe { items(&wire.types, wire.types_len) };
     // SAFETY: `outcomes` holds `outcomes_len` integers per the contract.
-    let outcomes = unsafe { items(wire.outcomes, wire.outcomes_len) };
+    let outcomes = unsafe { items(&wire.outcomes, wire.outcomes_len) };
     let strings = [wire.scope, wire.party];
     // SAFETY: both strings point at their stated lengths per the contract.
     let [scope, party] = unsafe { texts(&strings) }.ok_or(status::MALFORMED)?;
@@ -151,7 +153,7 @@ pub(super) unsafe fn event_of<'w>(wire: &'w Wire) -> Result<Event, i32> {
     event.module = optional(&wire.module)?;
     event.artifact = optional(&wire.artifact)?;
     // SAFETY: diagnostics holds diagnostics_len strings per the contract.
-    let pairs: &'w [Str] = unsafe { items(wire.diagnostics, wire.diagnostics_len) };
+    let pairs: &'w [Str] = unsafe { items(&wire.diagnostics, wire.diagnostics_len) };
     let mut diagnostics = BTreeMap::new();
     for [name, value] in pairs.as_chunks::<2>().0 {
         diagnostics.insert(text(name)?.to_string(), text(value)?.to_string());

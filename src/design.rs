@@ -35,6 +35,7 @@ pub mod written;
 use configure::{DocumentKind, document_kind};
 use serde::Serialize;
 
+use crate::Refusal;
 use filter::FilterPart;
 use runtime::tuning::TUNING;
 use view_edit::{ClusterEdit, apply};
@@ -53,10 +54,8 @@ pub const NOT_A_CLUSTER: &str = "this is a node's configuration document, not a 
 ///
 /// # Errors
 /// The reader's words when the text is not TOML.
-pub fn views(cluster: &str) -> Result<String, String> {
-    let mut answer =
-        serde_json::to_value(Views::of(cluster)?.offering(Some(TUNING), &node::NodeRole::WORDS))
-            .map_err(|error| error.to_string())?;
+pub fn views(cluster: &str) -> Result<String, Refusal> {
+    let mut answer = value(&Views::of(cluster)?.offering(Some(TUNING), &node::NodeRole::WORDS))?;
     answer["document"] = match document_kind(cluster) {
         DocumentKind::Cluster => "cluster",
         DocumentKind::Node => "node",
@@ -64,7 +63,7 @@ pub fn views(cluster: &str) -> Result<String, String> {
     .into();
     // `[tuning]`'s keys are the runtime's own declaration (`tuning.rs`), so
     // an editor suggests and explains them as it does a Location's settings.
-    answer["tuning"] = serde_json::to_value(TUNING).map_err(|error| error.to_string())?;
+    answer["tuning"] = value(&TUNING)?;
     json(&answer)
 }
 
@@ -77,20 +76,20 @@ pub fn views(cluster: &str) -> Result<String, String> {
 /// # Errors
 /// A node's own document, which is never sliced; or the slicing's words:
 /// the text is not TOML, declares no such node, or a node does not slice.
-pub fn slices(cluster: &str, node: &str) -> Result<String, String> {
+pub fn slices(cluster: &str, node: &str) -> Result<String, Refusal> {
     if document_kind(cluster) == DocumentKind::Node {
-        return Err(NOT_A_CLUSTER.to_string());
+        return Err(Refusal::Invalid(NOT_A_CLUSTER.to_string()));
     }
-    let sliced = if node.is_empty() {
+    let cut = if node.is_empty() {
         configure::slices(cluster)?
     } else {
         vec![(node.to_string(), configure::slice(cluster, node)?)]
     };
-    let slices: Vec<serde_json::Value> = sliced
+    let answered: Vec<serde_json::Value> = cut
         .into_iter()
         .map(|(node, text)| serde_json::json!({ "node": node, "text": text }))
         .collect();
-    json(&serde_json::json!({ "slices": slices }))
+    json(&serde_json::json!({ "slices": answered }))
 }
 
 /// `node`'s document sliced from the cluster's file `cluster` and signed by
@@ -107,30 +106,37 @@ pub fn slices(cluster: &str, node: &str) -> Result<String, String> {
 /// # Errors
 /// As [`slices`]; an argument that is not those; the cluster has no name
 /// and no folder is named; or the authority cannot be kept.
-pub fn signed_slice(cluster: &str, argument: &str) -> Result<String, String> {
+pub fn signed_slice(cluster: &str, argument: &str) -> Result<String, Refusal> {
     #[derive(serde::Deserialize)]
     struct Asked {
         node: String,
         name: Option<String>,
         authority: Option<String>,
     }
-    let asked: Asked = serde_json::from_str(argument)
-        .map_err(|error| format!("the argument is not {{\"node\"}}: {error}"))?;
+    let asked: Asked = serde_json::from_str(argument).map_err(|error| {
+        Refusal::Malformed(format!("the argument is not {{\"node\"}}: {error}"))
+    })?;
     if document_kind(cluster) == DocumentKind::Node {
-        return Err(NOT_A_CLUSTER.to_string());
+        return Err(Refusal::Invalid(NOT_A_CLUSTER.to_string()));
     }
     let kept = asked.authority.as_deref().map(std::path::Path::new);
     let (text, place) =
         runtime::signed::sliced_signed(cluster, &asked.node, asked.name.as_deref(), kept)?;
-    let authority = std::fs::read_to_string(place.join(provision::issuer::CERTIFICATE))
-        .map_err(|error| format!("the cluster's authority at {}: {error}", place.display()))?;
+    let authority =
+        std::fs::read_to_string(place.join(provision::issuer::CERTIFICATE)).map_err(|error| {
+            Refusal::io(
+                format_args!("the cluster's authority at {}", place.display()),
+                error,
+            )
+        })?;
     json(&serde_json::json!({ "text": text, "authority": authority }))
 }
+
 /// A filter's text as rows and groups, [`filter::structure`].
 ///
 /// # Errors
 /// The expression language's words when the text does not compile.
-pub fn filter_structure(text: &str) -> Result<String, String> {
+pub fn filter_structure(text: &str) -> Result<String, Refusal> {
     json(&filter::structure(text)?)
 }
 
@@ -138,9 +144,9 @@ pub fn filter_structure(text: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// When the JSON is not a filter's structure, or a row does not read.
-pub fn filter_text(structure: &str) -> Result<String, String> {
+pub fn filter_text(structure: &str) -> Result<String, Refusal> {
     let part: FilterPart = serde_json::from_str(structure)
-        .map_err(|error| format!("not a filter's rows and groups: {error}"))?;
+        .map_err(|error| Refusal::Malformed(format!("not a filter's rows and groups: {error}")))?;
     filter::text(&part)
 }
 
@@ -148,18 +154,27 @@ pub fn filter_text(structure: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// When the JSON is not an edit, or configure refuses it.
-pub fn edit(cluster: &str, edit: &str) -> Result<String, String> {
-    let edit: ClusterEdit =
-        serde_json::from_str(edit).map_err(|error| format!("not an edit: {error}"))?;
+pub fn edit(cluster: &str, edit: &str) -> Result<String, Refusal> {
+    let edit: ClusterEdit = serde_json::from_str(edit)
+        .map_err(|error| Refusal::Malformed(format!("not an edit: {error}")))?;
     apply(cluster, &edit)
 }
 
-fn json(answer: &impl Serialize) -> Result<String, String> {
-    serde_json::to_string(answer).map_err(|error| error.to_string())
+// An answer of the designer's own types as JSON: serde failing to write one
+// is never the caller's doing.
+fn json(answer: &impl Serialize) -> Result<String, Refusal> {
+    serde_json::to_string(answer).map_err(|error| Refusal::Internal(error.to_string()))
+}
+
+// The same, as a value an answer is built on.
+fn value(answer: &impl Serialize) -> Result<serde_json::Value, Refusal> {
+    serde_json::to_value(answer).map_err(|error| Refusal::Internal(error.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// A cluster holding one Xmip Application as a section; no node is
@@ -198,7 +213,7 @@ mod tests {
                 .as_array()
                 .is_some_and(|keys| !keys.is_empty())
         );
-        assert!(views("not = [toml").is_err());
+        assert_matches!(views("not = [toml"), Err(Refusal::Malformed(_)));
     }
 
     #[test]
@@ -207,8 +222,8 @@ mod tests {
         let structure = filter_structure(text).expect("structure");
 
         assert_eq!(filter_text(&structure).expect("text"), text);
-        assert!(filter_text("{}").is_err());
-        assert!(filter_structure("Amount == 1").is_err());
+        assert_matches!(filter_text("{}"), Err(Refusal::Malformed(_)));
+        assert_matches!(filter_structure("Amount == 1"), Err(_));
     }
 
     #[test]
@@ -222,7 +237,10 @@ mod tests {
         .expect("edits");
 
         assert!(edited.contains("name = \"Ledger\""), "{edited}");
-        assert!(edit(CLUSTER, r#"{"remove-everything":{}}"#).is_err());
+        assert_matches!(
+            edit(CLUSTER, r#"{"remove-everything":{}}"#),
+            Err(Refusal::Malformed(_))
+        );
     }
 
     #[test]
@@ -243,10 +261,10 @@ mod tests {
         let only: serde_json::Value =
             serde_json::from_str(&slices(&cluster, &two).expect("slice")).expect("JSON");
         assert_eq!(only["slices"][0]["node"], two.as_str());
-        assert!(slices(&cluster, &format!("{one}{two}")).is_err());
-        assert_eq!(
+        assert_matches!(slices(&cluster, &format!("{one}{two}")), Err(_));
+        assert_matches!(
             slices(&format!("[service]\nnode_name = \"{one}\"\n"), ""),
-            Err(NOT_A_CLUSTER.to_string())
+            Err(Refusal::Invalid(said)) if said == NOT_A_CLUSTER
         );
     }
 
@@ -269,12 +287,13 @@ mod tests {
         let answer: serde_json::Value =
             serde_json::from_str(&signed_slice(&cluster, &argument).expect("signed"))
                 .expect("JSON");
-        let text = answer["text"].as_str().expect("the slice");
+        let slice = answer["text"].as_str().expect("the slice");
         let named = format!("cluster_name = \"{}\"", test.name);
-        assert!(text.contains(&named), "{text}");
+        assert!(slice.contains(&named), "{slice}");
         assert_eq!(answer["authority"], authority.certificate());
-        assert!(
-            !own.join(runtime::signed::AUTHORITY).exists(),
+        assert_matches!(
+            std::fs::exists(own.join(runtime::signed::AUTHORITY)),
+            Ok(false),
             "no authority made beside the file"
         );
     }

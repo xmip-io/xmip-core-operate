@@ -4,6 +4,8 @@
 //! which of the matches stand — the topmost, none beneath another — and the
 //! refusal of a pattern that matches nothing are written here once.
 
+use std::borrow::Cow;
+
 use observe::grouped;
 
 use crate::surface::OperatorSurface;
@@ -40,9 +42,9 @@ impl ScopeSelection {
     /// the literal part of the pattern, and the surface's source.
     pub fn of(surface: &(impl OperatorSurface + ?Sized), argument: &str) -> Result<Self, String> {
         let pattern = if argument.is_empty() {
-            surface.root()
+            Cow::Owned(surface.root())
         } else {
-            argument.to_string()
+            Cow::Borrowed(argument)
         };
 
         if !has_wildcard(&pattern) {

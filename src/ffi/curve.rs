@@ -21,8 +21,9 @@ use abi::operate::Measurement;
 use abi::operate::publication::Curve as Handle;
 use observe::Curve;
 
-use crate::ffi::rule::{fill_copied, refuse};
-use crate::ffi::text::{borrow, scope_text, with_held};
+use crate::Refusal;
+use crate::ffi::rule::fill_copied;
+use crate::ffi::text::{borrow, scope_text, tell, with_held};
 use crate::wire::wire_counted;
 
 /// A read curve and its points laid out as the header's, each string borrowed
@@ -87,8 +88,7 @@ pub unsafe extern "C" fn xmip_curve_read_v1(
                 unsafe { *out = core::ptr::null_mut() };
                 // SAFETY: `report` has room for `cap` bytes and `out_len` is
                 // writable per the contract.
-                unsafe { refuse(&said, report, cap, out_len) };
-                status::INVALID
+                unsafe { tell(Err(Refusal::Invalid(said)), report, cap, out_len) }
             }
         }
     })

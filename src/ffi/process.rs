@@ -20,9 +20,10 @@ use std::path::{Path, PathBuf};
 use abi::ffi::{Str, status};
 use serde_json::{Map, Value, json};
 
+use crate::Refusal;
 use crate::ffi::audit::pairs;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{scope_text, texts};
+use crate::ffi::text::{object, scope_text, tell, texts};
 use runtime::declared;
 
 /// `xmip_process_declare_v1`: [`declared::declare`], the file left
@@ -66,17 +67,13 @@ pub unsafe extern "C" fn xmip_process_declare_v1(
             )
         });
 
-        let (code, text) = match said {
-            Err(refusal) => (status::INVALID, refusal),
-            Ok(declaration) => match declared::declare(&declaration) {
-                Ok(standing) => (status::OK, standing.handed_over().display().to_string()),
-                Err(error) => (status::IO, error.to_string()),
-            },
-        };
+        let declared = said.map_err(Refusal::Invalid).and_then(|declaration| {
+            let standing = declared::declare(&declaration)?;
+            Ok(standing.handed_over().display().to_string())
+        });
 
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { tell(declared, out, cap, out_len) }
     })
 }
 
@@ -112,7 +109,7 @@ pub unsafe extern "C" fn xmip_process_declarations_v1(
 
 /// Every declaration standing in `directory`, as the header's JSON.
 fn standing(directory: &Path) -> String {
-    let processes: Vec<Value> = declared::standing(directory)
+    let processes = declared::standing(directory)
         .into_iter()
         .map(|standing| {
             let said: Map<String, Value> = standing
@@ -122,22 +119,22 @@ fn standing(directory: &Path) -> String {
                 .map(|(key, value)| (key, Value::String(value)))
                 .collect();
 
-            json!({
-                "file": standing.file.display().to_string(),
-                "name": standing.declaration.name,
-                "location": standing.declaration.location,
-                "purpose": standing.declaration.purpose.word(),
-                "pid": standing.pid,
-                "started_unix": standing.started_unix,
-                "path": standing.path,
-                "said": said,
-            })
+            object([
+                ("file", Value::String(standing.file.display().to_string())),
+                ("name", json!(standing.declaration.name)),
+                ("location", json!(standing.declaration.location)),
+                ("purpose", json!(standing.declaration.purpose.word())),
+                ("pid", json!(standing.pid)),
+                ("started_unix", json!(standing.started_unix)),
+                ("path", json!(standing.path)),
+                ("said", Value::Object(said)),
+            ])
         })
         .collect();
-    json!({
-        "directory": directory.display().to_string(),
-        "processes": processes,
-    })
+    object([
+        ("directory", Value::String(directory.display().to_string())),
+        ("processes", processes),
+    ])
     .to_string()
 }
 
@@ -161,17 +158,19 @@ pub unsafe extern "C" fn xmip_process_undeclare_v1(
             return status::MALFORMED;
         };
 
-        let (code, text) = match declared::undeclare(Path::new(file)) {
-            Ok(()) => (status::OK, String::new()),
-            Err(refused) if refused.kind() == std::io::ErrorKind::InvalidInput => {
-                (status::INVALID, refused.to_string())
-            }
-            Err(error) => (status::IO, error.to_string()),
-        };
+        let undeclared = declared::undeclare(Path::new(file))
+            .map(|()| String::new())
+            .map_err(|failed| {
+                // Not a declaration's file: a wrong call, the file kept.
+                if failed.kind() == std::io::ErrorKind::InvalidInput {
+                    Refusal::Invalid(failed.to_string())
+                } else {
+                    Refusal::from(failed)
+                }
+            });
 
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { tell(undeclared, out, cap, out_len) }
     })
 }
 

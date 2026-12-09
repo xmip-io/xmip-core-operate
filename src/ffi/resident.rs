@@ -30,7 +30,7 @@ const PROCESS_ATTACH: u32 = 1;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut *mut c_void) -> i32;
+    unsafe fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut *mut c_void) -> i32;
 }
 
 /// The library's entry point: pins the library the moment it is loaded.
@@ -67,9 +67,9 @@ mod tests {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn LoadLibraryW(name: *const u16) -> *mut c_void;
-        fn FreeLibrary(module: *mut c_void) -> i32;
-        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        unsafe fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        unsafe fn FreeLibrary(module: *mut c_void) -> i32;
+        unsafe fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     }
 
     /// Whether `name` is mapped in this process now.
@@ -81,7 +81,10 @@ mod tests {
     /// Load `name`, pin it or not, free it: whether it is still mapped.
     fn mapped_after_free(name: &str, pinned: bool) -> bool {
         let name = codec::wide::encode(name).expect("a library's name should encode");
-        assert!(!loaded(&name), "the test's library should not be loaded yet");
+        assert!(
+            !loaded(&name),
+            "the test's library should not be loaded yet"
+        );
         // SAFETY: a system library by a null-terminated name, freed once.
         let module = unsafe { LoadLibraryW(name.as_ptr()) };
         assert!(!module.is_null(), "the system library should load");
@@ -89,7 +92,8 @@ mod tests {
             assert!(stay_resident(module), "the library should pin");
         }
         // SAFETY: the handle LoadLibraryW returned, freed once.
-        assert_ne!(unsafe { FreeLibrary(module) }, 0, "the library should free");
+        let freed = unsafe { FreeLibrary(module) };
+        assert_ne!(freed, 0, "the library should free");
         loaded(&name)
     }
 

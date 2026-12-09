@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{scope_text, tell};
+use crate::ffi::text::{json_of, object, scope_text, tell};
 
 /// One action as the descriptor says it.
 fn declared(action: &Action) -> Value {
@@ -42,23 +42,21 @@ fn declared(action: &Action) -> Value {
 
 /// One type and its actions as the descriptor says them.
 fn typed(of: &ObjectType) -> Value {
-    let actions: Vec<Value> = of.actions.iter().map(declared).collect();
-    json!({
-        "number": of.number,
-        "word": of.word,
-        "name": of.name,
-        "called": of.called,
-        "audited": of.audited,
-        "key": of.key,
-        "actions": actions,
-    })
+    object([
+        ("number", json!(of.number)),
+        ("word", json!(of.word)),
+        ("name", json!(of.name)),
+        ("called", json!(of.called)),
+        ("audited", json!(of.audited)),
+        ("key", json!(of.key)),
+        ("actions", of.actions.iter().map(declared).collect()),
+    ])
 }
 
 /// The descriptor: every type Xmip declares and its actions.
 #[must_use]
 pub fn descriptor() -> String {
-    let types: Vec<Value> = TYPES.iter().map(|of| typed(of)).collect();
-    json!({ "types": types }).to_string()
+    object([("types", TYPES.iter().map(|of| typed(of)).collect())]).to_string()
 }
 
 /// `xmip_action_types_v1`: every type Xmip declares and its actions, as
@@ -108,8 +106,7 @@ struct Object {
 /// what does not read; [`Refusal::Invalid`] for no action named, or none
 /// Xmip declares.
 pub fn previewed(input: &str) -> Result<String, Refusal> {
-    let asked: Asked =
-        serde_json::from_str(input).map_err(|unread| Refusal::Malformed(unread.to_string()))?;
+    let asked: Asked = json_of(input, "")?;
     let action = asked
         .action
         .map(ActionId::from_wire)
@@ -123,7 +120,7 @@ pub fn previewed(input: &str) -> Result<String, Refusal> {
         })
         .collect();
     let seen = preview(action, &found).ok_or("REFUSED: no action Xmip declares")?;
-    let each: Vec<Value> = asked
+    let each = asked
         .objects
         .iter()
         .zip(&seen.objects)
@@ -132,21 +129,21 @@ pub fn previewed(input: &str) -> Result<String, Refusal> {
                 "node": one.node,
                 "target": one.target,
                 "applies": applies.is_ok(),
-                "said": applies.as_ref().err().cloned().unwrap_or_default(),
+                "said": applies.as_ref().err().map_or("", String::as_str),
             })
         })
         .collect();
-    Ok(json!({
-        "action": action.wire(),
-        "type": seen.of.name,
-        "kind": seen.action.kind.word(),
-        "kind_number": seen.action.kind.number(),
-        "name": seen.action.name,
-        "asks": seen.asks,
-        "acts": seen.acts(),
-        "objects": each,
-    })
-    .to_string())
+    let previewed = object([
+        ("action", json!(action.wire())),
+        ("type", json!(seen.of.name)),
+        ("kind", json!(seen.action.kind.word())),
+        ("kind_number", json!(seen.action.kind.number())),
+        ("name", json!(seen.action.name)),
+        ("asks", json!(seen.asks)),
+        ("acts", json!(seen.acts())),
+        ("objects", each),
+    ]);
+    Ok(previewed.to_string())
 }
 
 /// `xmip_action_preview_v1`: what an operator sees before confirming an
@@ -225,12 +222,7 @@ mod tests {
         assert_eq!(seen["acts"], 1);
         assert_eq!(seen["objects"][0]["applies"], true);
         assert_eq!(seen["objects"][1]["applies"], false);
-        assert!(
-            !seen["objects"][1]["said"]
-                .as_str()
-                .unwrap_or_default()
-                .is_empty()
-        );
+        assert_ne!(seen["objects"][1]["said"].as_str().unwrap_or_default(), "");
         let none = json!({ "action": 0x0001_0063_u32, "objects": [] });
         let refused = previewed(&none.to_string())
             .expect_err("an action Xmip does not declare should be refused");
@@ -244,8 +236,7 @@ mod tests {
         assert_eq!(refused.status(), status::MALFORMED);
         assert!(refused.to_string().contains("colour"), "{refused}");
 
-        let refused =
-            previewed("not json").expect_err("text that is no JSON should be refused");
+        let refused = previewed("not json").expect_err("text that is no JSON should be refused");
         assert_eq!(refused.status(), status::MALFORMED);
 
         let refused = previewed(r#"{"objects":[]}"#)

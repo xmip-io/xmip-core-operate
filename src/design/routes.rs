@@ -338,8 +338,7 @@ filter = "true"
             configure::port::MEANINGS
                 .iter()
                 .find(|(key, _)| *key == ALLOW_LARGE_MESSAGE)
-                .map(|(_, meaning)| *meaning)
-                .unwrap_or_default()
+                .map_or_default(|(_, meaning)| *meaning)
         );
     }
 

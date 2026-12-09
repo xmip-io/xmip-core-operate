@@ -5,7 +5,8 @@
 
 use toml::{Table, Value};
 
-use super::{Reference, named, slot};
+use super::{Reference, slot};
+use crate::design::field::named;
 use configure::section::SECTIONS;
 
 /// The lists of an Application whose entries may name a Correlation.
@@ -60,7 +61,7 @@ pub(super) fn correlated(cluster: &Table, found: &mut Vec<Reference>) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::references;
+    use crate::design::references::references;
 
     #[test]
     fn a_points_correlation_names_the_clusters_declaration() {

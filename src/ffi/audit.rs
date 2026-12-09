@@ -46,9 +46,10 @@ use xaudit::audit_query::AuditGroup;
 use xaudit::emit::AuditOutcome;
 use xaudit::program_audit::ProgramAudit;
 
+use crate::Refusal;
 use crate::audit_read::{self, Unread};
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{items, object, scope_text, texts};
+use crate::ffi::text::{items, object, scope_text, tell, texts};
 use crate::wire::{from_wire_phase, from_wire_severity};
 
 /// The audit of `program` in this library's process: its records kept by
@@ -159,10 +160,10 @@ unsafe fn audited(
             (kept::OPERATING_SYSTEM, Some(format!("{log}: {reason}")))
         }
         Err(error) => {
+            let refusal = Refusal::io_said(error.to_string());
             // SAFETY: `said` has room for `said_cap` bytes and `said_len`
             // is writable per the contract.
-            unsafe { refuse(&error.to_string(), said, said_cap, said_len) };
-            return status::IO;
+            return unsafe { tell(Err(refusal), said, said_cap, said_len) };
         }
     };
     // SAFETY: `out_kept` is writable per the contract.
@@ -207,11 +208,10 @@ unsafe fn audit_read(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let (code, text) = if !query_len.is_multiple_of(2) || (query.is_null() && query_len > 0) {
-        (
-            status::INVALID,
-            "REFUSED: an audit query is keys and values, so its length is even.".to_string(),
-        )
+    let answered = if !query_len.is_multiple_of(2) || (query.is_null() && query_len > 0) {
+        Err(Refusal::from(
+            "REFUSED: an audit query is keys and values, so its length is even.",
+        ))
     } else {
         // SAFETY: the caller upholds the header's contract on `directory`.
         let directory = unsafe { scope_text(&directory) };
@@ -225,20 +225,19 @@ unsafe fn audit_read(
     };
 
     // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
+    unsafe { tell(answered, out, cap, out_len) }
 }
 
-/// The read, the status it ends in and the text it writes.
+/// The read as the header's JSON, or the refusal it ends in: a query it
+/// does not take `XMIP_E_INVALID`, a file it could not read `XMIP_E_IO`.
 /// The read is `crate::audit_read::read`'s, the one the command line calls;
 /// this writes it as the header's JSON.
-fn answer(directory: &str, query: &[(String, String)]) -> (i32, String) {
+fn answer(directory: &str, query: &[(String, String)]) -> Result<String, Refusal> {
     let stated = (!directory.is_empty()).then(|| Path::new(directory));
-    let page = match audit_read::read(stated, query) {
-        Ok(page) => page,
-        Err(Unread::Refused(refusal)) => return (status::INVALID, refusal),
-        Err(Unread::Io(failure)) => return (status::IO, failure),
-    };
+    let page = audit_read::read(stated, query).map_err(|unread| match unread {
+        Unread::Refused(refusal) => Refusal::Invalid(refusal),
+        Unread::Io(failure) => Refusal::io_said(failure),
+    })?;
     let answer = object([
         ("file", json!(page.file)),
         ("read", json!(page.read)),
@@ -254,7 +253,7 @@ fn answer(directory: &str, query: &[(String, String)]) -> (i32, String) {
         ("severities", json!(page.severities)),
     ]);
 
-    (status::OK, answer.to_string())
+    Ok(answer.to_string())
 }
 
 fn record(entry: &AuditEntry) -> Value {
@@ -313,7 +312,7 @@ pub(crate) unsafe fn pairs<Kept: FromIterator<(String, String)>>(
     len: usize,
 ) -> Option<Kept> {
     // SAFETY: per the contract above.
-    let strings = unsafe { items(properties, len) };
+    let strings = unsafe { items(&properties, len) };
 
     strings
         .as_chunks::<2>()
@@ -412,7 +411,8 @@ mod tests {
 
         let (code, text) = read(&place, &["verify", "yes"]);
         assert_eq!(code, status::OK, "{text}");
-        let answer: Value = serde_json::from_str(&text).expect("a verified read should answer JSON");
+        let answer: Value =
+            serde_json::from_str(&text).expect("a verified read should answer JSON");
         let chain = &answer["chains"][0];
         assert_eq!(chain["writer"], "xmip-core-runtime tests", "{text}");
         assert_eq!(
@@ -465,9 +465,8 @@ mod tests {
         assert_eq!(code, status::OK, "{said}");
         assert_eq!(kept_as, kept::PERSISTED);
         assert!(said.is_empty(), "{said}");
-        let text =
-            fs::read_to_string(directory.join(xaudit::audit_store::FILE_NAME))
-                .expect("the audit file should read");
+        let text = fs::read_to_string(directory.join(xaudit::audit_store::FILE_NAME))
+            .expect("the audit file should read");
         assert!(
             text.contains("program = \"xmip-core-runtime tests\""),
             "{text}"

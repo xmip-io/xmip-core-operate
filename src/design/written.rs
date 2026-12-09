@@ -16,7 +16,8 @@ use std::ops::Range;
 use serde::Serialize;
 use toml_edit::{Document, Item, Table, Value};
 
-use crate::design::field::NAMED_BY;
+use crate::Refusal;
+use crate::design::field::{NAMED_BY, beneath};
 
 /// One table, as written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -57,9 +58,9 @@ pub struct WrittenKey {
 ///
 /// # Errors
 /// The reader's words when the text is not TOML.
-pub fn written(text: &str) -> Result<Vec<Written>, String> {
-    let document =
-        Document::parse(text).map_err(|error| format!("{}: {error}", configure::PARSE_FAILED))?;
+pub fn written(text: &str) -> Result<Vec<Written>, Refusal> {
+    let document = Document::parse(text)
+        .map_err(|error| Refusal::Malformed(format!("{}: {error}", configure::PARSE_FAILED)))?;
     let mut found = vec![Written {
         section: Vec::new(),
         table: Vec::new(),
@@ -87,7 +88,7 @@ fn walk(table: &Table, place: &Place, current: usize, found: &mut Vec<Written>) 
         let key_span = table.key(name).and_then(toml_edit::Key::span);
         match item {
             Item::Value(value) => {
-                let key = [place.dotted.clone(), vec![name.to_string()]].concat();
+                let key = beneath(&place.dotted, &[name]);
                 values(&key, key_span, value, &mut found[current].keys);
             }
             Item::Table(child) if child.is_dotted() => {
@@ -97,8 +98,8 @@ fn walk(table: &Table, place: &Place, current: usize, found: &mut Vec<Written>) 
             }
             Item::Table(child) => {
                 let inner = Place {
-                    section: [place.section.clone(), vec![name.to_string()]].concat(),
-                    table: [place.table.clone(), vec![name.to_string()]].concat(),
+                    section: beneath(&place.section, &[name]),
+                    table: beneath(&place.table, &[name]),
                     dotted: Vec::new(),
                 };
                 found.push(opened(
@@ -113,13 +114,12 @@ fn walk(table: &Table, place: &Place, current: usize, found: &mut Vec<Written>) 
                 for entry in entries {
                     let named = NAMED_BY.iter().find_map(|key| {
                         let value = entry.get(key)?.as_value()?;
-                        Some((value.as_str()?.to_string(), value.span()))
+                        Some((value.as_str()?, value.span()))
                     });
                     let (entry_name, name_span) = named.unwrap_or_default();
                     let inner = Place {
-                        section: [place.section.clone(), vec![name.to_string(), entry_name]]
-                            .concat(),
-                        table: [place.table.clone(), vec![name.to_string()]].concat(),
+                        section: beneath(&place.section, &[name, entry_name]),
+                        table: beneath(&place.table, &[name]),
                         dotted: Vec::new(),
                     };
                     found.push(opened(&inner, entry.span(), name_span));
@@ -145,24 +145,24 @@ fn opened(place: &Place, header: Option<Range<usize>>, name: Option<Range<usize>
 
 /// A value's key and every key and element within it.
 fn values(key: &[String], at: Option<Range<usize>>, value: &Value, keys: &mut Vec<WrittenKey>) {
-    let value_span = value.span().map(bytes).unwrap_or_default();
+    let value_span = value.span().map_or_default(bytes);
     keys.push(WrittenKey {
         key: key.to_vec(),
         index: None,
-        at: at.map(bytes).unwrap_or_default(),
+        at: at.map_or_default(bytes),
         value: value_span,
     });
     match value {
         Value::InlineTable(inline) => {
             for (name, inner) in inline {
                 let span = inline.key(name).and_then(toml_edit::Key::span);
-                let path = [key.to_vec(), vec![name.to_string()]].concat();
+                let path = beneath(key, &[name]);
                 values(&path, span, inner, keys);
             }
         }
         Value::Array(array) => {
             for (index, element) in array.iter().enumerate() {
-                let span = element.span().map(bytes).unwrap_or_default();
+                let span = element.span().map_or_default(bytes);
                 keys.push(WrittenKey {
                     key: key.to_vec(),
                     index: Some(index),
@@ -199,9 +199,9 @@ fn extend(found: &mut [Written], end: usize) {
         if found[at].header.is_some() || found[at].section.is_empty() {
             continue;
         }
-        let section = found[at].section.clone();
+        let section = &found[at].section;
         let [mut start, mut stop] = found[at].extent;
-        for inner in found.iter().filter(|w| w.section.starts_with(&section)) {
+        for inner in found.iter().filter(|w| w.section.starts_with(section)) {
             if inner.section.len() > section.len() && inner.extent[0] < inner.extent[1] {
                 start = start.min(inner.extent[0]);
                 stop = stop.max(inner.extent[1]);
@@ -246,10 +246,7 @@ mod tests {
         let tuning = of(&found, &["nodes", &first, "tuning"]);
         assert!(
             node.extent[0] <= tuning.extent[0] && tuning.extent[1] <= node.extent[1],
-            "{:?} {:?} {:?}",
-            node,
-            tuning,
-            found
+            "{node:?} {tuning:?} {found:?}"
         );
         assert!(at(of(&found, &[]).extent).starts_with("# The cluster"));
     }

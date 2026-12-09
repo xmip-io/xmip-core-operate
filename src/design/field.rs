@@ -26,14 +26,14 @@ pub struct Field {
 /// another kind's entries and is left to it.
 #[must_use]
 pub fn fields(table: &Table) -> Vec<Field> {
-    let mut fields = Vec::new();
+    let mut fields = Vec::with_capacity(table.len());
     flatten(table, &[], &mut fields);
     fields
 }
 
 fn flatten(table: &Table, prefix: &[String], fields: &mut Vec<Field>) {
     for (key, value) in table {
-        let path = [prefix, std::slice::from_ref(key)].concat();
+        let path = beneath(prefix, &[key.as_str()]);
         let kind = match value {
             Value::Table(inner) => {
                 flatten(inner, &path, fields);
@@ -62,12 +62,37 @@ pub const NAMED_BY: [&str; 2] = ["name", "id"];
 
 /// What an entry of a list is named by, [`NAMED_BY`].
 #[must_use]
-pub fn entry_name(entry: &Table) -> String {
+pub fn entry_name(entry: &Table) -> &str {
     NAMED_BY
         .iter()
         .find_map(|key| entry.get(*key).and_then(Value::as_str))
         .unwrap_or_default()
-        .to_string()
+}
+
+/// The entries of the list `key` in `table`, by their names
+/// ([`entry_name`]).
+pub(crate) fn named<'t>(
+    table: Option<&'t Table>,
+    key: &str,
+) -> impl Iterator<Item = (String, &'t Table)> {
+    table
+        .and_then(|table| table.get(key))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            entry
+                .as_table()
+                .map(|own| (entry_name(own).to_string(), own))
+        })
+}
+
+/// `path` with `more` after it: the path to what is beneath it, made once.
+pub(crate) fn beneath(path: &[String], more: &[&str]) -> Vec<String> {
+    let mut joined = Vec::with_capacity(path.len() + more.len());
+    joined.extend_from_slice(path);
+    joined.extend(more.iter().map(|&part| part.to_string()));
+    joined
 }
 
 #[cfg(test)]

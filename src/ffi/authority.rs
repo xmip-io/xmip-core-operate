@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::Refusal;
 use crate::authority;
-use crate::ffi::text::answer;
+use crate::ffi::text::{answer, json_of};
 
 /// The act `act` on the arguments `arguments`, a JSON object, answered as
 /// JSON in `out`; `XMIP_E_MALFORMED` with what does not read for arguments
@@ -38,10 +38,12 @@ pub unsafe extern "C" fn xmip_authority_v1(
 
 /// `crate::authority::act` on the arguments as JSON, none read as `{}`.
 fn acted(act: &str, arguments: &str) -> Result<String, Refusal> {
-    let given: Value =
-        serde_json::from_str(if arguments.is_empty() { "{}" } else { arguments }).map_err(
-            |failure| Refusal::Malformed(format!("the arguments are not a JSON object: {failure}")),
-        )?;
+    let arguments = if arguments.is_empty() {
+        "{}"
+    } else {
+        arguments
+    };
+    let given: Value = json_of(arguments, "the arguments are not a JSON object: ")?;
     Ok(authority::act(act, &given)?.to_string())
 }
 

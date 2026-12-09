@@ -78,7 +78,9 @@ fn published(folder: &Path, name: &str, evidence: &str) -> PathBuf {
         observed_unix_nanos: 1,
     });
     let path = folder.join(format!("{name}.xmip"));
-    let text = Publication::whole("a test", &cluster(), &snapshot).to_toml();
+    let text = Publication::whole("a test", &cluster(), &snapshot)
+        .to_toml()
+        .expect("the publication should be said");
     std::fs::write(&path, text).expect("the publication should be written");
     path
 }
@@ -132,14 +134,12 @@ fn asked(
     )
 }
 
-fn snapshot_over(path: &std::path::Path) -> *mut declared::Surface {
+fn snapshot_over(path: &Path) -> *mut declared::Surface {
     let text = path.display().to_string();
     let mut surface = core::ptr::null_mut();
     // SAFETY: a borrowed path and a writable handle.
-    assert_eq!(
-        unsafe { xmip_surface_snapshot_v1(borrow(&text), 0, &raw mut surface) },
-        status::OK
-    );
+    let opened = unsafe { xmip_surface_snapshot_v1(borrow(&text), 0, &raw mut surface) };
+    assert_eq!(opened, status::OK);
     surface
 }
 
@@ -150,10 +150,8 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     let surface = snapshot_over(&path);
     let mut answers = 0_u8;
     // SAFETY: a live surface and a writable answer.
-    assert_eq!(
-        unsafe { xmip_surface_answers_v1(surface, &raw mut answers) },
-        status::OK
-    );
+    let answered = unsafe { xmip_surface_answers_v1(surface, &raw mut answers) };
+    assert_eq!(answered, status::OK);
     assert_eq!(answers, 1);
 
     let read = |seen: u64| {
@@ -187,11 +185,10 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     assert_eq!(head["changed"], true);
     assert_eq!(head["root"], cluster());
     assert!(!publication.is_null() && !index.is_null());
-    // SAFETY: handles this section handed out, freed once.
-    unsafe {
-        xmip_publication_free_v1(publication);
-        xmip_scope_index_free_v1(index);
-    }
+    // SAFETY: a handle this section handed out, freed once.
+    unsafe { xmip_publication_free_v1(publication) };
+    // SAFETY: as above.
+    unsafe { xmip_scope_index_free_v1(index) };
 
     let reading = head["reading"]
         .as_u64()
@@ -259,10 +256,9 @@ fn a_follow_tells_at_once_then_each_replacement() {
     let surface = snapshot_over(&path);
     let (mut told, mut revision) = (0_u64, 0_u64);
     // SAFETY: a live surface and writable answers.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert_eq!(told, 1, "told once at once");
 
     let next = folder.join("next.xmip");
@@ -270,10 +266,9 @@ fn a_follow_tells_at_once_then_each_replacement() {
         .expect("the next publication should be copied");
     std::fs::rename(&next, &path).expect("the publication should be replaced");
     // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 1, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, 1, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert!(told >= 2, "the replacement is told: {told}");
 
     // SAFETY: a handle this section handed out, freed once.
@@ -291,10 +286,9 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     let surface = snapshot_over(&path);
     let (mut told, mut revision) = (0_u64, 0_u64);
     // SAFETY: a live surface and writable answers.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert_eq!(told, 1, "told at once that nothing is there");
 
     std::fs::create_dir_all(&directory).expect("the folder should be made");
@@ -302,10 +296,9 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
         .expect("the publication should land");
     let mut seen = told;
     // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert!(told > seen, "the arrival is told: {told}");
 
     // A replacement after it is told as any follow tells one; the arrival
@@ -318,10 +311,9 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     std::fs::copy(&second, &next).expect("the next publication should be copied");
     std::fs::rename(&next, &path).expect("the publication should be replaced");
     // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert!(told > seen, "the replacement is told: {told}");
 
     // A publication again, byte for byte the last: the copy keeps its
@@ -335,10 +327,9 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
         std::fs::copy(&second, &next).expect("the publication again should be copied");
         std::fs::rename(&next, &path).expect("the publication should be replaced");
         // SAFETY: as above.
-        assert_eq!(
-            unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-            status::OK
-        );
+        let waited =
+            unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) };
+        assert_eq!(waited, status::OK);
         assert!(told > seen, "the same publication again is told: {told}");
     }
 
@@ -350,17 +341,15 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
 fn a_local_surface_naming_no_node_says_so_and_answers_nothing() {
     let mut surface = core::ptr::null_mut();
     // SAFETY: an empty endpoint and a writable handle.
-    assert_eq!(
-        unsafe { xmip_surface_local_v1(borrow(""), 0, &raw mut surface) },
-        status::OK
-    );
+    let opened = unsafe { xmip_surface_local_v1(borrow(""), 0, &raw mut surface) };
+    assert_eq!(opened, status::OK);
     let (_, source) = asked(xmip_surface_source_v1, surface, "", "");
     assert!(
         source.ends_with(crate::surface::listener::UNNAMED),
         "{source}"
     );
     let (code, refused) = asked(xmip_surface_secrets_v1, surface, &node(), "");
-    assert_eq!((code, refused), (status::INVALID, source));
+    assert_eq!((code, refused), (status::UNAVAILABLE, source));
     // A listener declines no act of itself: an act is asked at a node's
     // door, which decides.
     let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");

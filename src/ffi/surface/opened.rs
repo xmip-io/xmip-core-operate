@@ -3,6 +3,11 @@
 //! its keeper holds — and asked where they read from and whether they
 //! answer. Telling time by the operating system's clock, as every surface a
 //! program opens across the boundary does (`ffi::remote::hosted_clock`).
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes the handle or its answer \
+              where it was told"
+)]
 
 use std::path::PathBuf;
 use std::time::Duration;

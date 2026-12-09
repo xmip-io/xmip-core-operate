@@ -14,8 +14,9 @@ use abi::operate::remote::Remote as RemoteHandle;
 use serde::Deserialize;
 
 use super::Held;
+use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{scope_text, texts, with_held};
+use crate::ffi::text::{json_of, object, scope_text, tell, texts, with_held};
 use action::ActionId;
 use runtime::plane::Outcome;
 use serde_json::{Value, json};
@@ -85,37 +86,26 @@ unsafe fn remote_act(
     let Some([node, objects]) = (unsafe { texts(&strings) }) else {
         return status::MALFORMED;
     };
-    let asked: Vec<Object> = match serde_json::from_str(objects) {
-        Ok(asked) => asked,
-        Err(unread) => {
-            // SAFETY: per the contract above.
-            unsafe { refuse(&unread.to_string(), out, cap, out_len) };
-            return status::MALFORMED;
-        }
-    };
-    let pairs: Vec<(&str, &str)> = asked
-        .iter()
-        .map(|one| (one.target.as_str(), one.expected.as_str()))
-        .collect();
-    let (code, answer) = match held
-        .remote
-        .act(caller, node, ActionId::from_wire(action), &pairs)
-    {
-        Ok(answers) => {
-            let results: Vec<Value> = asked
-                .iter()
-                .zip(answers)
-                .map(|(one, (outcome, said))| {
-                    json!({ "target": one.target, "status": status_of(outcome), "said": said })
-                })
-                .collect();
-            (status::OK, json!({ "results": results }).to_string())
-        }
-        Err(why) => (status::UNAVAILABLE, why),
-    };
+    let acted = json_of::<Vec<Object>>(objects, "").and_then(|asked| {
+        let pairs: Vec<(&str, &str)> = asked
+            .iter()
+            .map(|one| (one.target.as_str(), one.expected.as_str()))
+            .collect();
+        let answers = held
+            .remote
+            .act(caller, node, ActionId::from_wire(action), &pairs)
+            .map_err(Refusal::Unavailable)?;
+        let results = asked
+            .iter()
+            .zip(answers)
+            .map(|(one, (outcome, said))| {
+                json!({ "target": one.target, "status": status_of(outcome), "said": said })
+            })
+            .collect();
+        Ok(object([("results", Value::Array(results))]).to_string())
+    });
     // SAFETY: per the contract above.
-    unsafe { refuse(&answer, out, cap, out_len) };
-    code
+    unsafe { tell(acted, out, cap, out_len) }
 }
 
 /// The status an outcome of the node's crosses as.

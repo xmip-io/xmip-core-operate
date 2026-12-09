@@ -15,8 +15,8 @@
 
 use abi::ffi::{Str, status};
 
-use crate::ffi::rule::refuse;
-use crate::ffi::text::texts;
+use crate::Refusal;
+use crate::ffi::text::{tell, texts};
 use runtime::report::{self, Unanswered};
 
 /// `xmip_report_v1`: [`report::act`].
@@ -51,16 +51,17 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
     crate::reports::carried();
-    let (code, text) = match report::act(act, arguments, room, &crate::ffi::audit::program) {
-        Ok(answer) => (status::OK, answer),
-        Err(Unanswered::Refused(refusal)) => (status::INVALID, refusal),
-        Err(Unanswered::Failed(failure)) => (status::IO, failure),
-    };
+    let answered =
+        report::act(act, arguments, room, &crate::ffi::audit::program).map_err(|unanswered| {
+            match unanswered {
+                Unanswered::Refused(refusal) => Refusal::Invalid(refusal),
+                Unanswered::Failed(failure) => Refusal::io_said(failure),
+            }
+        });
 
     // SAFETY: `out` has room for `cap` bytes and `out_len` is writable, per
     // the contract; the text shape a refusal takes is the answer's too.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
+    unsafe { tell(answered, out, cap, out_len) }
 }
 
 #[cfg(test)]
@@ -108,8 +109,7 @@ mod tests {
         assert_eq!((code, needed), (status::OK, buffer.len()));
         let said = String::from_utf8(buffer).expect("the list should be UTF-8");
         assert!(said.starts_with("{\"kinds\":["), "{said}");
-        let list: serde_json::Value =
-            serde_json::from_str(&said).expect("the list should be JSON");
+        let list: serde_json::Value = serde_json::from_str(&said).expect("the list should be JSON");
         let regulation = list["reports"]
             .as_array()
             .into_iter()

@@ -20,11 +20,13 @@ use node::Scope;
 use observe::{WorkProcessInstance, WorkProcessInstances};
 use serde_json::{Value, json};
 
+#[cfg(feature = "node")]
+use crate::Refusal;
 use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
-#[cfg(feature = "node")]
-use crate::ffi::text::texts;
 use crate::ffi::text::{object, with_held};
+#[cfg(feature = "node")]
+use crate::ffi::text::{tell, texts};
 use crate::surface::english;
 use crate::surface::instance_heading::InstanceHeading;
 use crate::surface::instance_query::duration_nanos;
@@ -100,24 +102,21 @@ pub unsafe extern "C" fn xmip_instances_v1(
         let Some([node, work_process]) = (unsafe { texts(&strings) }) else {
             return status::MALFORMED;
         };
-        let (code, text) = match instances(node, work_process, most) {
-            Ok(lists) => (status::OK, listed(lists.iter())),
-            Err(failed) => (status::IO, failed),
-        };
+        let said = instances(node, work_process, most).map(|lists| listed(lists.iter()));
 
         // SAFETY: `out` and `out_len` per the contract.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { tell(said, out, cap, out_len) }
     })
 }
 
-/// Each Work Process's Instances, as [`xmip_instances_v1`] lists them.
+/// Each Work Process's Instances, as [`xmip_instances_v1`] lists them, or
+/// [`Refusal::Io`] with why the Ledger did not answer.
 #[cfg(feature = "node")]
 fn instances(
     node: &str,
     work_process: &str,
     most: u32,
-) -> Result<Vec<WorkProcessInstances>, String> {
+) -> Result<Vec<WorkProcessInstances>, Refusal> {
     let within = Scope::new(node);
     let mut lists = Vec::new();
     for step in WorkStep::registered() {
@@ -131,7 +130,7 @@ fn instances(
             .filter(|name| work_process.is_empty() || name == work_process)
             .collect();
         for name in names {
-            lists.push(step.instances(&name, most)?);
+            lists.push(step.instances(&name, most).map_err(Refusal::io_said)?);
         }
     }
     Ok(lists)

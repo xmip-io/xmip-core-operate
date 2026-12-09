@@ -17,6 +17,7 @@ use std::fmt;
 
 use serde::de::{self, DeserializeOwned};
 
+use crate::design::field::beneath;
 use crate::design::probe::Probe;
 
 /// What a reader takes at one key path.
@@ -44,6 +45,11 @@ pub type Shapes = BTreeMap<Vec<String>, Shape>;
 pub fn shapes<T: DeserializeOwned>() -> Shapes {
     let state = RefCell::new(State::default());
     let run = |state: &RefCell<State>| {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "what the type asked is written in the state; the value it read, or why \
+                      it stopped, tells nothing more"
+        )]
         let _ = T::deserialize(Probe {
             path: Vec::new(),
             element: false,
@@ -69,7 +75,8 @@ pub fn shapes<T: DeserializeOwned>() -> Shapes {
             for (path, _) in &alone {
                 held.given.remove(path);
             }
-            let child = [table, vec![field.to_string()]].concat();
+            let mut child = table;
+            child.push(field.to_string());
             held.shapes.entry(child).or_insert_with(|| Shape {
                 kind: "any",
                 ..Shape::default()
@@ -88,16 +95,13 @@ pub fn shapes<T: DeserializeOwned>() -> Shapes {
         .map(|(path, _)| path.clone())
         .collect();
     for table in tables {
-        let way: Vec<_> = table
-            .split_last()
-            .map(|(last, above)| {
-                let shapes = &state.borrow().shapes;
-                let field = shapes
-                    .get(above)
-                    .and_then(|shape| shape.fields.iter().find(|key| *key == last).copied());
-                field.map_or_else(Vec::new, |field| alone(shapes, above, field))
-            })
-            .unwrap_or_default();
+        let way: Vec<_> = table.split_last().map_or_default(|(last, above)| {
+            let shapes = &state.borrow().shapes;
+            let field = shapes
+                .get(above)
+                .and_then(|shape| shape.fields.iter().find(|key| *key == last).copied());
+            field.map_or_default(|field| alone(shapes, above, field))
+        });
         loop {
             let required = state.borrow().shapes[&table].required.clone();
             let mut held = state.borrow_mut();
@@ -134,12 +138,12 @@ fn alone(
 ) -> Vec<(Vec<String>, Vec<&'static str>)> {
     let mut given = vec![(table.to_vec(), vec![field])];
     for depth in 0..table.len() {
-        let above = table[..depth].to_vec();
+        let above = &table[..depth];
         let on = shapes
-            .get(&above)
+            .get(above)
             .and_then(|shape| shape.fields.iter().find(|key| **key == table[depth]));
         if let Some(on) = on {
-            given.push((above, vec![*on]));
+            given.push((above.to_vec(), vec![*on]));
         }
     }
     given
@@ -150,10 +154,7 @@ fn unread(shapes: &Shapes) -> Vec<(Vec<String>, &'static str)> {
     shapes
         .iter()
         .flat_map(|(path, shape)| shape.fields.iter().map(move |field| (path, *field)))
-        .filter(|(path, field)| {
-            let child = [(*path).clone(), vec![(*field).to_string()]].concat();
-            !shapes.contains_key(&child)
-        })
+        .filter(|(path, field)| !shapes.contains_key(&beneath(path, &[*field])))
         .map(|(path, field)| (path.clone(), field))
         .collect()
 }

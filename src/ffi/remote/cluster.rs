@@ -14,6 +14,7 @@ use abi::ffi::status;
 use abi::operate::remote::Remote as RemoteHandle;
 
 use super::{Held, handed_text};
+use crate::Refusal;
 use crate::ffi::text::with_held;
 use runtime::plane::remote::Clustered;
 
@@ -37,8 +38,8 @@ pub unsafe extern "C" fn xmip_remote_cluster_v1(
     let told = |held: &Held| {
         let read = || match held.remote.cluster() {
             Ok(Clustered::Gathered(revision, text)) => Ok((revision, text)),
-            Ok(Clustered::GathersNone(said)) => Err((status::UNSUPPORTED, said)),
-            Err(why) => Err((status::UNAVAILABLE, why)),
+            Ok(Clustered::GathersNone(said)) => Err(Refusal::Unsupported(said)),
+            Err(why) => Err(Refusal::Unavailable(why)),
         };
         // SAFETY: per the contract above.
         unsafe { handed_text(&held.clustered, read, (out, cap, out_len), out_revision) }

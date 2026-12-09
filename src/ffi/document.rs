@@ -32,7 +32,7 @@ pub unsafe extern "C" fn xmip_document_read_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            Ok(document::read(text)?)
+            document::read(text)
         })
     }
 }
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn xmip_document_write_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |json, _| {
-            Ok(document::write(json)?)
+            document::write(json)
         })
     }
 }
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn xmip_document_set_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, edit| {
-            Ok(document::set(text, edit)?)
+            document::set(text, edit)
         })
     }
 }
@@ -118,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn a_document_crosses_as_json_and_back_and_a_refusal_is_invalid() {
+    fn a_document_crosses_as_json_and_back_and_a_refusal_is_malformed() {
         let (code, json) = called(xmip_document_read_v1, "[a]\nb = 1\n", "");
         assert_eq!((code, json.as_str()), (status::OK, r#"{"a":{"b":1}}"#));
 
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!((code, text.as_str()), (status::OK, "[a]\nb = 2\n"));
 
         let (code, refusal) = called(xmip_document_read_v1, "[a", "");
-        assert_eq!(code, status::INVALID);
+        assert_eq!(code, status::MALFORMED);
         assert!(refusal.starts_with(configure::PARSE_FAILED), "{refusal}");
     }
 }

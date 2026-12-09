@@ -18,19 +18,19 @@ use abi::operate::publication::Publication as Handle;
 #[cfg(feature = "node")]
 use node::Scope;
 use observe::DeadMessage;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
 use crate::ffi::text::scope_text;
-use crate::ffi::text::with_held;
+use crate::ffi::text::{object, with_held};
 #[cfg(feature = "node")]
 use runtime::pickup::{PUBLISHED, Pickup};
 
 /// A list of Dead Message Queue entries as the header writes it.
 fn listed<'a>(dead: impl Iterator<Item = &'a DeadMessage>) -> String {
-    let dead: Vec<Value> = dead
+    let dead = dead
         .map(|entry| {
             json!({
                 "node": entry.node,
@@ -44,7 +44,7 @@ fn listed<'a>(dead: impl Iterator<Item = &'a DeadMessage>) -> String {
             })
         })
         .collect();
-    json!({ "dead_messages": dead }).to_string()
+    object([("dead_messages", dead)]).to_string()
 }
 
 /// The Dead Message Queue of every node in this process at or beneath
@@ -107,6 +107,8 @@ pub unsafe extern "C" fn xmip_publication_dead_messages_v1(
 
 #[cfg(all(test, feature = "node"))]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     #[test]

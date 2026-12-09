@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::Refusal;
-use crate::ffi::text::answer;
+use crate::ffi::text::{answer, json_of};
 use crate::surface::cluster_named::ClusterNamed;
 
 /// `xmip_cluster_said_v1`: the cluster `input` names — `{"name",
@@ -51,8 +51,7 @@ struct Given {
 }
 
 fn cluster_said(input: &str) -> Result<String, Refusal> {
-    let given: Given = serde_json::from_str(input)
-        .map_err(|failure| Refusal::Malformed(format!("not a cluster: {failure}")))?;
+    let given: Given = json_of(input, "not a cluster: ")?;
     let named = ClusterNamed {
         name: given.name,
         naming: Naming {

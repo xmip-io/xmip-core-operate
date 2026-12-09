@@ -100,25 +100,24 @@ pub unsafe extern "C" fn xmip_listener_open_v1(
         let Some([listen, certificate, key, anchors]) = (unsafe { texts(&strings) }) else {
             return status::MALFORMED;
         };
-        let (code, listener, said) = match Protection::of(protection) {
-            None => (
-                status::UNSUPPORTED,
-                core::ptr::null_mut(),
-                format!("no protection {protection} is built; TLS is 1"),
-            ),
+        let opened = match Protection::of(protection) {
+            None => Err(Refusal::Unsupported(format!(
+                "no protection {protection} is built; TLS is 1"
+            ))),
             Some(protection) => {
-                match SecureListener::listen(protection, listen, certificate, key, anchors) {
-                    Ok(listener) => (status::OK, Box::into_raw(Box::new(listener)), String::new()),
-                    Err(said) => (status::IO, core::ptr::null_mut(), said),
-                }
+                SecureListener::listen(protection, listen, certificate, key, anchors)
+                    .map_err(Refusal::io_said)
             }
+        };
+        let (listener, said) = match opened {
+            Ok(listener) => (Box::into_raw(Box::new(listener)), Ok(String::new())),
+            Err(refused) => (core::ptr::null_mut(), Err(refused)),
         };
         // SAFETY: `out` is writable per the contract.
         unsafe { *out = listener };
         // SAFETY: `report` has room for `cap` bytes and `out_len` is
         // writable, per the contract.
-        unsafe { refuse(&said, report, cap, out_len) };
-        code
+        unsafe { tell(said, report, cap, out_len) }
     })
 }
 
@@ -334,12 +333,12 @@ mod tests {
             b"OK"
         );
 
-        // SAFETY: live handles, each freed once with nothing in flight.
-        unsafe {
-            xmip_session_close_v1(session);
-            xmip_session_free_v1(session);
-            xmip_listener_stop_v1(listener);
-        }
+        // SAFETY: a live session, nothing in flight on it.
+        unsafe { xmip_session_close_v1(session) };
+        // SAFETY: the closed session, freed once.
+        unsafe { xmip_session_free_v1(session) };
+        // SAFETY: a live listener, nothing in flight on it.
+        unsafe { xmip_listener_stop_v1(listener) };
         let mut none = core::ptr::null_mut();
         // SAFETY: a stopped, live handle.
         let (code, _) = answer(|report, cap, len| unsafe {

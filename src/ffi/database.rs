@@ -14,11 +14,11 @@
 )]
 
 use abi::ffi::{Str, status};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::Refusal;
 use crate::database;
-use crate::ffi::text::{scope_text, tell};
+use crate::ffi::text::{object, scope_text, tell};
 
 /// `xmip_database_upgrade_v1`: [`database::upgrade`] for the database
 /// server `server` names — `postgresql`, `mssql` or `mariadb` — from schema
@@ -52,12 +52,16 @@ pub unsafe extern "C" fn xmip_database_upgrade_v1(
 /// [`database::upgrade`] as the header's JSON.
 fn upgraded(word: &str, from: u32, to: u32) -> Result<String, Refusal> {
     let upgrade = database::upgrade(word, from, to)?;
-    let scripts: Vec<Value> = upgrade
+    let scripts = upgrade
         .scripts
         .into_iter()
-        .map(|(name, text)| json!({ "name": name, "text": text }))
+        .map(|(name, text)| object([("name", Value::from(name)), ("text", Value::from(text))]))
         .collect();
-    Ok(json!({ "version": upgrade.version, "scripts": scripts }).to_string())
+    let upgraded = object([
+        ("version", Value::from(upgrade.version)),
+        ("scripts", scripts),
+    ]);
+    Ok(upgraded.to_string())
 }
 
 #[cfg(test)]

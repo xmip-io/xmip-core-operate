@@ -194,11 +194,10 @@ mod tests {
     /// Each handle freed once, and the listener stopped.
     fn freed(remotes: &[*mut Remote], served: *mut Served) {
         for remote in remotes {
+            // SAFETY: each handle is live.
+            unsafe { xmip_remote_end_v1(*remote) };
             // SAFETY: each handle is live and freed once.
-            unsafe {
-                xmip_remote_end_v1(*remote);
-                xmip_remote_free_v1(*remote);
-            }
+            unsafe { xmip_remote_free_v1(*remote) };
         }
         // SAFETY: as above.
         unsafe { xmip_operate_serve_stop_v1(served) };

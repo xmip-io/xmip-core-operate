@@ -31,7 +31,7 @@ pub unsafe extern "C" fn xmip_cluster_views_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            Ok(design::views(text)?)
+            design::views(text)
         })
     }
 }
@@ -51,7 +51,7 @@ pub unsafe extern "C" fn xmip_filter_structure_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            Ok(design::filter_structure(text)?)
+            design::filter_structure(text)
         })
     }
 }
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn xmip_filter_text_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            Ok(design::filter_text(text)?)
+            design::filter_text(text)
         })
     }
 }
@@ -89,11 +89,7 @@ pub unsafe extern "C" fn xmip_cluster_edit_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe {
-        answer(input, argument, out, cap, out_len, |cluster, edit| {
-            Ok(design::edit(cluster, edit)?)
-        })
-    }
+    unsafe { answer(input, argument, out, cap, out_len, design::edit) }
 }
 
 /// `xmip_cluster_slices_v1`: [`design::slices`].
@@ -109,11 +105,7 @@ pub unsafe extern "C" fn xmip_cluster_slices_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe {
-        answer(input, argument, out, cap, out_len, |cluster, node| {
-            Ok(design::slices(cluster, node)?)
-        })
-    }
+    unsafe { answer(input, argument, out, cap, out_len, design::slices) }
 }
 
 /// `xmip_cluster_signed_slice_v1`: [`design::signed_slice`].
@@ -129,11 +121,7 @@ pub unsafe extern "C" fn xmip_cluster_signed_slice_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe {
-        answer(input, argument, out, cap, out_len, |cluster, asked| {
-            Ok(design::signed_slice(cluster, asked)?)
-        })
-    }
+    unsafe { answer(input, argument, out, cap, out_len, design::signed_slice) }
 }
 
 #[cfg(test)]
@@ -197,7 +185,7 @@ mod tests {
                 &raw mut needed,
             )
         };
-        assert_eq!(code, status::INVALID);
+        assert_eq!(code, status::MALFORMED);
         assert!(needed > 0);
     }
 

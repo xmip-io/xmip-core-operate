@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use serde::de::value::StrDeserializer;
 use serde::de::{self, DeserializeSeed, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor};
 
+use crate::design::field::beneath;
 use crate::design::shape::{State, Stop};
 
 /// The deserializer that listens: at `path`, an entry of a list when
@@ -21,7 +22,7 @@ pub(crate) struct Probe<'s> {
 impl Probe<'_> {
     fn child(&self, key: &str) -> Self {
         Probe {
-            path: [self.path.clone(), vec![key.to_string()]].concat(),
+            path: beneath(&self.path, &[key]),
             element: false,
             state: self.state,
         }
@@ -137,17 +138,11 @@ impl<'de> de::Deserializer<'de> for Probe<'_> {
             let mut state = self.state.borrow_mut();
             let shape = state.shapes.entry(self.path.clone()).or_default();
             fields.clone_into(&mut shape.fields);
-            state
-                .given
-                .get(&self.path)
-                .cloned()
-                .unwrap_or_else(|| fields.to_vec())
+            let given = state.given.get(&self.path).map_or(fields, Vec::as_slice);
+            given.iter().rev().copied().collect()
         };
         let (path, state) = (self.path.clone(), self.state);
-        let read = visitor.visit_map(Fields {
-            probe: self,
-            keys: keys.into_iter().rev().collect(),
-        });
+        let read = visitor.visit_map(Fields { probe: self, keys });
         match read {
             Err(Stop(Some(field))) if fields.contains(&field) => {
                 state.borrow_mut().missing = Some((path, field));
@@ -228,7 +223,7 @@ struct Case<'s> {
     word: &'static str,
 }
 
-impl<'de, 's> EnumAccess<'de> for Case<'s> {
+impl<'de> EnumAccess<'de> for Case<'_> {
     type Error = Stop;
     type Variant = Self;
 
@@ -246,15 +241,11 @@ impl<'de> VariantAccess<'de> for Case<'_> {
     }
 
     fn newtype_variant_seed<T: DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value, Stop> {
-        if let Some(shape) = self
-            .probe
-            .state
-            .borrow_mut()
-            .shapes
-            .get_mut(&self.probe.path)
-        {
+        let mut state = self.probe.state.borrow_mut();
+        if let Some(shape) = state.shapes.get_mut(&self.probe.path) {
             shape.kind = "variant";
         }
+        drop(state);
         seed.deserialize(self.probe.child(self.word))
     }
 

@@ -138,6 +138,10 @@ impl FailedMessageList {
                 .ports
                 .iter()
                 .map(|port| FailedPort {
+                    node: port.node.clone(),
+                    send_port: port.send_port.clone(),
+                    count: port.count,
+                    next: port.next,
                     messages: port
                         .messages
                         .iter()
@@ -145,7 +149,7 @@ impl FailedMessageList {
                         .take(take)
                         .cloned()
                         .collect(),
-                    ..port.clone()
+                    blocked: port.blocked,
                 })
                 .collect(),
             listed: self.listed,
@@ -194,7 +198,7 @@ mod tests {
         assert_eq!(list.within(&cluster).ports.len(), 3);
         assert_eq!(list.within(&a).ports.len(), 2);
         assert_eq!(list.within(&format!("{a}/send/q")).ports.len(), 1);
-        assert_eq!(port_at(&format!("{a}/send/q/x")), (a.clone(), "q".into()));
+        assert_eq!(port_at(&format!("{a}/send/q/x")), (a, "q".into()));
         assert!(
             FailedMessageList::unlisted()
                 .unlisted_said("s", "src")

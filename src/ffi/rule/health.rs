@@ -14,7 +14,7 @@ use abi::ffi::{Str, status};
 use abi::operate::HealthEntry;
 use observe::{Counted, Health, Standing};
 
-use crate::ffi::text::{borrow, scope_text};
+use crate::ffi::text::{borrow, items, scope_text};
 use crate::surface::english;
 use crate::wire::{from_wire_counted, from_wire_health, wire_counted, wire_health};
 
@@ -200,7 +200,7 @@ unsafe fn health_order(entries: *const HealthEntry, len: usize, out_order: *mut 
     }
 
     // SAFETY: `entries` points at `len` entries per the contract.
-    let entries = unsafe { core::slice::from_raw_parts(entries, len) };
+    let entries = unsafe { items(&entries, len) };
     let mut standings = Vec::with_capacity(len);
 
     for entry in entries {
@@ -288,10 +288,8 @@ mod tests {
         }
         let mut out = -1;
         // SAFETY: `out` is writable.
-        assert_eq!(
-            unsafe { xmip_health_rolled_v1(99, &raw mut out) },
-            status::INVALID
-        );
+        let stranger = unsafe { xmip_health_rolled_v1(99, &raw mut out) };
+        assert_eq!(stranger, status::INVALID);
     }
 
     #[test]
@@ -314,10 +312,8 @@ mod tests {
         }
         let mut out = -1;
         // SAFETY: as above.
-        assert_eq!(
-            unsafe { xmip_stage_counted_v1(borrow("capability"), &raw mut out) },
-            status::NOT_FOUND
-        );
+        let unknown = unsafe { xmip_stage_counted_v1(borrow("capability"), &raw mut out) };
+        assert_eq!(unknown, status::NOT_FOUND);
     }
 
     #[test]
@@ -352,22 +348,15 @@ mod tests {
         for mood in Health::ALL {
             let (mut word, mut color, mut back) = (Str::empty(), Str::empty(), -1);
             let mut meaning = Str::empty();
-            // SAFETY: every out is writable.
-            unsafe {
-                assert_eq!(
-                    xmip_health_word_v1(wire_health(mood), &raw mut word),
-                    status::OK
-                );
-                assert_eq!(
-                    xmip_health_color_v1(wire_health(mood), &raw mut color),
-                    status::OK
-                );
-                assert_eq!(
-                    xmip_health_meaning_v1(wire_health(mood), &raw mut meaning),
-                    status::OK
-                );
-                assert_eq!(xmip_health_named_v1(word, &raw mut back), status::OK);
-            }
+            // SAFETY: `word` is writable.
+            let worded = unsafe { xmip_health_word_v1(wire_health(mood), &raw mut word) };
+            // SAFETY: `color` is writable.
+            let colored = unsafe { xmip_health_color_v1(wire_health(mood), &raw mut color) };
+            // SAFETY: `meaning` is writable.
+            let meant = unsafe { xmip_health_meaning_v1(wire_health(mood), &raw mut meaning) };
+            // SAFETY: `word` lends a static word; `back` is writable.
+            let named = unsafe { xmip_health_named_v1(word, &raw mut back) };
+            assert_eq!([worded, colored, meant, named], [status::OK; 4]);
             assert_eq!(text(word), mood.word());
             assert_eq!(text(color), mood.color());
             assert_eq!(text(meaning), mood.meaning());
@@ -378,15 +367,15 @@ mod tests {
     #[test]
     fn an_unknown_mood_or_word_is_refused() {
         let (mut out, mut back) = (Str::empty(), -1);
-        // SAFETY: every out is writable.
-        unsafe {
-            assert_eq!(xmip_health_word_v1(99, &raw mut out), status::INVALID);
-            assert_eq!(xmip_health_color_v1(-1, &raw mut out), status::INVALID);
-            assert_eq!(xmip_health_meaning_v1(7, &raw mut out), status::INVALID);
-            assert_eq!(
-                xmip_health_named_v1(borrow("Fine"), &raw mut back),
-                status::NOT_FOUND
-            );
-        }
+        // SAFETY: `out` is writable.
+        let worded = unsafe { xmip_health_word_v1(99, &raw mut out) };
+        // SAFETY: as above.
+        let colored = unsafe { xmip_health_color_v1(-1, &raw mut out) };
+        // SAFETY: as above.
+        let meant = unsafe { xmip_health_meaning_v1(7, &raw mut out) };
+        assert_eq!([worded, colored, meant], [status::INVALID; 3]);
+        // SAFETY: the word is static; `back` is writable.
+        let named = unsafe { xmip_health_named_v1(borrow("Fine"), &raw mut back) };
+        assert_eq!(named, status::NOT_FOUND);
     }
 }

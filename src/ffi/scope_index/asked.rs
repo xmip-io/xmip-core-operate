@@ -1,6 +1,11 @@
 //! What a scope tree answers besides a scope: a list of scopes or names, a
 //! scope's label, the worst record on a stage, one figure as a measurement,
 //! every node's declaration, and what a pattern selects (section 28.1).
+#![expect(
+    unsafe_code,
+    reason = "each export reads the scope tree's handle and what a surface hands over, and \
+              writes its answer where it was told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::Measurement;

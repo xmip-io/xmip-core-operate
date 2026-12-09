@@ -64,9 +64,7 @@ pub unsafe extern "C" fn xmip_caller_proven_v1(
         // The session holds the caller its handshake proved (`secured`); each
         // call hands its caller a handle of its own.
         let handle = held::again(session.caller());
-        let name = held::proven(handle)
-            .map(|caller| caller.value)
-            .unwrap_or_default();
+        let name = held::proven(handle).map_or_default(|caller| caller.value);
         // SAFETY: `out_caller` is writable per the contract above.
         unsafe { *out_caller = handle };
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable,
@@ -129,6 +127,7 @@ pub unsafe extern "C" fn xmip_session_read_v1(
         };
         let (code, read) = match session.read(buffer) {
             Ok(read) => (status::OK, read),
+            // The export has no room for words: the status alone says it.
             Err(_) => (status::IO, 0),
         };
         // SAFETY: `out_len` is writable per the contract above.
@@ -155,6 +154,7 @@ pub unsafe extern "C" fn xmip_session_write_v1(session: *const SecureSession, by
         let bytes = unsafe { slice_bytes(&bytes) };
         match session.write(bytes) {
             Ok(()) => status::OK,
+            // As for a read: the status alone says it.
             Err(_) => status::IO,
         }
     };

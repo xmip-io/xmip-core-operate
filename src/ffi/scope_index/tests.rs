@@ -3,8 +3,8 @@ use abi::operate::{HealthEntry, Measurement, counted, health};
 use observe::{Health, HealthRecord, Publication, Snapshot};
 
 use super::asked::{
-    xmip_scope_index_label_v1, xmip_scope_index_list_v1, xmip_scope_index_measure_v1,
-    xmip_scope_index_select_v1, xmip_scope_index_worst_at_stage_v1,
+    xmip_scope_index_capabilities_v1, xmip_scope_index_label_v1, xmip_scope_index_list_v1,
+    xmip_scope_index_measure_v1, xmip_scope_index_select_v1, xmip_scope_index_worst_at_stage_v1,
 };
 use super::tree::{xmip_figures_sum_v1, xmip_scope_relative_v1};
 use super::*;
@@ -23,7 +23,7 @@ fn the_exports_have_the_shapes_the_header_declares() {
     let _: header::ScopeIndexLabelFn = xmip_scope_index_label_v1;
     let _: header::ScopeIndexWorstAtStageFn = xmip_scope_index_worst_at_stage_v1;
     let _: header::ScopeIndexMeasureFn = xmip_scope_index_measure_v1;
-    let _: header::ScopeIndexCapabilitiesFn = super::asked::xmip_scope_index_capabilities_v1;
+    let _: header::ScopeIndexCapabilitiesFn = xmip_scope_index_capabilities_v1;
     let _: header::ScopeIndexSelectFn = xmip_scope_index_select_v1;
     let _: header::ScopeRelativeFn = xmip_scope_relative_v1;
     let _: header::FiguresSumFn = xmip_figures_sum_v1;
@@ -143,10 +143,8 @@ fn a_built_index_answers_a_scope_by_its_records_places() {
 
     let mut facts = core::mem::MaybeUninit::<ScopeIndexFacts>::uninit();
     // SAFETY: a live handle; `facts` is writable.
-    assert_eq!(
-        unsafe { xmip_scope_index_facts_v1(index, facts.as_mut_ptr()) },
-        status::OK
-    );
+    let told = unsafe { xmip_scope_index_facts_v1(index, facts.as_mut_ptr()) };
+    assert_eq!(told, status::OK);
     // SAFETY: OK wrote it.
     let facts = unsafe { facts.assume_init() };
     assert_eq!(
@@ -201,18 +199,15 @@ fn an_index_lists_labels_measures_and_selects() {
     let stage = format!("{at}/send");
     let mut label = Str::empty();
     // SAFETY: a live handle; `label` is writable.
-    assert_eq!(
-        unsafe { xmip_scope_index_label_v1(index, borrow(&stage), &raw mut label) },
-        status::OK
-    );
+    let labelled = unsafe { xmip_scope_index_label_v1(index, borrow(&stage), &raw mut label) };
+    assert_eq!(labelled, status::OK);
     assert_eq!(text(label), "Send");
 
     let mut place = 0;
     // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_scope_index_worst_at_stage_v1(index, borrow("send"), &raw mut place) },
-        status::OK
-    );
+    let worst =
+        unsafe { xmip_scope_index_worst_at_stage_v1(index, borrow("send"), &raw mut place) };
+    assert_eq!(worst, status::OK);
     assert_eq!(place, 1);
 
     let received = received();
@@ -274,7 +269,9 @@ fn an_index_of_a_publication_keeps_the_order_its_records_are_handed_out() {
         });
     }
     let cluster = configure::fixture::test_cluster().scope();
-    let published = Publication::whole("p", &cluster, &snapshot).to_toml();
+    let published = Publication::whole("p", &cluster, &snapshot)
+        .to_toml()
+        .expect("the publication should be written");
     let (mut read, mut index) = (core::ptr::null_mut(), core::ptr::null_mut());
     let mut len = 0;
     // SAFETY: the text is borrowed for the call; `read` and `len` writable.
@@ -289,10 +286,9 @@ fn an_index_of_a_publication_keeps_the_order_its_records_are_handed_out() {
     };
     assert_eq!(code, status::OK);
     // SAFETY: a live publication; `index` is writable.
-    assert_eq!(
-        unsafe { xmip_scope_index_of_publication_v1(read, 2, borrow("p"), &raw mut index) },
-        status::OK
-    );
+    let indexed =
+        unsafe { xmip_scope_index_of_publication_v1(read, 2, borrow("p"), &raw mut index) };
+    assert_eq!(indexed, status::OK);
     // SAFETY: freed once; the index holds what it needs.
     unsafe { xmip_publication_free_v1(read) };
 
@@ -355,10 +351,8 @@ fn a_scope_s_relatives_and_figures_summed_are_the_tree_s() {
     ];
     let mut sum = Figures::default();
     // SAFETY: two parts; `sum` is writable.
-    assert_eq!(
-        unsafe { xmip_figures_sum_v1(parts.as_ptr(), 2, &raw mut sum) },
-        status::OK
-    );
+    let summed = unsafe { xmip_figures_sum_v1(parts.as_ptr(), 2, &raw mut sum) };
+    assert_eq!(summed, status::OK);
     assert_eq!(
         (sum.streams, sum.failed, sum.observed_unix_nanos),
         (5, 1, 5)

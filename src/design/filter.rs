@@ -21,6 +21,8 @@
 use expression::{Comparison, Condition, Expression, KINDS, Operand, Value};
 use serde::{Deserialize, Serialize};
 
+use crate::Refusal;
+
 /// The row kind whose value is written in the expression language itself:
 /// a name, a computed value, or the list an `in` holds.
 pub const EXPRESSION: &str = "expression";
@@ -65,10 +67,10 @@ pub fn kinds() -> Vec<&'static str> {
 ///
 /// # Errors
 /// The language's sentence when the text does not compile.
-pub fn structure(filter: &str) -> Result<FilterPart, String> {
+pub fn structure(filter: &str) -> Result<FilterPart, Refusal> {
     Expression::parse(filter)
         .map(|expression| rows(&expression))
-        .map_err(|refused| refused.message)
+        .map_err(|refused| Refusal::Malformed(refused.message))
 }
 
 /// A compiled filter as rows and groups. The outermost part is always a
@@ -88,7 +90,7 @@ pub fn rows(filter: &Expression) -> FilterPart {
 ///
 /// # Errors
 /// As [`expression`].
-pub fn text(part: &FilterPart) -> Result<String, String> {
+pub fn text(part: &FilterPart) -> Result<String, Refusal> {
     expression(part).map(|expression| expression.text().to_string())
 }
 
@@ -99,8 +101,9 @@ pub fn text(part: &FilterPart) -> Result<String, String> {
 /// A row without a property, an operator the language does not have, a
 /// value that does not read as its kind, or parts whose kinds cannot meet —
 /// each said in a sentence that names the row.
-pub fn expression(part: &FilterPart) -> Result<Expression, String> {
-    Expression::from_condition(condition(part)?).map_err(|refused| refused.message)
+pub fn expression(part: &FilterPart) -> Result<Expression, Refusal> {
+    Expression::from_condition(condition(part)?)
+        .map_err(|refused| Refusal::Invalid(refused.message))
 }
 
 fn part(condition: &Condition) -> FilterPart {
@@ -150,7 +153,7 @@ fn group(join: Join, parts: &[Condition]) -> FilterPart {
     }
 }
 
-fn condition(part: &FilterPart) -> Result<Condition, String> {
+fn condition(part: &FilterPart) -> Result<Condition, Refusal> {
     match part {
         FilterPart::Condition {
             property,
@@ -172,11 +175,11 @@ fn condition(part: &FilterPart) -> Result<Condition, String> {
     }
 }
 
-fn row(property: &str, operator: &str, value: &str, kind: &str) -> Result<Condition, String> {
+fn row(property: &str, operator: &str, value: &str, kind: &str) -> Result<Condition, Refusal> {
     if property.trim().is_empty() {
-        return Err(format!(
+        return Err(Refusal::Invalid(format!(
             "a condition '{operator} {value}' requires a property"
-        ));
+        )));
     }
     let left = language(property, expression::operand)?;
     let right = || compared(property, value, kind);
@@ -217,20 +220,22 @@ fn row(property: &str, operator: &str, value: &str, kind: &str) -> Result<Condit
         },
         "exists" => Condition::Exists(left),
         other => {
-            return Err(format!(
+            return Err(Refusal::Invalid(format!(
                 "'{other}' is not an operator; a condition takes one of {}",
                 expression::OPERATORS.join(", ")
-            ));
+            )));
         }
     })
 }
 
 /// A row's value: a literal read as its kind, or the language's own text.
-fn compared(property: &str, value: &str, kind: &str) -> Result<Operand, String> {
+fn compared(property: &str, value: &str, kind: &str) -> Result<Operand, Refusal> {
     if kind == EXPRESSION {
         language(value, expression::operand)
     } else {
-        Value::read(property, value, kind).map(Operand::Literal)
+        Value::read(property, value, kind)
+            .map(Operand::Literal)
+            .map_err(Refusal::Malformed)
     }
 }
 
@@ -238,8 +243,8 @@ fn compared(property: &str, value: &str, kind: &str) -> Result<Operand, String> 
 fn language<T, E: std::fmt::Display>(
     text: &str,
     read: impl Fn(&str) -> Result<T, E>,
-) -> Result<T, String> {
-    read(text).map_err(|refused| format!("'{text}': {refused}"))
+) -> Result<T, Refusal> {
+    read(text).map_err(|refused| Refusal::Malformed(format!("'{text}': {refused}")))
 }
 
 #[cfg(test)]
@@ -359,16 +364,19 @@ mod tests {
         };
 
         assert_eq!(
-            text(&row(">", "about ten", "integer")).expect_err("not a number"),
+            text(&row(">", "about ten", "integer"))
+                .expect_err("not a number")
+                .to_string(),
             "Amount compares with 'about ten', which is not an integer"
         );
-        assert!(text(&row("==", "1", "integer")).is_err());
-        assert!(text(&row("=", "1", "decimal")).is_err());
-        assert!(
-            text(&row("like", "1", "integer")).is_err(),
+        assert_matches!(text(&row("==", "1", "integer")), Err(Refusal::Invalid(_)));
+        assert_matches!(text(&row("=", "1", "decimal")), Err(_));
+        assert_matches!(
+            text(&row("like", "1", "integer")),
+            Err(_),
             "like reads text"
         );
-        assert!(text(&row("=", "Limit +", EXPRESSION)).is_err());
+        assert_matches!(text(&row("=", "Limit +", EXPRESSION)), Err(_));
         assert_eq!(
             text(&row(">", "10", "integer")).expect("reads"),
             "Amount > 10"
@@ -386,18 +394,23 @@ mod tests {
         assert!(
             text(&nameless)
                 .expect_err("no property")
+                .to_string()
                 .contains("requires a property")
         );
     }
 
     #[test]
     fn text_that_does_not_compile_is_refused_in_the_language_s_words() {
-        assert!(structure("{ equals = { property = \"A\" } }").is_err());
+        assert_matches!(
+            structure("{ equals = { property = \"A\" } }"),
+            Err(Refusal::Malformed(_))
+        );
         assert!(
             structure("A == 1")
                 .expect_err("==")
+                .to_string()
                 .contains("equality is '='")
         );
-        assert!(structure("1 = 'x'").is_err());
+        assert_matches!(structure("1 = 'x'"), Err(Refusal::Malformed(_)));
     }
 }

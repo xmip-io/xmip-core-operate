@@ -23,14 +23,20 @@
 use serde::Serialize;
 use toml::{Table, Value};
 
-use crate::design::field::{Field, entry_name, fields};
+use crate::Refusal;
+use crate::design::field::{Field, beneath, fields, named};
 use crate::design::kinds::{Holder, KINDS, ROUTE, Reads, holds};
 use crate::design::routes::Routes;
 use configure::cluster::NODES;
 use configure::section::{ApplicationSection, SECTIONS};
 
 /// What a cluster's file is, view by view.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "`views` is the member the language server and the desktop read beside \
+              `written`, `references` and `keys`"
+)]
 pub struct Views {
     /// The cluster's name its file declares, its `[service] cluster_name`
     /// or else its short name (`configure::cluster::cluster_name`); empty
@@ -53,7 +59,7 @@ pub struct Views {
 /// One compiled unit a module of the file declares: what a call to it
 /// names, what it can be called as, the stages it serves and what a call
 /// gives, in the shape a technology's settings cross in.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Unit {
     pub module: String,
     pub name: String,
@@ -79,7 +85,7 @@ pub const CLUSTER_TABLES: [&str; 9] = [
 ];
 
 /// One artifact kind and the entries the file holds of it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct View {
     /// `cluster`, `node`, `receive-port`, … `process`.
     pub kind: &'static str,
@@ -94,7 +100,7 @@ pub struct View {
 }
 
 /// One entry: a table of the file.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Entry {
     /// The path to its table: keys, and an entry of a list by its name.
     pub section: Vec<String>,
@@ -136,10 +142,10 @@ impl Views {
     ///
     /// # Errors
     /// The reader's words when the text is not TOML.
-    pub fn of(cluster: &str) -> Result<Self, String> {
+    pub fn of(cluster: &str) -> Result<Self, Refusal> {
         let table: Table = cluster
             .parse()
-            .map_err(|error| format!("{}: {error}", configure::PARSE_FAILED))?;
+            .map_err(|error| Refusal::Malformed(format!("{}: {error}", configure::PARSE_FAILED)))?;
         let containers = containers(&table);
         let views = KINDS
             .iter()
@@ -153,8 +159,7 @@ impl Views {
             short_name: configure::service::short_name(cluster)
                 .ok()
                 .flatten()
-                .map(String::from)
-                .unwrap_or_default(),
+                .map_or_default(String::from),
             views,
             written: crate::design::written::written(cluster)?,
             references: crate::design::references::references(cluster)?,
@@ -259,11 +264,7 @@ fn containers(table: &Table) -> Vec<Container<'_>> {
         .iter()
         .flat_map(|node| {
             named(node.table, "applications").map(move |(name, binding)| Container {
-                section: [
-                    node.section.clone(),
-                    vec!["applications".into(), name.clone()],
-                ]
-                .concat(),
+                section: beneath(&node.section, &["applications", &name]),
                 scope: if node.section.is_empty() {
                     format!("binding {name}")
                 } else {
@@ -291,9 +292,9 @@ fn listed(list: &str, containers: &[Container<'_>]) -> (Vec<Entry>, Vec<Place>) 
     let mut entries = Vec::new();
     let mut places = Vec::new();
     for container in containers.iter().filter(|c| holds(c.holder, list)) {
-        let section = [container.section.clone(), vec![list.to_string()]].concat();
+        let section = beneath(&container.section, &[list]);
         for (name, own) in named(container.table, list) {
-            let path = [section.clone(), vec![name.clone()]].concat();
+            let path = beneath(&section, &[&name]);
             entries.push(entry(path, &name, &container.scope, own));
         }
         places.push(Place {
@@ -328,31 +329,21 @@ fn routes(containers: &[Container<'_>]) -> Answer {
                 entries.push(drawn);
             }
             Holder::Binding => {
-                let name = container.section.last().cloned().unwrap_or_default();
+                let name = container.section.last().map_or("", String::as_str);
                 entries.push(entry(
                     container.section.clone(),
-                    &name,
+                    name,
                     &container.scope,
                     own,
                 ));
             }
             Holder::Node => places.push(Place {
-                section: [container.section.clone(), vec!["applications".into()]].concat(),
+                section: beneath(&container.section, &["applications"]),
                 scope: container.scope.clone(),
             }),
         }
     }
     (Some(ROUTE), entries, places)
-}
-
-/// The entries of the list `key` in `table`, by their names.
-fn named<'t>(table: Option<&'t Table>, key: &str) -> impl Iterator<Item = (String, &'t Table)> {
-    table
-        .and_then(|table| table.get(key))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.as_table().map(|own| (entry_name(own), own)))
 }
 
 fn entry(section: Vec<String>, name: &str, scope: &str, own: &Table) -> Entry {

@@ -6,6 +6,7 @@
 //! exports are `ffi/table.rs`, and `xmip_start_v1` is `ffi/start.rs`.
 
 use observe::{Count, Health, HealthRecord, Snapshot, now_unix_nanos};
+use std::fmt;
 use std::sync::{Arc, Mutex};
 use xcore::lock::Locked;
 use xcore::wake::Revision;
@@ -61,6 +62,22 @@ pub struct Operator {
     pub(crate) held_count: Option<Count>,
 }
 
+/// Where it reads and how much it holds, never the snapshot's records,
+/// which run to thousands.
+impl fmt::Debug for Operator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let source = match self.source {
+            Source::Fixed(_) => "fixed",
+            Source::Published => "published",
+        };
+        f.debug_struct("Operator")
+            .field("source", &source)
+            .field("held_health", &self.held_health.len())
+            .field("held_count", &self.held_count.is_some())
+            .finish()
+    }
+}
+
 /// Where a table's snapshot comes from.
 ///
 /// `Published` reads what the node has most recently published, on every
@@ -84,7 +101,9 @@ impl Source {
             Source::Published => {
                 let mut guard = PUBLISHED.locked();
                 let snapshot = guard.get_or_insert_with(|| Arc::new(unconfigured()));
-                change(Arc::make_mut(snapshot))
+                let changed = change(Arc::make_mut(snapshot));
+                drop(guard);
+                changed
             }
         }
     }
@@ -140,6 +159,9 @@ pub(crate) static CHANGED: Revision = Revision::new();
 
 /// Publish the node's current snapshot for surfaces to read.
 pub fn publish(snapshot: Snapshot) {
-    *PUBLISHED.locked() = Some(Arc::new(snapshot));
+    let published = Arc::new(snapshot);
+    // The publication it replaces is dropped after the lock, not under it.
+    let replaced = PUBLISHED.locked().replace(published);
+    drop(replaced);
     CHANGED.raise();
 }

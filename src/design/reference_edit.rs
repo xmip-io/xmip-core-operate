@@ -15,6 +15,7 @@
 
 use toml_edit::{Item, Key, Table, Value};
 
+use crate::Refusal;
 use crate::design::field::NAMED_BY;
 use crate::design::keys::of_table;
 use crate::design::references::{Reference, references};
@@ -32,9 +33,9 @@ pub(crate) fn rename(
     source: &str,
     section: &[String],
     name: &str,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     if name.trim().is_empty() {
-        return Err("a name cannot be empty".to_string());
+        return Err(Refusal::Invalid("a name cannot be empty".to_string()));
     }
     let (old, list) = section.split_last().ok_or("name what to rename")?;
     if old == name {
@@ -46,7 +47,9 @@ pub(crate) fn rename(
     if list == [NODES] {
         let nodes = walk(root, list, false)?;
         if nodes.contains_key(name) {
-            return Err(format!("the cluster already declares [nodes.{name}]"));
+            return Err(Refusal::Invalid(format!(
+                "the cluster already declares [nodes.{name}]"
+            )));
         }
         return rekey(nodes, old, name);
     }
@@ -54,14 +57,16 @@ pub(crate) fn rename(
     let entries = walk(root, parent, false)?
         .get_mut(key)
         .and_then(Item::as_array_of_tables_mut)
-        .ok_or_else(|| format!("there is no [[{}]]", list.join(".")))?;
+        .ok_or_else(|| Refusal::NotFound(format!("there is no [[{}]]", list.join("."))))?;
     if entries.iter().any(|entry| naming(entry).1 == name) {
-        return Err(format!("[[{key}]] already has an entry '{name}'"));
+        return Err(Refusal::Invalid(format!(
+            "[[{key}]] already has an entry '{name}'"
+        )));
     }
     let entry = entries
         .iter_mut()
         .find(|entry| naming(entry).1 == *old)
-        .ok_or_else(|| format!("[[{key}]] has no entry '{old}'"))?;
+        .ok_or_else(|| Refusal::NotFound(format!("[[{key}]] has no entry '{old}'")))?;
     let (naming_key, _) = naming(entry);
     replace(entry.get_mut(naming_key).and_then(Item::as_value_mut), name)
 }
@@ -76,15 +81,15 @@ pub(crate) fn remove(
     source: &str,
     section: &[String],
     references: bool,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     let holding = held(source, section)?;
     if !holding.is_empty() && !references {
         let by: Vec<String> = holding.iter().map(said).collect();
-        return Err(format!(
+        return Err(Refusal::State(format!(
             "{} is still named by {}: remove its references with it, or change them first",
             section.join("."),
             by.join("; ")
-        ));
+        )));
     }
     let tables = written(source)?;
     for reference in &holding {
@@ -94,13 +99,17 @@ pub(crate) fn remove(
         let table = tables
             .iter()
             .find(|written| written.section == reference.holder)
-            .map(|written| written.table.clone())
-            .unwrap_or_default();
-        let first = reference.key.first().cloned().unwrap_or_default();
-        let required = of_table(&table)
+            .map_or(&[][..], |written| written.table.as_slice());
+        let first = reference.key.first().map_or("", String::as_str);
+        let required = of_table(table)
             .iter()
             .any(|key| key.key == first && key.required);
-        if NAMED_BY.contains(&first.as_str()) || required {
+        if NAMED_BY.contains(&first) || required {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "an entry holding two references to what goes is removed with the \
+                          first; the second finds it gone, which is what was asked"
+            )]
             let _ = remove_entry(root, &reference.holder);
         } else if let Some(index) = reference.index {
             if let Some(array) = value_at(holder, &reference.key).and_then(Value::as_array_mut) {
@@ -128,7 +137,7 @@ pub(crate) fn refer(
     key: &[String],
     index: Option<usize>,
     name: &str,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     let reference = Reference {
         holder: holder.to_vec(),
         key: key.to_vec(),
@@ -151,18 +160,21 @@ pub(crate) fn rename_key(
     section: &[String],
     key: &[String],
     to: &str,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     let (last, path) = key.split_last().ok_or("name the key to rename")?;
     let table = walk(walk(root, section, false)?, path, false)?;
     if table.contains_key(to) {
-        return Err(format!("[{}] already has {to}", section.join(".")));
+        return Err(Refusal::Invalid(format!(
+            "[{}] already has {to}",
+            section.join(".")
+        )));
     }
     rekey(table, last, to)
 }
 
 /// Every reference in `source` to what is at `section`, the deepest holder
 /// and the last element first, so each is found before another's change.
-fn held(source: &str, section: &[String]) -> Result<Vec<Reference>, String> {
+fn held(source: &str, section: &[String]) -> Result<Vec<Reference>, Refusal> {
     let mut holding: Vec<Reference> = references(source)?
         .into_iter()
         .filter(|reference| reference.target.as_deref() == Some(section))
@@ -181,7 +193,7 @@ fn said(reference: &Reference) -> String {
     format!("{} {}", reference.holder.join("."), reference.key.join("."))
 }
 
-fn set(root: &mut Table, reference: &Reference, name: &str) -> Result<(), String> {
+fn set(root: &mut Table, reference: &Reference, name: &str) -> Result<(), Refusal> {
     let holder = walk(root, &reference.holder, false)?;
     let value = value_at(holder, &reference.key);
     let value = match reference.index {
@@ -208,12 +220,15 @@ fn value_at<'t>(table: &'t mut Table, key: &[String]) -> Option<&'t mut Value> {
 }
 
 /// Write `name` in place of the text `value` holds, its decoration kept.
-fn replace(value: Option<&mut Value>, name: &str) -> Result<(), String> {
-    let value = value.ok_or("there is no such name to change")?;
+fn replace(value: Option<&mut Value>, name: &str) -> Result<(), Refusal> {
+    let value =
+        value.ok_or_else(|| Refusal::NotFound("there is no such name to change".to_string()))?;
     if value.as_str().is_none() {
-        return Err("only a name written as text can be changed".to_string());
+        return Err(Refusal::Invalid(
+            "only a name written as text can be changed".to_string(),
+        ));
     }
-    let decor = value.decor().clone();
+    let decor = std::mem::take(value.decor_mut());
     *value = Value::from(name);
     *value.decor_mut() = decor;
     Ok(())
@@ -233,12 +248,12 @@ fn naming(entry: &Table) -> (&'static str, &str) {
 }
 
 /// Rename `old` to `new` in `table`, every key keeping its place.
-fn rekey(table: &mut Table, old: &str, new: &str) -> Result<(), String> {
+fn rekey(table: &mut Table, old: &str, new: &str) -> Result<(), Refusal> {
     if !table.contains_key(old) {
-        return Err(format!("there is no {old}"));
+        return Err(Refusal::NotFound(format!("there is no {old}")));
     }
     let order: Vec<String> = table.iter().map(|(key, _)| key.to_string()).collect();
-    let mut taken = Vec::new();
+    let mut taken = Vec::with_capacity(order.len());
     for key in &order {
         if let Some(held) = table.remove_entry(key) {
             taken.push(held);

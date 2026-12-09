@@ -10,10 +10,10 @@
 use abi::ffi::Str;
 use observe::Run;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::Refusal;
-use crate::ffi::text::answer;
+use crate::ffi::text::{answer, json_of, object};
 use crate::surface::node_capability::NodeCapability;
 use crate::surface::run_header::RunHeader;
 
@@ -43,10 +43,9 @@ pub unsafe extern "C" fn xmip_run_said_v1(
 }
 
 fn run_said(input: &str) -> Result<String, Refusal> {
-    let run: Run = serde_json::from_str(input)
-        .map_err(|failure| Refusal::Malformed(format!("not a run: {failure}")))?;
+    let run: Run = json_of(input, "not a run: ")?;
     let header = RunHeader::from(Some(&run));
-    let started: Vec<Value> = run
+    let started = run
         .roles
         .iter()
         .map(|entry| {
@@ -61,7 +60,12 @@ fn run_said(input: &str) -> Result<String, Refusal> {
         })
         .collect();
 
-    Ok(json!({ "said": header.said(), "line": header.line(), "started": started }).to_string())
+    let said = object([
+        ("said", json!(header.said())),
+        ("line", json!(header.line())),
+        ("started", started),
+    ]);
+    Ok(said.to_string())
 }
 
 /// `xmip_capability_said_v1`: a node's declaration `input` —
@@ -105,8 +109,7 @@ struct Declared {
 }
 
 fn capability_said(input: &str) -> Result<String, Refusal> {
-    let given: Declared = serde_json::from_str(input)
-        .map_err(|failure| Refusal::Malformed(format!("not a declaration: {failure}")))?;
+    let given: Declared = json_of(input, "not a declaration: ")?;
     let capability = NodeCapability {
         node: given.node,
         roles: given.roles,
@@ -133,6 +136,7 @@ mod tests {
     use super::*;
     use abi::ffi::status;
     use abi::operate::words::SaidFn;
+    use serde_json::Value;
 
     #[test]
     fn the_exports_have_the_shape_the_binding_declares() {
@@ -156,9 +160,8 @@ mod tests {
             "capabilities": [format!("{a}=online")], "stress": "light",
         })
         .to_string();
-        let said: Value =
-            serde_json::from_str(&run_said(&run).expect("the run should be said"))
-                .expect("the answer should be JSON");
+        let said: Value = serde_json::from_str(&run_said(&run).expect("the run should be said"))
+            .expect("the answer should be JSON");
 
         assert_eq!(
             said["line"],

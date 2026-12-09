@@ -16,8 +16,9 @@ use std::sync::Arc;
 use abi::ffi::{Slice, Str, status};
 use abi::operate::remote::{Remote as RemoteHandle, SignFn};
 
+use crate::Refusal;
 use crate::ffi::remote::{handed, hosted_clock};
-use crate::ffi::text::texts;
+use crate::ffi::text::{Context, texts};
 use runtime::plane::Remote;
 
 /// Room for a signature, and for a keeper's sentence where it refuses: a
@@ -27,7 +28,7 @@ const ROOM: usize = 512;
 /// The surface's callback and the context it is called with.
 struct Keeper {
     sign: SignFn,
-    context: usize,
+    context: Context,
 }
 
 impl tls::Sign for Keeper {
@@ -43,7 +44,7 @@ impl tls::Sign for Keeper {
         // freed; `room` and `length` are live and writable.
         let code = unsafe {
             (self.sign)(
-                self.context as *mut core::ffi::c_void,
+                self.context.get(),
                 lent,
                 room.as_mut_ptr(),
                 room.len(),
@@ -61,8 +62,8 @@ impl tls::Sign for Keeper {
     }
 }
 
-/// The signer a surfaces `sign` callback is, called with `context`:
-/// every signature a handshake needs asked of its keeper. Section 28.2s
+/// The signer a surface's `sign` callback is, called with `context`:
+/// every signature a handshake needs asked of its keeper. Section 28.2's
 /// kept surface signs through it too.
 ///
 /// # Safety
@@ -71,7 +72,7 @@ impl tls::Sign for Keeper {
 pub(crate) unsafe fn kept(sign: SignFn, context: *mut core::ffi::c_void) -> Arc<dyn tls::Sign> {
     Arc::new(Keeper {
         sign,
-        context: context as usize,
+        context: Context::new(context),
     })
 }
 
@@ -106,10 +107,10 @@ pub unsafe extern "C" fn xmip_remote_open_kept_v1(
         // SAFETY: per the contract above, `sign` may be called with `context`
         // until the handle is freed, which outlives the signer.
         let keeper = unsafe { kept(sign, context) };
-        let opened =
-            tls::Identity::from_signer(certificate.as_bytes(), keeper, anchors.as_bytes())
-                .map_err(|failed| failed.message)
-                .and_then(|identity| Remote::open(address, &identity, hosted_clock()));
+        let opened = tls::Identity::from_signer(certificate.as_bytes(), keeper, anchors.as_bytes())
+            .map_err(|failed| failed.message)
+            .and_then(|identity| Remote::open(address, &identity, hosted_clock()))
+            .map_err(Refusal::Invalid);
         // SAFETY: `out` is writable; `report` has room for `cap` bytes and
         // `out_len` is writable, per the contract.
         unsafe { handed(opened, out, report, cap, out_len) }
@@ -198,8 +199,8 @@ mod tests {
             let mut said = vec![0u8; 4096];
             let mut length = 0usize;
             // SAFETY: as above; the context outlives the handle.
-            unsafe {
-                let code = xmip_remote_open_kept_v1(
+            let code = unsafe {
+                xmip_remote_open_kept_v1(
                     borrow(&address),
                     borrow(&chain),
                     borrow(&anchors),
@@ -209,31 +210,37 @@ mod tests {
                     said.as_mut_ptr(),
                     said.len(),
                     &raw mut length,
-                );
-                assert_eq!(code, status::OK);
-                let code = xmip_remote_act_v1(
+                )
+            };
+            assert_eq!(code, status::OK);
+            let node = runtime::fixture::absent_node();
+            // SAFETY: `remote` is the live handle opened above; every other
+            // pointer is to live storage of its stated size.
+            let code = unsafe {
+                xmip_remote_act_v1(
                     remote,
                     0,
-                    borrow(&runtime::fixture::absent_node()),
+                    borrow(&node),
                     action::SUBSCRIPTION.actions[0].id.wire(),
                     borrow(r#"[{"target":"orders","expected":""}]"#),
                     said.as_mut_ptr(),
                     said.len(),
                     &raw mut length,
-                );
-                xmip_remote_free_v1(remote);
-                let said = String::from_utf8_lossy(&said[..length]).to_string();
-                match serde_json::from_str::<serde_json::Value>(&said) {
-                    Ok(answer) if code == status::OK => (
-                        i32::try_from(answer["results"][0]["status"].as_i64().unwrap_or_default())
-                            .unwrap_or_default(),
-                        answer["results"][0]["said"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_string(),
-                    ),
-                    _ => (code, said),
-                }
+                )
+            };
+            // SAFETY: `remote` is live, and freed once.
+            unsafe { xmip_remote_free_v1(remote) };
+            let said = String::from_utf8_lossy(&said[..length]).to_string();
+            match serde_json::from_str::<serde_json::Value>(&said) {
+                Ok(answer) if code == status::OK => (
+                    i32::try_from(answer["results"][0]["status"].as_i64().unwrap_or_default())
+                        .unwrap_or_default(),
+                    answer["results"][0]["said"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                ),
+                _ => (code, said),
             }
         };
 

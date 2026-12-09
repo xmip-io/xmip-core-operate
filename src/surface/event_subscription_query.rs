@@ -6,7 +6,7 @@
 
 use observe::{EventSubscription, PauseState, Unheard};
 
-use crate::surface::list_order::{Key, ListOrder, cluster, patterned, placed};
+use crate::surface::list_order::{Key, ListOrder, cluster, patterned, placed, taken};
 use crate::surface::scope_tree;
 
 /// The columns an Event subscription is sorted by, the first the default.
@@ -43,11 +43,7 @@ impl EventSubscriptionQuery {
         &self,
         subscriptions: &[EventSubscription],
     ) -> Result<Vec<EventSubscription>, String> {
-        let places = self.places(subscriptions)?;
-        Ok(places
-            .into_iter()
-            .map(|at| subscriptions[at].clone())
-            .collect())
+        Ok(taken(subscriptions, &self.places(subscriptions)?))
     }
 
     /// The places in `subscriptions` of those the query selects, in its
@@ -63,7 +59,7 @@ impl EventSubscriptionQuery {
             subscriptions,
             |subscription| self.selected(subscription),
             key,
-            |entry| (entry.node.clone(), entry.id),
+            |entry| (entry.node.as_str(), entry.id),
         ))
     }
 
@@ -71,10 +67,7 @@ impl EventSubscriptionQuery {
     /// one where none is named — by who does not hear and whom.
     #[must_use]
     pub fn unheard(&self, unheard: &[Unheard]) -> Vec<Unheard> {
-        self.unheard_places(unheard)
-            .into_iter()
-            .map(|at| unheard[at].clone())
-            .collect()
+        taken(unheard, &self.unheard_places(unheard))
     }
 
     /// The places in `unheard` of those [`Self::unheard`] keeps, in its

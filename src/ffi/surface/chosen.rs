@@ -4,6 +4,11 @@
 //! failed Messages that is none, a line's option with nothing after it, a
 //! snapshot asked to act, a local surface naming no node — and the node and
 //! Send Port a scope is at.
+#![expect(
+    unsafe_code,
+    reason = "each export reads the texts a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Refusal;
-use crate::ffi::text::answer;
+use crate::ffi::text::{answer, json_of};
 use crate::surface::choice::named::Named;
 use crate::surface::choice::{self, Asked, Choice, Document, SurfaceLine};
 use crate::surface::failed_message_list::{FailedMessageList, port_at};
@@ -71,24 +76,23 @@ pub unsafe extern "C" fn xmip_surface_decided_v1(
     // SAFETY: the caller's contract is this export's, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |input, table| {
-            let asked: DecidedAsked = read(input)?;
+            let asked: DecidedAsked = json_of(input, "")?;
             let document = handed(
                 Document::of(table_of(table)?, PathBuf::from(asked.base)),
                 asked.environment,
             );
-            let how = match asked.asked {
-                How::Host => Asked::Host,
-                How::Cluster => Asked::Cluster(
-                    asked
-                        .cluster
-                        .ok_or_else(|| Refusal::Malformed("missing field `cluster`".to_string()))?,
-                ),
-                How::Line => Asked::Stated(SurfaceLine {
-                    remote: asked.remote,
-                    local: asked.local,
-                    snapshot: asked.snapshot,
-                }),
-            };
+            let how =
+                match asked.asked {
+                    How::Host => Asked::Host,
+                    How::Cluster => Asked::Cluster(asked.cluster.ok_or_else(|| {
+                        Refusal::Malformed("missing field `cluster`".to_string())
+                    })?),
+                    How::Line => Asked::Stated(SurfaceLine {
+                        remote: asked.remote,
+                        local: asked.local,
+                        snapshot: asked.snapshot,
+                    }),
+                };
             Ok(decided(&choice::decided(&how, &document, asked.kept)?).to_string())
         })
     }
@@ -129,7 +133,7 @@ pub unsafe extern "C" fn xmip_surface_named_v1(
     // SAFETY: the caller's contract is this export's, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |input, table| {
-            let asked: NamedAsked = read(input)?;
+            let asked: NamedAsked = json_of(input, "")?;
             let named = if table.trim().is_empty() {
                 Named::checked(
                     asked.certificate.map(PathBuf::from),
@@ -156,18 +160,13 @@ pub unsafe extern "C" fn xmip_surface_named_v1(
     }
 }
 
-/// `text` read as the JSON `T` is, or refused, naming what does not read.
-fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Refusal> {
-    serde_json::from_str(text).map_err(|unread| Refusal::Malformed(unread.to_string()))
-}
-
 /// The host's `[Xmip]` table as its own reader read it, none where it
 /// handed none.
 fn table_of(table: &str) -> Result<toml::Table, Refusal> {
     if table.trim().is_empty() {
         Ok(toml::Table::new())
     } else {
-        Ok(crate::document::table_of(table)?)
+        crate::document::table_of(table)
     }
 }
 
@@ -213,7 +212,7 @@ pub unsafe extern "C" fn xmip_surface_unlisted_v1(
     // SAFETY: the caller's contract is this export's, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |input, _| {
-            let asked: UnlistedAsked = read(input)?;
+            let asked: UnlistedAsked = json_of(input, "")?;
             let list = FailedMessageList {
                 ports: Vec::new(),
                 listed: asked.listed,

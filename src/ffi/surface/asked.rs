@@ -3,6 +3,11 @@
 //! Messages that failed listed, a node's secrets listed or one set — each
 //! as the caller a surface holds (0: this side), what is asked as JSON in,
 //! what came of it as JSON out.
+#![expect(
+    unsafe_code,
+    reason = "each export reads a surface's handle and the texts it handed over, and writes the \
+              answer where it was told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::surface::Surface as Handle;
@@ -12,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::Held;
 use crate::Refusal;
-use crate::ffi::text::{object, scope_text, tell, with_held};
+use crate::ffi::text::{json_of, object, scope_text, tell, with_held};
 use crate::surface::acted::{ActOutcome, Acted, ScopeAction};
 use crate::surface::choice::Chosen;
 use crate::surface::failed_message_list::{FailedMessageList, FailedPort};
@@ -45,11 +50,6 @@ unsafe fn asking(
         // SAFETY: per the contract above.
         unsafe { with_held(surface, status::INVALID, asked) }
     })
-}
-
-/// `text` read as the JSON `T` is, or refused, naming what does not read.
-fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Refusal> {
-    serde_json::from_str(text).map_err(|unread| Refusal::Malformed(unread.to_string()))
 }
 
 /// A scope paused or resumed, as a surface asks it.
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn xmip_surface_act_v1(
                         crate::surface::OperatorSurface::act(snapshot, action, &objects, "")
                     }
                 };
-                let results: Vec<Value> = objects
+                let results = objects
                     .iter()
                     .zip(&acted)
                     .map(|(object, acted)| {
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn xmip_surface_act_v1(
                         one
                     })
                     .collect();
-                Ok(json!({ "results": results }).to_string())
+                Ok(object([("results", results)]).to_string())
             },
         )
     }
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn xmip_surface_control_v1(
             (input, argument),
             (out, cap, out_len),
             |held, input, _| {
-                let asked: ControlAsked = read(input)?;
+                let asked: ControlAsked = json_of(input, "")?;
                 let action = match asked.action.as_str() {
                     "pause" => ScopeAction::Pause,
                     "resume" => ScopeAction::Resume,
@@ -203,9 +203,11 @@ pub unsafe extern "C" fn xmip_surface_failed_v1(
             (input, argument),
             (out, cap, out_len),
             |held, input, _| {
-                let asked: FailedAsked = read(input)?;
+                let asked: FailedAsked = json_of(input, "")?;
                 let failed =
-                    held.surface.surface().failed_messages(&asked.scope, asked.from, asked.most);
+                    held.surface
+                        .surface()
+                        .failed_messages(&asked.scope, asked.from, asked.most);
                 Ok(listed(&failed).to_string())
             },
         )
@@ -241,7 +243,7 @@ pub unsafe extern "C" fn xmip_surface_secrets_v1(
                         crate::surface::OperatorSurface::secrets(snapshot, node)?
                     }
                 };
-                let secrets: Vec<Value> = listed
+                let secrets = listed
                     .iter()
                     .map(|secret| {
                         json!({
@@ -252,7 +254,7 @@ pub unsafe extern "C" fn xmip_surface_secrets_v1(
                         })
                     })
                     .collect();
-                Ok(json!({ "secrets": secrets }).to_string())
+                Ok(object([("secrets", secrets)]).to_string())
             },
         )
     }
@@ -281,14 +283,11 @@ pub unsafe extern "C" fn xmip_surface_set_secret_v1(
             (input, argument),
             (out, cap, out_len),
             |held, input, value| {
-                let asked: SecretAsked = read(input)?;
+                let asked: SecretAsked = json_of(input, "")?;
                 let set = match &*held.surface {
-                    Chosen::Listener(node) => node.set_secret_as(
-                        caller,
-                        &asked.node,
-                        &asked.name,
-                        (&asked.kind, value),
-                    ),
+                    Chosen::Listener(node) => {
+                        node.set_secret_as(caller, &asked.node, &asked.name, (&asked.kind, value))
+                    }
                     Chosen::Snapshot(snapshot) => crate::surface::OperatorSurface::set_secret(
                         snapshot,
                         &asked.node,

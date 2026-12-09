@@ -48,6 +48,7 @@ use observe::topology::from_to::FromTo;
 use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 
+use crate::Refusal;
 use acted::{Acted, ScopeAction, ScopeOperation, SecretOperation, SecretRecord};
 use failed_message_list::FailedMessageList;
 use figures::Figures;
@@ -253,11 +254,11 @@ pub trait OperatorSurface {
     /// # Errors
     ///
     /// Why they were not listed.
-    fn secrets(&self, _node: &str) -> Result<Vec<SecretRecord>, String> {
-        Err(format!(
+    fn secrets(&self, _node: &str) -> Result<Vec<SecretRecord>, Refusal> {
+        Err(Refusal::Unsupported(format!(
             "{} reaches no node, so lists no secrets",
             self.source()
-        ))
+        )))
     }
 
     /// Set the secret `name` of `kind` on the node at `node`, as `who`.
@@ -293,15 +294,15 @@ pub struct Asked {
 /// # Errors
 ///
 /// Why it does not read: not JSON, or no action Xmip declares.
-pub fn asked(input: &str) -> Result<(ActionId, Vec<Asked>), String> {
+pub fn asked(input: &str) -> Result<(ActionId, Vec<Asked>), Refusal> {
     let asked: serde_json::Value =
-        serde_json::from_str(input).map_err(|error| error.to_string())?;
+        serde_json::from_str(input).map_err(|error| Refusal::Malformed(error.to_string()))?;
     let action = asked["action"]
         .as_u64()
         .and_then(|wire| u32::try_from(wire).ok())
         .map(ActionId::from_wire)
         .filter(|action| action.declared().is_some())
-        .ok_or("REFUSED: no action Xmip declares")?;
+        .ok_or_else(|| Refusal::Invalid("REFUSED: no action Xmip declares".to_string()))?;
     let objects = asked["objects"].as_array().map_or(&[][..], Vec::as_slice);
     let text =
         |one: &serde_json::Value, key: &str| one[key].as_str().unwrap_or_default().to_string();
@@ -330,4 +331,9 @@ pub fn by_node(objects: &[Asked]) -> Vec<(&str, Vec<usize>)> {
         }
     }
     nodes
+}
+
+/// A value a line or a document gives, none where it is blank.
+pub(crate) fn given(value: Option<&str>) -> Option<&str> {
+    value.filter(|value| !value.trim().is_empty())
 }

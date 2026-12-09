@@ -50,7 +50,7 @@ impl ScopeIndex {
     /// The scopes directly beneath `scope`, worst first, by place.
     #[must_use]
     pub fn children_placed(&self, scope: &str) -> Vec<Placed<'_>> {
-        self.entry(scope).map_or_else(Vec::new, |entry| {
+        self.entry(scope).map_or_default(|entry| {
             entry
                 .children
                 .iter()
@@ -179,7 +179,7 @@ impl ScopeIndex {
     /// The records at and beneath `scope`, worst first.
     #[must_use]
     pub fn health(&self, scope: &str) -> Vec<HealthRecord> {
-        self.entry(scope).map_or_else(Vec::new, |entry| {
+        self.entry(scope).map_or_default(|entry| {
             entry
                 .leaves
                 .iter()

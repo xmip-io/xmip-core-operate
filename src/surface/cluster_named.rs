@@ -67,9 +67,8 @@ impl ClusterNamed {
         let file = self.naming.file.as_str();
         let full = Path::new(file)
             .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut parts = Vec::new();
+            .map_or_default(|stem| stem.to_string_lossy().into_owned());
+        let mut parts = Vec::with_capacity(4);
         if !full.is_empty() {
             parts.push(full);
         }

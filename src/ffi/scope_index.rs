@@ -25,6 +25,12 @@ use abi::operate::scope_index::{ScopeIndex as Handle, ScopeIndexFacts, ScopePlac
 use abi::operate::{HealthEntry, Measurement};
 use observe::{Count, HealthRecord};
 
+pub use asked::{
+    xmip_scope_index_capabilities_v1, xmip_scope_index_label_v1, xmip_scope_index_list_v1,
+    xmip_scope_index_measure_v1, xmip_scope_index_select_v1, xmip_scope_index_worst_at_stage_v1,
+};
+pub use tree::{xmip_figures_sum_v1, xmip_scope_relative_v1};
+
 use crate::ffi::publication::Read;
 use crate::ffi::text::{borrow, items, scope_text, texts, with_held};
 use crate::surface::scope_index::{Placed, ScopeIndex};
@@ -93,9 +99,9 @@ pub unsafe extern "C" fn xmip_scope_index_build_v1(
         }
         // SAFETY: `records` points at `records_len` entries per the
         // contract.
-        let records = unsafe { items(records, records_len) };
+        let records = unsafe { items(&records, records_len) };
         // SAFETY: `counts` points at `counts_len` entries per the contract.
-        let counts = unsafe { items(counts, counts_len) };
+        let counts = unsafe { items(&counts, counts_len) };
         // SAFETY: every string handed over points at its stated length per
         // the contract.
         let built = unsafe { read(records, counts, &source) };
@@ -287,7 +293,9 @@ pub unsafe extern "C" fn xmip_scope_index_children_v1(
         if !out.is_null() {
             for (at, child) in children.iter().enumerate().take(cap) {
                 // SAFETY: `at < cap` and `out` has room for `cap` entries.
-                unsafe { out.add(at).write(wire(child)) };
+                let slot = unsafe { out.add(at) };
+                // SAFETY: `slot` is one of those entries, writable.
+                unsafe { slot.write(wire(child)) };
             }
         }
         // SAFETY: `out_len` is writable per the contract above.
@@ -298,17 +306,21 @@ pub unsafe extern "C" fn xmip_scope_index_children_v1(
     abi::guarded(status::PANIC, || unsafe { with_index(index, told) })
 }
 
+/// The six figures as the header lays them out: each value, 0 where none
+/// was published, and the bit of each one that was, the first the lowest.
+fn six(values: [Option<u64>; 6]) -> ([u64; 6], u8) {
+    let published = values
+        .iter()
+        .enumerate()
+        .filter(|(_, value)| value.is_some())
+        .fold(0u8, |bits, (kind, _)| bits | (1 << kind));
+    (values.map(|value| value.unwrap_or(0)), published)
+}
+
 /// A placed scope as the header lays it out, borrowed from the index.
 fn wire(placed: &Placed<'_>) -> ScopePlaced {
     let mood = |health: Option<observe::Health>| health.map_or(-1, wire_health);
-    let [streams, messages, journeys, bytes, retrying, failed] =
-        placed.sums.map(|sum| sum.unwrap_or(0));
-    let published = placed
-        .sums
-        .iter()
-        .enumerate()
-        .filter(|(_, sum)| sum.is_some())
-        .fold(0u8, |bits, (kind, _)| bits | (1 << kind));
+    let ([streams, messages, journeys, bytes, retrying, failed], published) = six(placed.sums);
 
     ScopePlaced {
         scope: borrow(placed.scope),

@@ -18,19 +18,19 @@ use abi::operate::publication::Publication as Handle;
 #[cfg(feature = "node")]
 use node::Scope;
 use observe::{PauseState, Subscription};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
 use crate::ffi::text::scope_text;
-use crate::ffi::text::with_held;
+use crate::ffi::text::{object, with_held};
 #[cfg(feature = "node")]
 use runtime::pickup::Pickup;
 
 /// A list of Subscriptions as the header writes it.
 fn listed<'a>(subscriptions: impl Iterator<Item = &'a Subscription>) -> String {
-    let subscriptions: Vec<Value> = subscriptions
+    let subscriptions = subscriptions
         .map(|subscription| {
             json!({
                 "node": subscription.node,
@@ -50,7 +50,7 @@ fn listed<'a>(subscriptions: impl Iterator<Item = &'a Subscription>) -> String {
             })
         })
         .collect();
-    json!({ "subscriptions": subscriptions }).to_string()
+    object([("subscriptions", subscriptions)]).to_string()
 }
 
 /// Every Subscription of every node in this process at or beneath `node`
@@ -114,6 +114,7 @@ mod tests {
     use std::sync::Arc;
 
     use action::Act;
+    use serde_json::Value;
 
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
@@ -137,6 +138,10 @@ mod tests {
             xmip_publication_subscriptions_v1;
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "a test's helper, beyond clippy's view of tests: a list that is not JSON fails it"
+    )]
     fn listed_here() -> Value {
         let mut buffer = vec![0u8; 64 * 1024];
         let mut length = 0usize;
@@ -216,8 +221,8 @@ mod tests {
             configure::fixture::test_cluster().node_scope(1)
         );
         let storage = runtime::ledger::in_memory();
-        let pickup = Pickup::routing_none(&node, Arc::clone(storage), None)
-            .expect("the pickup should open");
+        let pickup =
+            Pickup::routing_none(&node, Arc::clone(storage), None).expect("the pickup should open");
 
         let mut buffer = vec![0u8; 64 * 1024];
         let mut length = 0usize;

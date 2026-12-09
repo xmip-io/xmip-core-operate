@@ -21,3 +21,16 @@ mod gate;
 mod hub;
 mod subscription;
 mod unheard;
+
+#[cfg(feature = "node")]
+pub use gate::xmip_event_authorize_v1;
+#[cfg(feature = "node")]
+pub use hub::{
+    xmip_event_batch_free_v1, xmip_event_listen_v1, xmip_event_next_v1, xmip_event_publish_v1,
+    xmip_event_subscribe_v1, xmip_event_unsubscribe_v1,
+};
+pub use subscription::xmip_publication_event_subscriptions_v1;
+#[cfg(feature = "node")]
+pub use subscription::{xmip_event_subscription_act_v1, xmip_event_subscriptions_v1};
+#[cfg(feature = "node")]
+pub use unheard::{xmip_event_batch_unheard_v1, xmip_event_unheard_v1};

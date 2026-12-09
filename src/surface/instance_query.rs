@@ -16,6 +16,7 @@
 
 use observe::{WorkProcessInstance, WorkProcessInstances};
 
+use crate::surface::given;
 use crate::surface::instance_heading::InstanceKind;
 use crate::surface::list_order::{Key, ListOrder, placed};
 
@@ -75,7 +76,7 @@ impl InstanceQuery {
                 let list = &lists[list];
                 key(list, &list.instances[one], column, now_unix_nanos)
             },
-            |&(list, one)| lists[list].instances[one].instance.clone(),
+            |&(list, one)| lists[list].instances[one].instance.as_str(),
         );
         Ok(places.into_iter().map(|place| chosen[place]).collect())
     }
@@ -96,13 +97,19 @@ impl InstanceQuery {
         Ok(self
             .places(lists)
             .into_iter()
-            .map(|(at, _)| WorkProcessInstances {
-                instances: ordered
-                    .iter()
-                    .filter(|(list, _)| *list == at)
-                    .map(|&(_, one)| lists[at].instances[one].clone())
-                    .collect(),
-                ..lists[at].clone()
+            .map(|(at, _)| {
+                let list = &lists[at];
+                WorkProcessInstances {
+                    node: list.node.clone(),
+                    work_process: list.work_process.clone(),
+                    instances: ordered
+                        .iter()
+                        .filter(|(of, _)| *of == at)
+                        .map(|&(_, one)| list.instances[one].clone())
+                        .collect(),
+                    failed_count: list.failed_count,
+                    failed: list.failed.clone(),
+                }
             })
             .collect())
     }
@@ -111,23 +118,19 @@ impl InstanceQuery {
     /// places of its Instances it selects, as they are listed.
     #[must_use]
     pub fn places(&self, lists: &[WorkProcessInstances]) -> Vec<(usize, Vec<usize>)> {
-        let named = |word: &Option<String>| word.clone().filter(|word| !word.trim().is_empty());
-        let (process, instance) = (named(&self.work_process), named(&self.instance));
+        let process = given(self.work_process.as_deref());
+        let instance = given(self.instance.as_deref());
         lists
             .iter()
             .enumerate()
             .filter(|(_, list)| placed(&list.node, self.location.as_deref()))
-            .filter(|(_, list)| {
-                process
-                    .as_ref()
-                    .is_none_or(|name| list.work_process == *name)
-            })
+            .filter(|(_, list)| process.is_none_or(|name| list.work_process == name))
             .filter_map(|(at, list)| {
                 let instances: Vec<usize> = list
                     .instances
                     .iter()
                     .enumerate()
-                    .filter(|(_, one)| instance.as_ref().is_none_or(|id| one.instance == *id))
+                    .filter(|(_, one)| instance.is_none_or(|id| one.instance == id))
                     .map(|(place, _)| place)
                     .collect();
                 (instance.is_none() || !instances.is_empty()).then_some((at, instances))
@@ -199,7 +202,7 @@ mod tests {
         let every = InstanceQuery::default();
         assert_eq!(every.places(&lists).len(), 3);
         let here = InstanceQuery {
-            location: Some(first.clone()),
+            location: Some(first),
             ..InstanceQuery::default()
         };
         assert_eq!(here.places(&lists), [(0, vec![0, 1]), (1, vec![0])]);

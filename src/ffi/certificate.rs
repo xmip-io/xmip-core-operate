@@ -22,8 +22,8 @@ use abi::ffi::{Slice, Str, status};
 use serde_json::json;
 
 use crate::Refusal;
-use crate::ffi::rule::{hand, refuse};
-use crate::ffi::text::{answer, scope_text, slice_bytes};
+use crate::ffi::rule::hand;
+use crate::ffi::text::{answer, scope_text, slice_bytes, tell};
 
 /// A fresh P-256 key and an operator's request for `person`, written into
 /// the folder `folder` as private files, `provision::operator::request_into`:
@@ -106,13 +106,19 @@ pub unsafe extern "C" fn xmip_operator_information_v1(
         };
         // SAFETY: and on `public_key`.
         let public_key = unsafe { slice_bytes(&public_key) };
-        let (code, bytes) = match provision::operator::information(person, public_key) {
-            Ok(information) => (status::OK, information),
-            Err(refused) => (status::INVALID, refused.message.into_bytes()),
-        };
-        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-        unsafe { hand(&bytes, out, cap, out_len) };
-        code
+        match provision::operator::information(person, public_key) {
+            Ok(information) => {
+                // SAFETY: `out` has room for `cap` bytes and `out_len` is
+                // writable.
+                unsafe { hand(&information, out, cap, out_len) };
+                status::OK
+            }
+            Err(refused) => {
+                let refusal = Refusal::Invalid(refused.message);
+                // SAFETY: as above.
+                unsafe { tell(Err(refusal), out, cap, out_len) }
+            }
+        }
     })
 }
 
@@ -137,13 +143,10 @@ pub unsafe extern "C" fn xmip_operator_assemble_v1(
         let information = unsafe { slice_bytes(&information) };
         // SAFETY: and on `signature`.
         let signature = unsafe { slice_bytes(&signature) };
-        let (code, text) = match provision::operator::assemble(information, signature) {
-            Ok(request) => (status::OK, request),
-            Err(refused) => (status::INVALID, refused.message),
-        };
+        let assembled = provision::operator::assemble(information, signature)
+            .map_err(|refused| Refusal::Invalid(refused.message));
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { tell(assembled, out, cap, out_len) }
     })
 }
 

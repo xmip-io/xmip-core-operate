@@ -3,6 +3,10 @@
 //! publication itself, lent as section 8 lends one, with its scope tree as
 //! section 28.1 holds one, each the caller's to free. Nothing is read a
 //! second time: the publication handed is the one the surface read.
+#![expect(
+    unsafe_code,
+    reason = "the export reads a surface's handle and writes its reading where it was told"
+)]
 
 use std::sync::Arc;
 
@@ -40,13 +44,20 @@ pub unsafe extern "C" fn xmip_surface_read_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    abi::guarded(status::PANIC, || {
+    let told = |held: &Held| {
         // SAFETY: per the contract above, passed on whole.
         unsafe {
-            with_held(surface, status::INVALID, |held: &Held| {
-                read(held, seen, (out_publication, out_index), (out, cap, out_len))
-            })
+            read(
+                held,
+                seen,
+                (out_publication, out_index),
+                (out, cap, out_len),
+            )
         }
+    };
+    // SAFETY: `surface` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(surface, status::INVALID, told)
     })
 }
 

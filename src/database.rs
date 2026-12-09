@@ -6,10 +6,14 @@
 //! `persist::storage::schema`'s; `xmip database` and
 //! `Get-XmipDatabaseScript` render them, and neither knows a table.
 
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use persist::storage::database::{Server, Technology};
 use persist::storage::schema;
+
+use crate::Refusal;
 
 /// The scripts that upgrade a server's databases, in the order they run,
 /// and the schema version they reach.
@@ -28,9 +32,9 @@ pub struct Upgrade {
 ///
 /// A word that is no database server Xmip Storage keeps a database on, or
 /// an upgrade the schema has none of: the refusal in words.
-pub fn upgrade(server: &str, from: u32, to: u32) -> Result<Upgrade, String> {
+pub fn upgrade(server: &str, from: u32, to: u32) -> Result<Upgrade, Refusal> {
     let to = if to == 0 { schema::VERSION } else { to };
-    let scripts = named(server).and_then(|server| schema::upgrade(server, from, to))?;
+    let scripts = schema::upgrade(named(server)?, from, to)?;
 
     Ok(Upgrade {
         version: schema::VERSION,
@@ -39,17 +43,15 @@ pub fn upgrade(server: &str, from: u32, to: u32) -> Result<Upgrade, String> {
 }
 
 /// The database server `word` names, or the refusal naming the words.
-fn named(word: &str) -> Result<Server, String> {
-    match Technology::named(word) {
-        Some(Technology::Server(server)) => Ok(server),
-        _ => {
-            let words: Vec<&str> = Server::ALL.iter().map(|server| server.word()).collect();
-            Err(format!(
-                "'{word}' is no database server Xmip Storage keeps a database on; write {}",
-                words.join(", ")
-            ))
-        }
-    }
+fn named(word: &str) -> Result<Server, Refusal> {
+    let Some(Technology::Server(server)) = Technology::named(word) else {
+        let words: Vec<&str> = Server::ALL.iter().map(|server| server.word()).collect();
+        return Err(Refusal::Invalid(format!(
+            "'{word}' is no database server Xmip Storage keeps a database on; write {}",
+            words.join(", ")
+        )));
+    };
+    Ok(server)
 }
 
 /// `upgrade`'s scripts written into `folder`, made where it is not, each
@@ -59,29 +61,28 @@ fn named(word: &str) -> Result<Server, String> {
 ///
 /// A script's file is there already, and nothing is written; or the folder
 /// or a file could not be written.
-pub fn write(upgrade: &Upgrade, folder: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn write(upgrade: &Upgrade, folder: &Path) -> Result<Vec<PathBuf>, Refusal> {
     let paths: Vec<PathBuf> = upgrade
         .scripts
         .iter()
         .map(|(name, _)| folder.join(name))
         .collect();
 
-    if let Some(there) = paths.iter().find(|path| path.exists()) {
-        return Err(format!(
+    if let Some(there) = paths
+        .iter()
+        .find(|path| matches!(fs::exists(path), Ok(true)))
+    {
+        return Err(Refusal::Invalid(format!(
             "REFUSED: {} is there already, and nothing is overwritten.",
             there.display()
-        ));
+        )));
     }
 
-    std::fs::create_dir_all(folder)
-        .map_err(|failure| format!("{}: {failure}", folder.display()))?;
+    fs::create_dir_all(folder).map_err(|failure| Refusal::io(folder.display(), failure))?;
     for ((_, text), path) in upgrade.scripts.iter().zip(&paths) {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .and_then(|mut file| std::io::Write::write_all(&mut file, text.as_bytes()))
-            .map_err(|failure| format!("{}: {failure}", path.display()))?;
+        File::create_new(path)
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .map_err(|failure| Refusal::io(path.display(), failure))?;
     }
 
     Ok(paths)
@@ -93,13 +94,17 @@ mod tests {
 
     #[test]
     fn an_upgrade_that_is_none_and_a_word_that_is_no_server_are_refused_in_words() {
-        let none = upgrade("postgresql", 1, 0).expect_err("this build is the first release");
+        let none = upgrade("postgresql", 1, 0)
+            .expect_err("this build is the first release")
+            .to_string();
         assert!(
             none.contains(&format!("1 to {} is none", schema::VERSION)),
             "{none}"
         );
 
-        let refused = upgrade("mongodb", 1, 2).expect_err("no such server");
+        let refused = upgrade("mongodb", 1, 2)
+            .expect_err("no such server")
+            .to_string();
         assert!(
             refused.contains("write postgresql, mssql, mariadb"),
             "{refused}"
@@ -116,11 +121,10 @@ mod tests {
         };
 
         let written = write(&upgrade, &folder).expect("written");
-        assert_eq!(
-            std::fs::read_to_string(&written[0]).expect("read"),
-            "select 1;"
-        );
-        let refused = write(&upgrade, &folder).expect_err("there already");
+        assert_eq!(fs::read_to_string(&written[0]).expect("read"), "select 1;");
+        let refused = write(&upgrade, &folder)
+            .expect_err("there already")
+            .to_string();
         assert!(refused.contains("nothing is overwritten"), "{refused}");
     }
 }

@@ -24,9 +24,10 @@ use abi::ffi::{Str, status};
 use abi::operate::remote::Served as ServedHandle;
 use configure::operate::OperateConfiguration;
 
+use crate::Refusal;
 use crate::ffi::remote::{hosted_clock, identity};
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{scope_text, texts, with_held};
+use crate::ffi::text::{scope_text, tell, texts, with_held};
 use runtime::plane::{Board, Grants, Listener, Published};
 
 /// A listener, the board it answers from, and the board it answers the
@@ -40,12 +41,13 @@ struct Serving {
 /// The callers `observers`, `operators` and `developers` list, one name a
 /// line, each holding that role by its own name, as a node's `[operate]`
 /// lists them and checked by the same rule
-/// (`configure::operate::OperateConfiguration::grants`): a name listed
-/// twice is refused in words. `None` where a list is not UTF-8.
+/// (`configure::operate::OperateConfiguration::grants`): a name two lists
+/// name refused in words as the wrong call it is, `XMIP_E_INVALID`, apart
+/// from a listener that could not start. `None` where a list is not UTF-8.
 ///
 /// # Safety
 /// Each string points at its stated length of readable bytes.
-unsafe fn listed(lists: &[Str; 3]) -> Option<Result<Grants, String>> {
+unsafe fn listed(lists: &[Str; 3]) -> Option<Result<Grants, Refusal>> {
     // SAFETY: the caller upholds the header's contract on every string.
     let [observers, operators, developers] = unsafe { texts(lists) }?;
     let names = |list: &str| -> Vec<String> {
@@ -61,7 +63,12 @@ unsafe fn listed(lists: &[Str; 3]) -> Option<Result<Grants, String>> {
         developers: names(developers),
         ..OperateConfiguration::default()
     };
-    Some(operate.grants().map(Grants::listed))
+    Some(
+        operate
+            .grants()
+            .map(Grants::listed)
+            .map_err(Refusal::Invalid),
+    )
 }
 
 /// Serve what is posted to the handle (`xmip_operate_post_v1`) and the
@@ -104,13 +111,12 @@ pub unsafe extern "C" fn xmip_operate_serve_v2(
         let audit = crate::ffi::audit::program(program, None);
         let board = Arc::new(Board::default());
         let published: Arc<dyn Published> = Arc::clone(&board) as Arc<dyn Published>;
-        let started = refused_twice(grants).and_then(|grants| {
-            let started = identity(certificate, key, anchors).and_then(|identity| {
-                let bound =
-                    std::net::TcpListener::bind(listen).map_err(|error| error.to_string())?;
-                Listener::start(bound, &identity, published, grants, &audit, hosted_clock())
-            });
-            started.map_err(|said| (status::IO, said))
+        let started = grants.and_then(|grants| {
+            let identity = identity(certificate, key, anchors)
+                .map_err(|failed| Refusal::io_said(failed.message))?;
+            let bound = std::net::TcpListener::bind(listen)?;
+            Listener::start(bound, &identity, published, grants, &audit, hosted_clock())
+                .map_err(Refusal::io_said)
         });
         // SAFETY: `out`, `report` and `out_len` per the contract.
         unsafe { handed(started, board, out, (report, cap, out_len)) }
@@ -150,51 +156,46 @@ pub unsafe extern "C" fn xmip_operate_serve_local_v2(
         let board = Arc::new(Board::default());
         let published: Arc<dyn Published> = Arc::clone(&board) as Arc<dyn Published>;
         let admitting = runtime::plane::local::Admitting::default();
-        let started = refused_twice(grants).and_then(|grants| {
+        let started = grants.and_then(|grants| {
             Listener::local(local, admitting, published, grants, &audit, hosted_clock())
-                .map_err(|said| (status::IO, said))
+                .map_err(Refusal::io_said)
         });
         // SAFETY: `out`, `report` and `out_len` per the contract.
         unsafe { handed(started, board, out, (report, cap, out_len)) }
     })
 }
 
-/// The grants the lists make, or a name two lists name refused as the wrong
-/// call it is, `XMIP_E_INVALID`, apart from a listener that could not start.
-fn refused_twice(grants: Result<Grants, String>) -> Result<Grants, (i32, String)> {
-    grants.map_err(|said| (status::INVALID, said))
-}
-
 /// A listener started, as a handle in `out`, or why not in `report` with
-/// its status.
+/// its refusal's status.
 ///
 /// # Safety
 /// `out` is writable; `report` has room for `cap` bytes; `out_len` is
 /// writable.
 unsafe fn handed(
-    started: Result<Listener, (i32, String)>,
+    started: Result<Listener, Refusal>,
     board: Arc<Board>,
     out: *mut *mut ServedHandle,
     (report, cap, out_len): (*mut u8, usize, *mut usize),
 ) -> i32 {
-    let (code, serving, said) = match started {
+    let (serving, said) = match started {
         Ok(listener) => {
             let serving = Box::new(Serving {
                 listener,
                 board,
                 cluster: OnceLock::new(),
             });
-            let handle = Box::into_raw(serving).cast::<ServedHandle>();
-            (status::OK, handle, String::new())
+            (
+                Box::into_raw(serving).cast::<ServedHandle>(),
+                Ok(String::new()),
+            )
         }
-        Err((code, said)) => (code, core::ptr::null_mut(), said),
+        Err(refused) => (core::ptr::null_mut(), Err(refused)),
     };
     // SAFETY: `out` is writable per the contract.
     unsafe { *out = serving };
     // SAFETY: `report` has room for `cap` bytes and `out_len` is writable,
     // per the contract.
-    unsafe { refuse(&said, report, cap, out_len) };
-    code
+    unsafe { tell(said, report, cap, out_len) }
 }
 
 /// Where a served listener listens: `host:port`, or the local endpoint's
@@ -337,6 +338,28 @@ mod tests {
     #[test]
     fn a_node_served_through_the_boundary_is_read_followed_and_refuses_an_observers_act() {
         let authority = Authority::new();
+        let (served, address) = served_one(&authority);
+        let remote = opened_on(&authority, &address);
+        read_and_followed(served, remote);
+        refused_as_an_observer(remote);
+
+        let ended = Instant::now();
+        // SAFETY: `remote` is live.
+        unsafe { xmip_remote_end_v1(remote) };
+        // SAFETY: `remote` is live, and freed once.
+        unsafe { xmip_remote_free_v1(remote) };
+        // SAFETY: `served` is live, and stopped once.
+        unsafe { xmip_operate_serve_stop_v1(served) };
+        assert!(
+            ended.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            ended.elapsed()
+        );
+    }
+
+    /// A node served on a loopback port with one publication posted: its
+    /// handle, and the address a surface opens.
+    fn served_one(authority: &Authority) -> (*mut Served, String) {
         let (certificate, key, anchors) = authority.pem("node");
         let mut report = vec![0u8; 4096];
         let mut length = 0usize;
@@ -365,10 +388,8 @@ mod tests {
             String::from_utf8_lossy(&report[..length])
         );
         // SAFETY: `served` is live.
-        assert_eq!(
-            unsafe { xmip_operate_post_v1(served, text("source = \"one\"\n")) },
-            status::OK
-        );
+        let posted = unsafe { xmip_operate_post_v1(served, text("source = \"one\"\n")) };
+        assert_eq!(posted, status::OK);
         let mut address = vec![0u8; 256];
         // SAFETY: as above.
         let code = unsafe {
@@ -380,14 +401,22 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let address = String::from_utf8_lossy(&address[..length]).to_string();
+        (
+            served,
+            String::from_utf8_lossy(&address[..length]).to_string(),
+        )
+    }
 
+    /// A remote opened on `address` as the surface's certificate.
+    fn opened_on(authority: &Authority, address: &str) -> *mut Remote {
         let (certificate, key, anchors) = authority.pem("surface");
+        let mut report = vec![0u8; 4096];
+        let mut length = 0usize;
         let mut remote: *mut Remote = std::ptr::null_mut();
-        // SAFETY: as above.
+        // SAFETY: every pointer is to live storage of its stated size.
         let code = unsafe {
             xmip_remote_open_v1(
-                text(&address),
+                text(address),
                 text(&certificate),
                 text(&key),
                 text(&anchors),
@@ -403,11 +432,19 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&report[..length])
         );
+        remote
+    }
 
+    /// The publication read through `remote`, whole after a buffer too
+    /// small, and the next one `served` posts followed within a second.
+    fn read_and_followed(served: *mut Served, remote: *mut Remote) {
+        let mut report = vec![0u8; 4096];
+        let mut length = 0usize;
         // A buffer too small keeps the text whole for the next call.
         let mut revision = 0u64;
         let mut small = vec![0u8; 4];
-        // SAFETY: as above.
+        // SAFETY: a live remote; every pointer is to live storage of its
+        // stated size.
         let code = unsafe {
             xmip_remote_publication_v1(
                 remote,
@@ -451,7 +488,7 @@ mod tests {
         };
         assert_eq!((code, reachable, revision), (status::OK, 1, 1));
         let posted = Instant::now();
-        // SAFETY: as above.
+        // SAFETY: `served` is live.
         unsafe { xmip_operate_post_v1(served, text("source = \"two\"\n")) };
         let seen = told;
         // SAFETY: as above.
@@ -472,9 +509,16 @@ mod tests {
         };
         assert_eq!(revision, 2);
         assert!(posted.elapsed() < Duration::from_secs(1));
+    }
 
+    /// An act and the secrets asked through `remote` as an Observer, each
+    /// refused by role.
+    fn refused_as_an_observer(remote: *mut Remote) {
+        let mut report = vec![0u8; 4096];
+        let mut length = 0usize;
         let pause = action::SUBSCRIPTION.actions[0].id.wire();
-        // SAFETY: as above.
+        // SAFETY: a live remote; every pointer is to live storage of its
+        // stated size.
         let code = unsafe {
             xmip_remote_act_v1(
                 remote,
@@ -488,8 +532,8 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let answer: serde_json::Value = serde_json::from_slice(&report[..length])
-            .expect("the act's results should be JSON");
+        let answer: serde_json::Value =
+            serde_json::from_slice(&report[..length]).expect("the act's results should be JSON");
         assert_eq!(answer["results"][0]["status"], status::AUTH);
         let refused = answer["results"][0]["said"].as_str().unwrap_or_default();
         assert!(refused.starts_with("REFUSED. CN=surface"), "{refused}");
@@ -528,19 +572,6 @@ mod tests {
             )
         };
         assert_eq!(code, status::AUTH, "an Observer lists no secrets");
-
-        let ended = Instant::now();
-        // SAFETY: `remote` and `served` are live, and freed once each.
-        unsafe {
-            xmip_remote_end_v1(remote);
-            xmip_remote_free_v1(remote);
-            xmip_operate_serve_stop_v1(served);
-        }
-        assert!(
-            ended.elapsed() < Duration::from_secs(1),
-            "{:?}",
-            ended.elapsed()
-        );
     }
 
     #[test]

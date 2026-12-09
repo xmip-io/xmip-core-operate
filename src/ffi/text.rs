@@ -6,15 +6,20 @@
 //! holds through [`with_held`]; and the exports
 //! that take two texts and answer one (sections 10 and 27) answer through
 //! [`answer`], every export answering a refusal's status with its words
-//! through [`tell`], and a JSON answer holding lists built through
-//! [`object`].
+//! through [`tell`], a shape a surface hands as JSON read through
+//! [`json_of`], and a JSON answer holding lists built through [`object`].
+//! What a program lends with a callback crosses back to it as a
+//! [`Context`].
 #![expect(
     unsafe_code,
-    reason = "a surface's text is read from the pointer it lent, and an answer written into \
-              its buffer"
+    reason = "a surface's text is read from the pointer it lent, an answer written into its \
+              buffer, and a program's context carried to the thread that calls it back"
 )]
 
+use core::ffi::c_void;
+
 use abi::ffi::{Slice, Str, status};
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::Refusal;
@@ -35,10 +40,7 @@ pub(crate) fn borrow(text: &str) -> Str {
 /// # Safety
 /// `scope` must point at `scope.len` readable bytes, alive while `scope` is,
 /// as the header requires.
-pub(crate) unsafe fn scope_text<'a>(
-    scope: impl core::borrow::Borrow<Str> + 'a,
-) -> Option<&'a str> {
-    let scope = scope.borrow();
+pub(crate) unsafe fn scope_text(scope: &Str) -> Option<&str> {
     if scope.ptr.is_null() {
         return Some("");
     }
@@ -65,18 +67,18 @@ pub(crate) unsafe fn texts<const N: usize>(strings: &[Str; N]) -> Option<[&str; 
     Some(read)
 }
 
-/// The `len` items a surface lent at `at`, as a slice; empty for a null
-/// pointer or a zero length.
+/// The `len` items a surface lent at `at`, as a slice borrowed no longer
+/// than the pointer `at` is; empty for a null pointer or a zero length.
 ///
 /// # Safety
-/// `at` is null, or points at `len` readable items alive for the call.
-pub(crate) unsafe fn items<'a, T>(at: *const T, len: usize) -> &'a [T] {
+/// `at` is null, or points at `len` readable items, alive while `at` is.
+pub(crate) unsafe fn items<T>(at: &*const T, len: usize) -> &[T] {
     if at.is_null() || len == 0 {
         return &[];
     }
 
     // SAFETY: per the contract above.
-    unsafe { core::slice::from_raw_parts(at, len) }
+    unsafe { core::slice::from_raw_parts(*at, len) }
 }
 
 /// `read` of what a handle this library gave out holds, borrowed no longer
@@ -105,10 +107,7 @@ pub(crate) unsafe fn with_held<Handle, Held, T>(
 /// # Safety
 /// `bytes` must point at `bytes.len` readable bytes, alive while `bytes` is,
 /// as the header requires.
-pub(crate) unsafe fn slice_bytes<'a>(
-    bytes: impl core::borrow::Borrow<Slice> + 'a,
-) -> &'a [u8] {
-    let bytes = bytes.borrow();
+pub(crate) unsafe fn slice_bytes(bytes: &Slice) -> &[u8] {
     if bytes.ptr.is_null() {
         return &[];
     }
@@ -195,4 +194,36 @@ pub(crate) fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
             .map(|(key, value)| (key.to_owned(), value))
             .collect(),
     )
+}
+
+/// `text` read as the JSON of `T`, or [`Refusal::Malformed`]: `said`, then
+/// what did not read, a member left out or not known named, so every
+/// export reading a shape a surface hands refuses it in one way.
+pub(crate) fn json_of<'a, T: Deserialize<'a>>(text: &'a str, said: &str) -> Result<T, Refusal> {
+    serde_json::from_str(text).map_err(|unread| Refusal::Malformed(format!("{said}{unread}")))
+}
+
+/// What a program lent with a callback, handed back to that callback on
+/// whichever thread calls it, and never read or written here.
+#[derive(Debug)]
+pub(crate) struct Context(*mut c_void);
+
+// SAFETY: the header makes the context the program's, handed only to its own
+// callback, which the program makes callable from the threads it names;
+// nothing here reads or writes through it.
+unsafe impl Send for Context {}
+// SAFETY: as above.
+unsafe impl Sync for Context {}
+
+impl Context {
+    /// `context`, as the program lent it.
+    pub(crate) const fn new(context: *mut c_void) -> Self {
+        Self(context)
+    }
+
+    /// The pointer, taken through the whole wrapper so a closure moves the
+    /// wrapper and not the bare pointer.
+    pub(crate) const fn get(&self) -> *mut c_void {
+        self.0
+    }
 }

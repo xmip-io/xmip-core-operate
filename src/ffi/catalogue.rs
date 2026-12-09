@@ -89,8 +89,9 @@ mod tests {
         };
         let mut needed = 0usize;
         // SAFETY: a null buffer of capacity 0 asks for the length only.
-        let code =
-            unsafe { xmip_technology_catalogue_v1(every, std::ptr::null_mut(), 0, &raw mut needed) };
+        let code = unsafe {
+            xmip_technology_catalogue_v1(every, std::ptr::null_mut(), 0, &raw mut needed)
+        };
         assert_eq!(code, status::OK);
         let mut buffer = vec![0u8; needed];
         // SAFETY: `buffer` has room for `needed` bytes.

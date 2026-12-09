@@ -117,18 +117,17 @@ public sealed class LocalOperatorTest
         using (ServedNode observed = Serve(Fixture("snapshot.xmip")))
         using (LocalOperator local = new(observed.Address))
         {
-            MessageOperation refused =
-                local.Act(node, "j1", MessageAct.Retry, "a name", caller: null);
+            ObjectActed refused = TestActions.Resume(local, node, "j1", "a name");
             Assert.False(refused.Applied);
-            Assert.StartsWith("REFUSED. ", refused.Result, StringComparison.Ordinal);
+            Assert.StartsWith("REFUSED. ", refused.Said, StringComparison.Ordinal);
             Assert.Contains(
-                Environment.UserName, refused.Result, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("a name", refused.Result, StringComparison.Ordinal);
+                Environment.UserName, refused.Said, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("a name", refused.Said, StringComparison.Ordinal);
         }
 
         using ServedNode operated = Serve(Fixture("snapshot.xmip"), operating: true);
         using LocalOperator acting = new(operated.Address);
-        MessageOperation taken = acting.Act(node, "j1", MessageAct.Retry, "a name", caller: null);
+        ObjectActed taken = TestActions.Resume(acting, node, "j1", "a name");
         Assert.False(taken.Applied);
         Assert.Equal(ActOutcome.Refused, taken.Outcome);
         // A listener a program hosts is the door of no node: it carries no
@@ -137,7 +136,7 @@ public sealed class LocalOperatorTest
         Assert.StartsWith(
             $"REFUSED: no node at {node} runs in this process, and this node declares no "
             + "operational role",
-            taken.Result,
+            taken.Said,
             StringComparison.Ordinal);
     }
 
@@ -170,6 +169,10 @@ public sealed class LocalOperatorTest
         Assert.False(absent.Connect());
         Assert.Contains(" unreachable: ", absent.Source, StringComparison.Ordinal);
         Assert.Empty(absent.Health(ScopeTree.Root));
+        // A listener declines no act of itself: an act is asked at the
+        // node's door, which decides, unreached or not (ADR-0052, amendment
+        // 2026-12-09).
+        Assert.Equal(string.Empty, absent.Declines);
 
         using LocalOperator unnamed = new(null);
         Assert.False(unnamed.Connect());

@@ -8,7 +8,7 @@ namespace Xmip.Operate;
 /// <summary>
 /// Section 10 of <c>include/xmip_operate.h</c>, crossed by P/Invoke: the
 /// cluster's <c>cluster.xmip</c> read, edited and sliced (ADR-0064, amendment
-/// 2026-10-03; ADR-0031, amendment 2026-10-05). The views, an Xmip
+/// 2026-10-03; ADR-0031, amendment 2026-10-05). The views, a Xmip
 /// Application's routes, a filter's text and structure, every edit and the
 /// slicing are <c>xmip-core-configure</c>'s, forwarded by the runtime's
 /// library; this binds each of the six once for every .NET surface, and the

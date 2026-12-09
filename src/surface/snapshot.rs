@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use action::ActionId;
 use observe::topology::from_to::FromTo;
-use observe::{Act, Count, Counted, DeadMessage, EventSubscription, HealthRecord, Noun};
+use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::Clock;
 use xcore::lock::Locked;
@@ -21,7 +22,7 @@ use crate::surface::pressure_figures::PressureFigures;
 use crate::surface::publication_reading::PublicationReading;
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
-use crate::surface::{OperatorSurface, SurfaceChange};
+use crate::surface::{Asked, OperatorSurface, SurfaceChange};
 
 /// Why a snapshot takes no act.
 pub const NOT_ACTED: &str = "a snapshot is a record of what was published and is never acted \
@@ -266,12 +267,12 @@ impl OperatorSurface for SnapshotSurface {
         self.read().failed_messages.within(scope).paged(from, most)
     }
 
-    fn act(&self, _node: &str, _noun: Noun, _target: &str, _act: Act, _who: &str) -> Acted {
-        Acted::declined(NOT_ACTED)
+    fn act(&self, _action: ActionId, objects: &[Asked], _who: &str) -> Vec<Acted> {
+        vec![Acted::declined(NOT_ACTED); objects.len()]
     }
 
-    fn act_message(&self, scope: &str, journey: &str, act: Act, who: &str) -> (String, Acted) {
-        crate::surface::failed_message_list::acted_on_node(self, scope, journey, (act, who))
+    fn declines(&self) -> Option<String> {
+        Some(NOT_ACTED.to_string())
     }
 
     fn control(&self, scope: &str, action: ScopeAction, who: &str) -> ScopeOperation {

@@ -14,6 +14,8 @@
 //! publication carries; the rest is the node's.
 
 #[cfg(feature = "remote")]
+pub mod action;
+#[cfg(feature = "remote")]
 pub mod audit;
 #[cfg(feature = "node")]
 pub mod authority;

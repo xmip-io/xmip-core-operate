@@ -50,6 +50,9 @@ report-capacity = { workspace = true, optional = true }
 abi = { workspace = true }
 xcore = { workspace = true }
 node = { workspace = true }
+# What an operator can do to an object, each type's actions and the act
+# asked of a node (ADR-0052, amendment 2026-12-09).
+action = { workspace = true }
 observe = { workspace = true }
 # Section 9: a program's audit record, forwarded to the capability that owns
 # it (ADR-0062). xaudit, as xcore, because the export's own file is ffi/audit.rs.
@@ -83,7 +86,7 @@ serde_json = "1"
 toml = "1.2.1"
 toml_edit = { version = "0.25.19", features = ["serde"], optional = true }
 # A Subscription, its filter and where it routes are route's, read here from
-# an Xmip Application and never modelled again (ADR-0064); a filter is one
+# a Xmip Application and never modelled again (ADR-0064); a filter is one
 # line of Xmip's expression language, and the designer's rows are a view of
 # its compiled tree, never a second grammar (ADR-0066); the language is a
 # capability of its own (ADR-0066, amendment 2026-11-28).

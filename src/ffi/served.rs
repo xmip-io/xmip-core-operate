@@ -505,22 +505,26 @@ mod tests {
         assert_eq!(revision, 2);
         assert!(posted.elapsed() < Duration::from_secs(1));
 
+        let pause = action::SUBSCRIPTION.actions[0].id.wire();
         // SAFETY: as above.
         let code = unsafe {
             xmip_remote_act_v1(
                 remote,
                 0,
                 text(&runtime::fixture::absent_node()),
-                text("subscription"),
-                text("orders"),
-                text("pause"),
+                pause,
+                text(r#"[{"target":"orders","expected":"active"}]"#),
                 report.as_mut_ptr(),
                 report.len(),
                 &raw mut length,
             )
         };
-        assert_eq!(code, status::AUTH);
-        assert!(String::from_utf8_lossy(&report[..length]).starts_with("REFUSED. CN=surface"));
+        assert_eq!(code, status::OK);
+        let answer: serde_json::Value =
+            serde_json::from_slice(&report[..length]).expect("the results");
+        assert_eq!(answer["results"][0]["status"], status::AUTH);
+        let refused = answer["results"][0]["said"].as_str().unwrap_or_default();
+        assert!(refused.starts_with("REFUSED. CN=surface"), "{refused}");
 
         // A secret is an act as any is: refused by role, and never said back.
         // SAFETY: as above.

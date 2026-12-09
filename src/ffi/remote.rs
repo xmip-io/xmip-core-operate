@@ -90,14 +90,17 @@ pub(crate) fn identity(
         .map_err(|failed| failed.message)
 }
 
-/// Four strings, each as `&str`, or `None` where one is not UTF-8.
+/// Strings, each as `&str`, or `None` where one is not UTF-8.
 ///
 /// # Safety
 /// Each points at its stated length of readable bytes.
-pub(crate) unsafe fn texts<'a>(strings: [Str; 4]) -> Option<[&'a str; 4]> {
+pub(crate) unsafe fn texts<'a, const N: usize>(strings: [Str; N]) -> Option<[&'a str; N]> {
     // SAFETY: the caller upholds the header's contract on every string.
-    let [a, b, c, d] = strings.map(|text| unsafe { scope_text(text) });
-    Some([a?, b?, c?, d?])
+    let read = strings.map(|text| unsafe { scope_text(text) });
+    if read.iter().any(Option::is_none) {
+        return None;
+    }
+    Some(read.map(Option::unwrap_or_default))
 }
 
 /// `runtime::plane::Remote::open` over the node at `address`, presenting

@@ -426,21 +426,27 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   system's watch of the nearest folder above it and tells a change the
   moment the source is there — looking each tenth of a second only where not
   even the path's root exists to watch (`SurfaceArrivalTest`).
+- **Actions.** An action belongs to the type of an object (ADR-0052,
+  amendment 2026-12-09): every record a list holds is `IActionable`, its
+  type's number, its node, what it is called there and the state it was
+  found in, and the type's actions are the runtime's, read once
+  (`RuntimeRules.Actions`, section 30, `ObjectType` and `ActionDeclared`).
+  `IOperatorSurface.Preview` says per object whether an action applies and
+  why not, and `IOperatorSurface.Act` takes it on every object, each node
+  asked once with all of its own, answering an `ObjectActed` per object: by
+  the node, over its operate listener, for a `ListenerOperator`, and for
+  `SnapshotOperator` declined in words (`SnapshotOperator.NotActed`): a
+  snapshot is never acted on (ADR-0014, amendment 2026-11-13).
 - **Subscriptions.** `IOperatorSurface.Subscriptions` lists what the nodes
-  route by and `IOperatorSurface.Act` pauses or resumes one (`SubscriptionAct`,
-  which holds no remove, answered as a `SubscriptionOperation`; a
-  Subscription is added and removed in the TOML configuration,
-  `SubscriptionOperation.Configured` says so in words): by the node, over
-  its operate listener, for a `ListenerOperator`, and for `SnapshotOperator`
-  declined in words (`SnapshotOperator.NotActed`): a snapshot is never acted
-  on (ADR-0014, amendment 2026-11-13). `SubscriptionQuery` is the
-  one drill, pattern and order every surface asks of them (ADR-0013,
+  route by, each a Subscription whose actions are Pause and Resume; a
+  Subscription is added and removed in the TOML configuration, and
+  `SubscriptionRecord.Configured` says so in words. `SubscriptionQuery` is
+  the one drill, pattern and order every surface asks of them (ADR-0013,
   amendment 2026-09-30).
 - **Event subscriptions.** `IOperatorSurface.EventSubscriptions` lists what
-  the nodes' hubs hold and `IOperatorSurface.Act` pauses, resumes or removes
-  one (`EventSubscriptionAct`, answered as an `EventSubscriptionOperation`),
-  asked at a node's door, where the node refuses it today (open problem
-  303). `EventSubscriptionQuery` is their one drill,
+  the nodes' hubs hold, each an Event subscription whose actions are Pause,
+  Resume and Remove, asked at a node's door, where the node refuses them
+  today (open problem 303). `EventSubscriptionQuery` is their one drill,
   pattern and order (ADR-0065, amendments 2026-09-29 and 2026-09-30), and
   `EventSubscriptionQuery.Unheard` and `Line` the one selection and wording
   of the members the nodes there do not hear — *RX1: not hearing

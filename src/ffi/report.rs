@@ -1,8 +1,9 @@
 //! `xmip_operate.h` section 25: every Report listed, and one opened
 //! (ADR-0072, amendment 2026-11-10). The export only — what it answers is
-//! `runtime::report`'s, and the list and its answers are `xmip-core-report`'s,
-//! the Reports reading a cluster's file whole carried into it first
-//! ([`crate::report`]). A node's build only, as section 23.
+//! `runtime::report`'s, asked through [`crate::report::act`], which carries
+//! the Reports reading a cluster's file whole into its list first, and the
+//! list and its answers are `xmip-core-report`'s. A node's build only, as
+//! section 23.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the act and the arguments a
@@ -13,7 +14,8 @@ use abi::ffi::{Str, status};
 
 use crate::ffi::rule::refuse;
 use crate::ffi::text::scope_text;
-use runtime::report::{self, Unanswered};
+use crate::report;
+use runtime::report::Unanswered;
 
 /// `xmip_report_v1`: [`report::act`].
 ///
@@ -43,7 +45,6 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
         return status::MALFORMED;
     };
 
-    crate::report::carried();
     // An open too long for `cap` is answered for its length and not
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
@@ -215,8 +216,9 @@ mod tests {
         };
         assert_eq!(code, status::OK);
         let file = xaudit::audit_store::stated(Some(&*folder)).expect("a file");
-        let query = xaudit::audit_query::AuditQuery::from_pairs([("action", report::PROBED)])
-            .expect("a query");
+        let query =
+            xaudit::audit_query::AuditQuery::from_pairs([("action", runtime::report::PROBED)])
+                .expect("a query");
         let page = xaudit::audit_store::ask(&file, &query).expect("read");
         assert_eq!(
             page.matched, 1,

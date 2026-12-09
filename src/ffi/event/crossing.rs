@@ -7,7 +7,10 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a program's pointers are read here.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "an Event and a filter are read from the pointers a program lent"
+)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,7 +22,7 @@ use xcluster::delivery::subscriber::Subscriber;
 use xevent::Event;
 use xevent::filter::Filter;
 
-use crate::ffi::text::{borrow, scope_text};
+use crate::ffi::text::{borrow, items, scope_text, texts};
 use crate::wire::{outcome_of, stage_of, wire_outcome, wire_stage};
 use runtime::parties::Parties;
 
@@ -44,18 +47,16 @@ pub(super) unsafe fn asked(
     directory: Str,
     filter: *const EventFilter,
 ) -> Result<(ProgramAudit, Filter), i32> {
+    let strings = [program, directory];
     // SAFETY: the caller upholds the contract on every string.
-    let (program, directory) = unsafe {
-        (
-            scope_text(program).ok_or(status::MALFORMED)?,
-            scope_text(directory).ok_or(status::MALFORMED)?,
-        )
-    };
+    let [program, directory] = unsafe { texts(&strings) }.ok_or(status::MALFORMED)?;
     let stated = (!directory.is_empty()).then(|| Path::new(directory));
-    // SAFETY: filter is null or readable with its lists, per the contract.
+    // SAFETY: filter is null or readable, per the contract.
     let filter = match unsafe { filter.as_ref() } {
         None => Filter::everything(),
-        Some(wire) => unsafe { filter_of(wire)? },
+        // SAFETY: a filter's lists and strings hold their stated lengths,
+        // per the contract.
+        Some(wire) => unsafe { filter_of(wire) }?,
     };
     Ok((crate::ffi::audit::program(program, stated), filter))
 }
@@ -77,24 +78,24 @@ pub(super) fn subscriber(filter: &Filter, audit: &ProgramAudit) -> Result<Subscr
 ///
 /// # Safety
 /// The filter's lists hold their stated lengths and its strings theirs.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a Party that does not read is answered XMIP_E_MALFORMED alone: the export carries \
+              no words"
+)]
 pub(super) unsafe fn filter_of(wire: &EventFilter) -> Result<Filter, i32> {
-    // SAFETY: per the contract.
-    let (types, outcomes, scope, party) = unsafe {
-        (
-            slice(wire.types, wire.types_len),
-            slice(wire.outcomes, wire.outcomes_len),
-            scope_text(wire.scope).ok_or(status::MALFORMED)?,
-            scope_text(wire.party).ok_or(status::MALFORMED)?,
-        )
-    };
+    // SAFETY: `types` holds `types_len` strings per the contract.
+    let types = unsafe { items(wire.types, wire.types_len) };
+    // SAFETY: `outcomes` holds `outcomes_len` integers per the contract.
+    let outcomes = unsafe { items(wire.outcomes, wire.outcomes_len) };
+    let strings = [wire.scope, wire.party];
+    // SAFETY: both strings point at their stated lengths per the contract.
+    let [scope, party] = unsafe { texts(&strings) }.ok_or(status::MALFORMED)?;
     let mut filter = Filter::everything();
     for kind in types {
         // SAFETY: each type points at its stated length.
-        filter.types.push(
-            unsafe { scope_text(*kind) }
-                .ok_or(status::MALFORMED)?
-                .to_string(),
-        );
+        let kind = unsafe { scope_text(kind) }.ok_or(status::MALFORMED)?;
+        filter.types.push(kind.to_string());
     }
     for number in outcomes {
         filter
@@ -113,41 +114,47 @@ pub(super) unsafe fn filter_of(wire: &EventFilter) -> Result<Filter, i32> {
 ///
 /// # Safety
 /// The Event's strings and diagnostics hold their stated lengths.
-pub(super) unsafe fn event_of(wire: &Wire) -> Result<Event, i32> {
+#[expect(
+    clippy::map_err_ignore,
+    reason = "an Event id that does not read is answered XMIP_E_MALFORMED alone: the export \
+              carries no words"
+)]
+pub(super) unsafe fn event_of<'w>(wire: &'w Wire) -> Result<Event, i32> {
     // SAFETY: each string per the contract.
-    let text = |value: Str| unsafe { scope_text(value) }.ok_or(status::MALFORMED);
-    let optional = |value: Str| text(value).map(|t| (!t.is_empty()).then(|| t.to_string()));
-    let (kind, scope) = (text(wire.kind)?, text(wire.scope)?);
+    let text = |value: &'w Str| unsafe { scope_text(value) }.ok_or(status::MALFORMED);
+    let optional =
+        |value: &'w Str| text(value).map(|text| (!text.is_empty()).then(|| text.to_string()));
+    let (kind, scope) = (text(&wire.kind)?, text(&wire.scope)?);
     let stage = stage_of(wire.action).ok_or(status::INVALID)?;
     let ended = outcome_of(wire.outcome).ok_or(status::INVALID)?;
     if kind.is_empty() || scope.is_empty() || !wire.diagnostics_len.is_multiple_of(2) {
         return Err(status::INVALID);
     }
     let mut event = Event::raised(kind, stage, ended, scope);
-    let parsed = |value: Str| -> Result<Option<u128>, i32> {
+    let parsed = |value: &'w Str| -> Result<Option<u128>, i32> {
         optional(value)?
-            .map(|t| t.parse::<xcore::EventId>().map(xcore::EventId::value))
+            .map(|text| text.parse::<xcore::EventId>().map(xcore::EventId::value))
             .transpose()
             .map_err(|_| status::MALFORMED)
     };
-    if let Some(id) = parsed(wire.id)? {
+    if let Some(id) = parsed(&wire.id)? {
         event.id = xcore::EventId::new(id);
     }
     if wire.time_unix_nanos != 0 {
         event.time_unix_nanos = i128::from(wire.time_unix_nanos);
     }
-    event.journey = parsed(wire.journey)?.map(xcore::JourneyId::new);
-    event.message = parsed(wire.message)?.map(xcore::MessageId::new);
-    event.stream = parsed(wire.stream)?.map(xcore::StreamId::new);
-    event.party = parsed(wire.party)?.map(xcore::PartyId::new);
-    event.endpoint = optional(wire.endpoint)?;
-    event.module = optional(wire.module)?;
-    event.artifact = optional(wire.artifact)?;
+    event.journey = parsed(&wire.journey)?.map(xcore::JourneyId::new);
+    event.message = parsed(&wire.message)?.map(xcore::MessageId::new);
+    event.stream = parsed(&wire.stream)?.map(xcore::StreamId::new);
+    event.party = parsed(&wire.party)?.map(xcore::PartyId::new);
+    event.endpoint = optional(&wire.endpoint)?;
+    event.module = optional(&wire.module)?;
+    event.artifact = optional(&wire.artifact)?;
     // SAFETY: diagnostics holds diagnostics_len strings per the contract.
-    let pairs = unsafe { slice(wire.diagnostics, wire.diagnostics_len) };
+    let pairs: &'w [Str] = unsafe { items(wire.diagnostics, wire.diagnostics_len) };
     let mut diagnostics = BTreeMap::new();
     for [name, value] in pairs.as_chunks::<2>().0 {
-        diagnostics.insert(text(*name)?.to_string(), text(*value)?.to_string());
+        diagnostics.insert(text(name)?.to_string(), text(value)?.to_string());
     }
     event.diagnostics = diagnostics;
     Ok(event)
@@ -191,16 +198,4 @@ pub(super) fn view_of(event: &Event, texts: &Texts) -> Wire {
         diagnostics: texts.diagnostics.as_ptr(),
         diagnostics_len: texts.diagnostics.len(),
     }
-}
-
-/// `len` items at `items`, or none.
-///
-/// # Safety
-/// `items` holds `len` readable items, or `len` is 0.
-pub(super) unsafe fn slice<'a, T>(items: *const T, len: usize) -> &'a [T] {
-    if items.is_null() || len == 0 {
-        return &[];
-    }
-    // SAFETY: per the contract above.
-    unsafe { core::slice::from_raw_parts(items, len) }
 }

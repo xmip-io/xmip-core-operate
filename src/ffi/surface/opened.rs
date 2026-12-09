@@ -11,11 +11,11 @@ use abi::ffi::{Str, status};
 use abi::operate::remote::SignFn;
 use abi::operate::surface::Surface as Handle;
 
-use super::{hand, held};
+use super::{Held, hand};
 use crate::ffi::keeper::kept;
 use crate::ffi::remote::hosted_clock;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{scope_text, texts, with_held};
 use crate::surface::choice::Chosen;
 use crate::surface::choice::named::Named;
 use crate::surface::listener::ListenerSurface;
@@ -33,7 +33,7 @@ pub unsafe extern "C" fn xmip_surface_snapshot_v1(
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: per the contract above.
-        let Some(path) = (unsafe { scope_text(path) }) else {
+        let Some(path) = (unsafe { scope_text(&path) }) else {
             return status::MALFORMED;
         };
         let surface = Chosen::Snapshot(SnapshotSurface::new(PathBuf::from(path), hosted_clock()));
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn xmip_surface_local_v1(
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: per the contract above.
-        let Some(endpoint) = (unsafe { scope_text(endpoint) }) else {
+        let Some(endpoint) = (unsafe { scope_text(&endpoint) }) else {
             return status::MALFORMED;
         };
         let within = Duration::from_millis(u64::from(within));
@@ -86,10 +86,9 @@ pub unsafe extern "C" fn xmip_surface_remote_v1(
     out: *mut *mut Handle,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
+        let strings = [address, certificate, key, anchors];
         // SAFETY: per the contract above.
-        let Some([address, certificate, key, anchors]) =
-            (unsafe { crate::ffi::remote::texts([address, certificate, key, anchors]) })
-        else {
+        let Some([address, certificate, key, anchors]) = (unsafe { texts(&strings) }) else {
             return status::MALFORMED;
         };
         let named = Named {
@@ -125,10 +124,9 @@ pub unsafe extern "C" fn xmip_surface_remote_kept_v1(
     out: *mut *mut Handle,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
+        let strings = [address, certificate, anchors, keeper];
         // SAFETY: per the contract above.
-        let Some([address, certificate, anchors, keeper]) =
-            (unsafe { crate::ffi::remote::texts([address, certificate, anchors, keeper]) })
-        else {
+        let Some([address, certificate, anchors, keeper]) = (unsafe { texts(&strings) }) else {
             return status::MALFORMED;
         };
         let named = Named {
@@ -165,13 +163,13 @@ pub unsafe extern "C" fn xmip_surface_source_v1(
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        let Some(held) = (unsafe { held(surface) }) else {
-            return status::INVALID;
+        let told = |held: &Held| {
+            // SAFETY: per the contract above.
+            unsafe { refuse(&held.surface.source(), out, cap, out_len) };
+            status::OK
         };
         // SAFETY: per the contract above.
-        unsafe { refuse(&held.surface.source(), out, cap, out_len) };
-        status::OK
+        unsafe { with_held(surface, status::INVALID, told) }
     })
 }
 
@@ -183,13 +181,13 @@ pub unsafe extern "C" fn xmip_surface_source_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_answers_v1(surface: *const Handle, out: *mut u8) -> i32 {
     abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        let Some(held) = (unsafe { held(surface) }) else {
-            return status::INVALID;
+        let told = |held: &Held| {
+            // SAFETY: `out` is writable per the contract.
+            unsafe { *out = u8::from(held.surface.answers()) };
+            status::OK
         };
-        // SAFETY: `out` is writable per the contract.
-        unsafe { *out = u8::from(held.surface.answers()) };
-        status::OK
+        // SAFETY: per the contract above.
+        unsafe { with_held(surface, status::INVALID, told) }
     })
 }
 

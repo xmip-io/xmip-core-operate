@@ -6,7 +6,10 @@
 //!
 //! The list is `runtime::send_step`'s. This writes one list's JSON, once, for
 //! this process's nodes and for a read publication alike.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes the list where it was told"
+)]
 
 #[cfg(feature = "node")]
 use abi::ffi::Str;
@@ -17,10 +20,11 @@ use node::Scope;
 use observe::FailedMessages;
 use serde_json::{Value, json};
 
-use crate::ffi::publication::held;
+use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
-use crate::ffi::text::scope_text;
+use crate::ffi::text::texts;
+use crate::ffi::text::with_held;
 #[cfg(feature = "node")]
 use runtime::send_step::{FAILED_WINDOW, PortFigures, SendStep};
 
@@ -62,7 +66,8 @@ fn listed<'a>(failed: impl Iterator<Item = (&'a FailedMessages, Option<u64>)>) -
 /// this process at or beneath `node` (empty: all), read from Xmip Storage
 /// from the place `from` on in each Port's index of failed Messages, at
 /// most `most` (0: `send_step::FAILED_WINDOW`, a hundred) of each Port, as
-/// `runtime::send_step::SendStep::failed_messages` reads them.
+/// `runtime::send_step::SendStep::failed_messages` reads them; `XMIP_E_IO`
+/// with why where Xmip Storage did not answer.
 ///
 /// # Safety
 /// `node` and `port` point at their stated length of readable bytes; `out`
@@ -78,44 +83,29 @@ pub unsafe extern "C" fn xmip_failed_messages_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        failed_listed(node, port, from, most, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        let strings = [node, port];
+        // SAFETY: the caller upholds the header's contract on both strings.
+        let Some([node, port]) = (unsafe { texts(&strings) }) else {
+            return status::MALFORMED;
+        };
+        let most = if most == 0 {
+            u32::try_from(FAILED_WINDOW).unwrap_or(u32::MAX)
+        } else {
+            most
+        };
+        let (code, text) = match failed(node, port, from, most) {
+            Ok(failed) => (
+                status::OK,
+                listed(failed.iter().map(|(port, next)| (port, *next))),
+            ),
+            Err(failed) => (status::IO, failed),
+        };
+
+        // SAFETY: `out` and `out_len` per the contract.
+        unsafe { refuse(&text, out, cap, out_len) };
+        code
     })
-}
-
-/// [`xmip_failed_messages_v1`] within its guard.
-#[cfg(feature = "node")]
-unsafe fn failed_listed(
-    node: Str,
-    port: Str,
-    from: u64,
-    most: u32,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on both strings.
-    let texts = unsafe { (scope_text(node), scope_text(port)) };
-    let (Some(node), Some(port)) = texts else {
-        return status::MALFORMED;
-    };
-    let most = if most == 0 {
-        u32::try_from(FAILED_WINDOW).unwrap_or(u32::MAX)
-    } else {
-        most
-    };
-    let (code, text) = match failed(node, port, from, most) {
-        Ok(failed) => (
-            status::OK,
-            listed(failed.iter().map(|(port, next)| (port, *next))),
-        ),
-        Err(failed) => (status::IO, failed),
-    };
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
 }
 
 /// Each Port's page of failed Messages, as [`xmip_failed_messages_v1`]
@@ -168,29 +158,17 @@ pub unsafe extern "C" fn xmip_publication_failed_messages_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        publication_failed_messages(publication, out, cap, out_len)
-    })
-}
-
-/// [`xmip_publication_failed_messages_v1`] within its guard.
-unsafe fn publication_failed_messages(
-    publication: *const Handle,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
+    let carried = |read: &Read| {
+        let failed = read.publication.failed_messages.iter();
+        let text = listed(failed.map(|port| (port, None)));
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     };
-    let publication = &read.publication;
-    let text = listed(publication.failed_messages.iter().map(|port| (port, None)));
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(publication, status::INVALID, carried)
+    })
 }
 
 #[cfg(all(test, feature = "node"))]
@@ -226,7 +204,8 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let said: Value = serde_json::from_slice(&buffer[..length]).expect("JSON");
+        let said: Value =
+            serde_json::from_slice(&buffer[..length]).expect("the failed Messages should be JSON");
         assert_eq!(said["failed_messages"], json!([]));
 
         let port = FailedMessages {
@@ -250,7 +229,7 @@ mod tests {
         };
         let read: Value =
             serde_json::from_str(&listed([(&port, Some(3)), (&none_now, None)].into_iter()))
-                .expect("JSON");
+                .expect("a list of failed Messages should be JSON");
         let first = &read["failed_messages"][0];
         assert_eq!(first["send_port"], "Out");
         assert_eq!(first["count"], 3);

@@ -5,17 +5,49 @@
 //! snapshot asked to act, a local surface naming no node — and the node and
 //! Send Port a scope is at.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use abi::ffi::Str;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::Refusal;
 use crate::ffi::text::answer;
 use crate::surface::choice::named::Named;
 use crate::surface::choice::{self, Asked, Choice, Document, SurfaceLine};
 use crate::surface::failed_message_list::{FailedMessageList, port_at};
 use crate::surface::listener::{UNNAMED, local_refusal, remote_refusal};
 use crate::surface::snapshot::NOT_ACTED;
+
+/// The variables a host hands in place of this process's environment, each
+/// null where the host has none of that name.
+type Environment = BTreeMap<String, Option<String>>;
+
+/// How a surface is asked for: by the line, by the host's table, or by one
+/// cluster of its `Clusters`.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum How {
+    Line,
+    Host,
+    Cluster,
+}
+
+/// The surface asked for, as a host asks it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecidedAsked {
+    asked: How,
+    /// The cluster's place in the table's `Clusters`, where one is asked.
+    cluster: Option<usize>,
+    remote: Option<String>,
+    local: Option<String>,
+    snapshot: Option<String>,
+    kept: bool,
+    base: String,
+    environment: Option<Environment>,
+}
 
 /// The surface asked for, `input` saying how — `{"asked":"line"|"host"|
 /// "cluster","cluster":n,"remote","local","snapshot","kept","base"}` — over
@@ -39,30 +71,41 @@ pub unsafe extern "C" fn xmip_surface_decided_v1(
     // SAFETY: the caller's contract is this export's, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |input, table| {
-            let asked: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
-            let text = |name: &str| asked[name].as_str().map(str::to_string);
-            let base = PathBuf::from(text("base").unwrap_or_default());
-            let table = if table.trim().is_empty() {
-                toml::Table::new()
-            } else {
-                crate::document::table_of(table)?
-            };
-            let document = handed(Document::of(table, base), &asked["environment"]);
-            let how = match text("asked").as_deref() {
-                Some("host") => Asked::Host,
-                Some("cluster") => Asked::Cluster(
-                    usize::try_from(asked["cluster"].as_u64().unwrap_or(0)).unwrap_or(usize::MAX),
+            let asked: DecidedAsked = read(input)?;
+            let document = handed(
+                Document::of(table_of(table)?, PathBuf::from(asked.base)),
+                asked.environment,
+            );
+            let how = match asked.asked {
+                How::Host => Asked::Host,
+                How::Cluster => Asked::Cluster(
+                    asked
+                        .cluster
+                        .ok_or_else(|| Refusal::Malformed("missing field `cluster`".to_string()))?,
                 ),
-                _ => Asked::Stated(SurfaceLine {
-                    remote: text("remote"),
-                    local: text("local"),
-                    snapshot: text("snapshot"),
+                How::Line => Asked::Stated(SurfaceLine {
+                    remote: asked.remote,
+                    local: asked.local,
+                    snapshot: asked.snapshot,
                 }),
             };
-            let keeps = asked["kept"].as_bool().unwrap_or(false);
-            choice::decided(&how, &document, keeps).map(|choice| decided(&choice).to_string())
+            Ok(decided(&choice::decided(&how, &document, asked.kept)?).to_string())
         })
     }
+}
+
+/// The files a remote surface presents, as a host asks them checked: the
+/// paths themselves, or where its table is handed, what the table names
+/// them beneath.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamedAsked {
+    certificate: Option<String>,
+    key: Option<String>,
+    anchors: Option<String>,
+    kept: bool,
+    base: Option<String>,
+    environment: Option<Environment>,
 }
 
 /// The files a remote surface presents and trusts, checked: the input
@@ -86,21 +129,26 @@ pub unsafe extern "C" fn xmip_surface_named_v1(
     // SAFETY: the caller's contract is this export's, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |input, table| {
-            let asked: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
-            let keeps = asked["kept"].as_bool().unwrap_or(false);
+            let asked: NamedAsked = read(input)?;
             let named = if table.trim().is_empty() {
-                let path = |name: &str| asked[name].as_str().map(PathBuf::from);
-                Named::checked(path("certificate"), path("key"), path("anchors"), keeps)?
+                Named::checked(
+                    asked.certificate.map(PathBuf::from),
+                    asked.key.map(PathBuf::from),
+                    asked.anchors.map(PathBuf::from),
+                    asked.kept,
+                )?
             } else {
-                let base = PathBuf::from(asked["base"].as_str().unwrap_or_default());
-                let document = Document::of(crate::document::table_of(table)?, base);
-                handed(document, &asked["environment"]).identity_named(keeps)?
+                let base = asked
+                    .base
+                    .ok_or_else(|| Refusal::Malformed("missing field `base`".to_string()))?;
+                let document = Document::of(table_of(table)?, PathBuf::from(base));
+                handed(document, asked.environment).identity_named(asked.kept)?
             };
-            let shown = |path: &Option<PathBuf>| path.as_ref().map(|at| at.display().to_string());
+            let shown = |path: Option<&PathBuf>| path.map(|at| at.display().to_string());
             Ok(json!({
-                "certificate": shown(&named.certificate),
-                "key": shown(&named.key),
-                "anchors": shown(&named.anchors),
+                "certificate": shown(named.certificate.as_ref()),
+                "key": shown(named.key.as_ref()),
+                "anchors": shown(named.anchors.as_ref()),
                 "kept": named.kept,
             })
             .to_string())
@@ -108,19 +156,44 @@ pub unsafe extern "C" fn xmip_surface_named_v1(
     }
 }
 
-// `document` with the variables a host handed, an object of names and
-// texts, read in place of this process's environment; as it is where none
+/// `text` read as the JSON `T` is, or refused, naming what does not read.
+fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Refusal> {
+    serde_json::from_str(text).map_err(|unread| Refusal::Malformed(unread.to_string()))
+}
+
+/// The host's `[Xmip]` table as its own reader read it, none where it
+/// handed none.
+fn table_of(table: &str) -> Result<toml::Table, Refusal> {
+    if table.trim().is_empty() {
+        Ok(toml::Table::new())
+    } else {
+        Ok(crate::document::table_of(table)?)
+    }
+}
+
+// `document` with the variables a host handed, read in place of this
+// process's environment, each it has none of left out; as it is where none
 // was handed.
-fn handed(document: Document, environment: &Value) -> Document {
-    match environment.as_object() {
+fn handed(document: Document, environment: Option<Environment>) -> Document {
+    match environment {
         Some(variables) => document.with_environment(
             variables
-                .iter()
-                .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string())))
+                .into_iter()
+                .filter_map(|(name, value)| Some((name, value?)))
                 .collect(),
         ),
         None => document,
     }
+}
+
+/// What a list of failed Messages that is none says, as a surface asks it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnlistedAsked {
+    listed: bool,
+    failure: String,
+    scope: String,
+    source: String,
 }
 
 /// What a list of failed Messages that is none says, the input
@@ -140,14 +213,13 @@ pub unsafe extern "C" fn xmip_surface_unlisted_v1(
     // SAFETY: the caller's contract is this export's, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |input, _| {
-            let asked: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
-            let text = |name: &str| asked[name].as_str().unwrap_or_default().to_string();
+            let asked: UnlistedAsked = read(input)?;
             let list = FailedMessageList {
                 ports: Vec::new(),
-                listed: asked["listed"].as_bool().unwrap_or(false),
-                failure: text("failure"),
+                listed: asked.listed,
+                failure: asked.failure,
             };
-            Ok(list.unlisted_said(&text("scope"), &text("source")))
+            Ok(list.unlisted_said(&asked.scope, &asked.source))
         })
     }
 }

@@ -10,7 +10,11 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads a publication handle and the ids a surface lent, and writes the \
+              places where it was told"
+)]
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -18,8 +22,9 @@ use abi::ffi::{Str, status};
 use abi::operate::publication::{Publication as Handle, TopologyPlace};
 use observe::topology::layout::{Place, every_focus, layout};
 
-use crate::ffi::publication::{Read, fill_copied, held};
-use crate::ffi::text::scope_text;
+use crate::ffi::publication::Read;
+use crate::ffi::rule::fill_copied;
+use crate::ffi::text::{items, scope_text, with_held};
 use crate::wire::{wire_band, wire_column};
 
 /// Where each thing beneath `focus` stands — or only the `shown_len` ids
@@ -39,33 +44,39 @@ pub unsafe extern "C" fn xmip_publication_layout_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let laid_out = |read: &Read| {
+        // SAFETY: the caller's contract is this export's, passed on whole.
+        unsafe { publication_layout(read, &focus, (shown, shown_len), out, cap, out_len) }
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        publication_layout(publication, focus, (shown, shown_len), out, cap, out_len)
+        with_held(publication, status::INVALID, laid_out)
     })
 }
 
-/// [`xmip_publication_layout_v1`] within its guard.
+/// [`xmip_publication_layout_v1`] over the publication held, within its
+/// guard.
+///
+/// # Safety
+/// As [`xmip_publication_layout_v1`].
 unsafe fn publication_layout(
-    publication: *const Handle,
-    focus: Str,
+    read: &Read,
+    focus: &Str,
     (shown, shown_len): (*const Str, usize),
     out: *mut TopologyPlace,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
-    };
     // SAFETY: the caller upholds the header's contract on `focus`.
     let Some(focus) = (unsafe { scope_text(focus) }) else {
         return status::MALFORMED;
     };
-    let mut named = Vec::with_capacity(shown_len);
-    for at in 0..shown_len {
-        // SAFETY: `shown` has `shown_len` strings, each its stated length.
-        let Some(id) = (unsafe { scope_text(shown.add(at).read()) }) else {
+    // SAFETY: `shown` has `shown_len` strings per the contract.
+    let shown = unsafe { items(shown, shown_len) };
+    let mut named = Vec::with_capacity(shown.len());
+    for id in shown {
+        // SAFETY: each string points at its stated length.
+        let Some(id) = (unsafe { scope_text(id) }) else {
             return status::MALFORMED;
         };
         named.push(id);
@@ -128,17 +139,12 @@ mod tests {
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
     use crate::ffi::text::borrow;
+    use crate::ffi::text::lent as text;
     use abi::operate::publication::{LayoutFn, band, column};
 
     #[test]
     fn the_export_has_the_shape_the_binding_declares() {
         let _: LayoutFn = xmip_publication_layout_v1;
-    }
-
-    fn text(value: Str) -> String {
-        // SAFETY: the export promises `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
     }
 
     /// A Storage node and a receiving node read through the export stand as

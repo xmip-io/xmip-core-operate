@@ -7,17 +7,20 @@
 use abi::ffi::{Str, status};
 use abi::operate::surface::Surface as Handle;
 use abi::operate::words::outcome::{ASKED, REFUSED, TAKEN};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Held, held};
-use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use super::Held;
+use crate::Refusal;
+use crate::ffi::text::{object, scope_text, tell, with_held};
 use crate::surface::acted::{ActOutcome, Acted, ScopeAction};
 use crate::surface::choice::Chosen;
-use crate::surface::failed_message_list::FailedMessageList;
+use crate::surface::failed_message_list::{FailedMessageList, FailedPort};
 
 /// Read the surface and both texts, answer, and write the answer or the
-/// refusal: `XMIP_OK` with the answer, `XMIP_E_INVALID` with the refusal.
+/// refusal: `XMIP_OK` with the answer, the refusal with its own status
+/// (section 3); `XMIP_E_INVALID` for no handle and `XMIP_E_MALFORMED` for a
+/// text that is not UTF-8, nothing written.
 ///
 /// # Safety
 /// `surface` is a live handle; `input` and `argument` point at their stated
@@ -26,27 +29,54 @@ unsafe fn asking(
     surface: *const Handle,
     (input, argument): (Str, Str),
     (out, cap, out_len): (*mut u8, usize, *mut usize),
-    answering: impl FnOnce(&Held, &str, &str) -> Result<String, String>,
+    answering: impl FnOnce(&Held, &str, &str) -> Result<String, Refusal>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        let Some(held) = (unsafe { held(surface) }) else {
-            return status::INVALID;
+        let asked = |held: &Held| {
+            // SAFETY: per the contract above.
+            let (Some(input), Some(argument)) = (unsafe { scope_text(&input) }, unsafe {
+                scope_text(&argument)
+            }) else {
+                return status::MALFORMED;
+            };
+            // SAFETY: per the contract above.
+            unsafe { tell(answering(held, input, argument), out, cap, out_len) }
         };
         // SAFETY: per the contract above.
-        let (Some(input), Some(argument)) = (unsafe { scope_text(input) }, unsafe {
-            scope_text(argument)
-        }) else {
-            return status::MALFORMED;
-        };
-        let (code, text) = match answering(held, input, argument) {
-            Ok(answer) => (status::OK, answer),
-            Err(refusal) => (status::INVALID, refusal),
-        };
-        // SAFETY: per the contract above.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { with_held(surface, status::INVALID, asked) }
     })
+}
+
+/// `text` read as the JSON `T` is, or refused, naming what does not read.
+fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Refusal> {
+    serde_json::from_str(text).map_err(|unread| Refusal::Malformed(unread.to_string()))
+}
+
+/// A scope paused or resumed, as a surface asks it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlAsked {
+    scope: String,
+    action: String,
+    who: String,
+}
+
+/// The Messages that failed at or beneath a scope, a page of them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FailedAsked {
+    scope: String,
+    from: u64,
+    most: u32,
+}
+
+/// A secret set through a node: which node, its name and its kind.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretAsked {
+    node: String,
+    name: String,
+    kind: String,
 }
 
 /// An action of a type on objects of it (`xmip_operate.h` section 30;
@@ -124,22 +154,19 @@ pub unsafe extern "C" fn xmip_surface_control_v1(
             (input, argument),
             (out, cap, out_len),
             |held, input, _| {
-                let asked: Value =
-                    serde_json::from_str(input).map_err(|error| error.to_string())?;
-                let text = |name: &str| asked[name].as_str().unwrap_or_default().to_string();
-                let action = match text("action").as_str() {
+                let asked: ControlAsked = read(input)?;
+                let action = match asked.action.as_str() {
                     "pause" => ScopeAction::Pause,
                     "resume" => ScopeAction::Resume,
-                    _ => return Err("the action is pause or resume".to_string()),
+                    _ => return Err(Refusal::from("the action is pause or resume")),
                 };
-                let scope = text("scope");
                 let done = match &*held.surface {
-                    Chosen::Listener(node) => node.control_as(caller, &scope, action),
+                    Chosen::Listener(node) => node.control_as(caller, &asked.scope, action),
                     Chosen::Snapshot(snapshot) => crate::surface::OperatorSurface::control(
                         snapshot,
-                        &scope,
+                        &asked.scope,
                         action,
-                        &text("who"),
+                        &asked.who,
                     ),
                 };
                 let outcome = code(done.outcome);
@@ -176,12 +203,9 @@ pub unsafe extern "C" fn xmip_surface_failed_v1(
             (input, argument),
             (out, cap, out_len),
             |held, input, _| {
-                let asked: Value =
-                    serde_json::from_str(input).map_err(|error| error.to_string())?;
-                let scope = asked["scope"].as_str().unwrap_or_default();
-                let from = asked["from"].as_u64().unwrap_or(0);
-                let most = u32::try_from(asked["most"].as_u64().unwrap_or(0)).unwrap_or(u32::MAX);
-                let failed = held.surface.surface().failed_messages(scope, from, most);
+                let asked: FailedAsked = read(input)?;
+                let failed =
+                    held.surface.surface().failed_messages(&asked.scope, asked.from, asked.most);
                 Ok(listed(&failed).to_string())
             },
         )
@@ -257,22 +281,19 @@ pub unsafe extern "C" fn xmip_surface_set_secret_v1(
             (input, argument),
             (out, cap, out_len),
             |held, input, value| {
-                let asked: Value =
-                    serde_json::from_str(input).map_err(|error| error.to_string())?;
-                let text = |name: &str| asked[name].as_str().unwrap_or_default().to_string();
-                let given = (text("kind"), value);
+                let asked: SecretAsked = read(input)?;
                 let set = match &*held.surface {
                     Chosen::Listener(node) => node.set_secret_as(
                         caller,
-                        &text("node"),
-                        &text("name"),
-                        (&given.0, given.1),
+                        &asked.node,
+                        &asked.name,
+                        (&asked.kind, value),
                     ),
                     Chosen::Snapshot(snapshot) => crate::surface::OperatorSurface::set_secret(
                         snapshot,
-                        &text("node"),
-                        &text("name"),
-                        (&given.0, given.1),
+                        &asked.node,
+                        &asked.name,
+                        (&asked.kind, value),
                         "",
                     ),
                 };
@@ -299,25 +320,21 @@ const fn code(outcome: ActOutcome) -> i32 {
 /// A list of the Messages that failed as section 16's JSON, with whether it
 /// is one and why it was not answered.
 pub(crate) fn listed(failed: &FailedMessageList) -> Value {
-    let ports: Vec<Value> = failed
-        .ports
-        .iter()
-        .map(|port| {
-            json!({
-                "node": port.node,
-                "send_port": port.send_port,
-                "count": port.count,
-                "next": port.next,
-                "blocked": port.blocked,
-                "messages": port.messages.iter().map(|message| json!({
-                    "journey": message.journey,
-                    "sequence": message.sequence,
-                    "reason": message.reason,
-                })).collect::<Vec<_>>(),
-            })
+    let port = |port: &FailedPort| {
+        json!({
+            "node": port.node,
+            "send_port": port.send_port,
+            "count": port.count,
+            "next": port.next,
+            "blocked": port.blocked,
+            "messages": port.messages,
         })
-        .collect();
-    json!({ "failed_messages": ports, "listed": failed.listed, "failure": failed.failure })
+    };
+    object([
+        ("failed_messages", failed.ports.iter().map(port).collect()),
+        ("listed", json!(failed.listed)),
+        ("failure", json!(failed.failure)),
+    ])
 }
 
 /// How the surface stands, nothing asked of a node:

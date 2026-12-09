@@ -7,7 +7,10 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): each reads text a surface handed over and
 //! writes where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface hands over and writes where it was told"
+)]
 
 use abi::ffi::{Str, status};
 
@@ -27,7 +30,7 @@ use runtime::start::validate;
 pub unsafe extern "C" fn xmip_start_v1(path: Str) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: `path` points at its stated length, per the contract.
-        let Some(text) = (unsafe { scope_text(path) }) else {
+        let Some(text) = (unsafe { scope_text(&path) }) else {
             return status::MALFORMED;
         };
 
@@ -60,7 +63,7 @@ pub unsafe extern "C" fn xmip_validate_v1(
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on
         // `configuration`: its bytes are the caller's, alive for the call.
-        let Some(text) = (unsafe { scope_text(configuration) }) else {
+        let Some(text) = (unsafe { scope_text(&configuration) }) else {
             return status::MALFORMED;
         };
 
@@ -81,6 +84,7 @@ pub unsafe extern "C" fn xmip_validate_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi::text::borrow;
 
     #[test]
     fn both_exports_have_the_shape_the_binding_declares() {
@@ -100,10 +104,7 @@ mod tests {
              [send_locations.settings]\nnamed = \"{{message}}.edi\"\n",
             cluster.name
         );
-        let given = Str {
-            ptr: configuration.as_ptr(),
-            len: configuration.len(),
-        };
+        let given = borrow(&configuration);
         let mut report = vec![0u8; 4096];
         let mut needed = 0usize;
 

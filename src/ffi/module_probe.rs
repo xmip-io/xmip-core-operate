@@ -6,7 +6,11 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the path a surface handed over
 //! and writes its answer where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads the path a surface handed over and writes its answer where it was \
+              told"
+)]
 
 use abi::ffi::{Str, status};
 
@@ -30,7 +34,7 @@ pub unsafe extern "C" fn xmip_module_probe_v1(
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `library`:
         // its bytes are the caller's, alive for the call, and not freed.
-        let Some(library) = (unsafe { scope_text(library) }) else {
+        let Some(library) = (unsafe { scope_text(&library) }) else {
             return status::MALFORMED;
         };
 
@@ -66,7 +70,7 @@ mod tests {
 
         assert_eq!(code, status::OK);
         assert!(len <= out.len(), "the answer fits");
-        serde_json::from_slice(&out[..len]).expect("the answer is JSON")
+        serde_json::from_slice(&out[..len]).expect("the answer should be JSON")
     }
 
     #[test]

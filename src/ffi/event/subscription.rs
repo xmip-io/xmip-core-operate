@@ -8,7 +8,11 @@
 //! list's JSON, once, for this process's hub and for a read publication
 //! alike, the members of the cluster not heard beside the list (amendment
 //! 2026-10-02). It is not section 14, a node's Subscriptions.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes its answer where it was \
+              told"
+)]
 
 #[cfg(feature = "node")]
 use abi::ffi::Str;
@@ -23,10 +27,13 @@ use serde_json::{Value, json};
 #[cfg(feature = "node")]
 use xcluster::delivery::hub::Hub;
 
-use crate::ffi::publication::held;
-use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
-use crate::ffi::text::scope_text;
+use crate::Refusal;
+use crate::ffi::publication::Read;
+use crate::ffi::rule::refuse;
+use crate::ffi::text::with_held;
+#[cfg(feature = "node")]
+use crate::ffi::text::{scope_text, tell};
 
 /// A list of Event subscriptions, and the members not heard, as the header
 /// writes it.
@@ -73,30 +80,25 @@ pub unsafe extern "C" fn xmip_event_subscriptions_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_subscriptions(node, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `node`.
+        let Some(node) = (unsafe { scope_text(&node) }) else {
+            return status::MALFORMED;
+        };
+        let hub = Hub::process();
+        let text = listed(hub.standing(node).iter(), &hub.unheard());
+
+        // SAFETY: `out` and `out_len` per the contract.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     })
-}
-
-/// [`xmip_event_subscriptions_v1`] within its guard.
-#[cfg(feature = "node")]
-unsafe fn event_subscriptions(node: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `node`.
-    let Some(node) = (unsafe { scope_text(node) }) else {
-        return status::MALFORMED;
-    };
-    let hub = Hub::process();
-    let text = listed(hub.standing(node).iter(), &hub.unheard());
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
 }
 
 /// `xcluster::delivery::hub::Hub::act` on the process's hub, forwarded: the
 /// Event subscription type's action `action` (section 30; ADR-0052,
-/// amendment 2026-12-09), by its typed identifier.
+/// amendment 2026-12-09), by its typed identifier. `XMIP_E_INVALID` for no
+/// action an Event subscription takes, `XMIP_E_NOT_FOUND` where the hub
+/// refused it; the sentence in `said` either way.
 ///
 /// # Safety
 /// Every `Str` points at its stated length of readable bytes; `said` has room
@@ -111,56 +113,42 @@ pub unsafe extern "C" fn xmip_event_subscription_act_v1(
     said_cap: usize,
     said_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_subscription_act(id, action, who, said, said_cap, said_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `who`.
+        let Some(who) = (unsafe { scope_text(&who) }) else {
+            return status::MALFORMED;
+        };
+        // SAFETY: `said` and `said_len` per the contract.
+        unsafe { tell(acted(id, action, who), said, said_cap, said_len) }
     })
 }
 
-/// [`xmip_event_subscription_act_v1`] within its guard.
+/// The Event subscription `id` acted on by `action` as `who`, or why not.
 #[cfg(feature = "node")]
-unsafe fn event_subscription_act(
-    id: u64,
-    action: u32,
-    who: Str,
-    said: *mut u8,
-    said_cap: usize,
-    said_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract.
-    let Some(who) = (unsafe { scope_text(who) }) else {
-        return status::MALFORMED;
-    };
-    let declared = ActionId::from_wire(action)
+fn acted(id: u64, action: u32, who: &str) -> Result<String, Refusal> {
+    let act = ActionId::from_wire(action)
         .declared()
         .filter(|(of, _)| of.number == EVENT_SUBSCRIPTION.number)
-        .and_then(|(_, declared)| declared.act);
-    let (code, sentence) = match declared.ok_or_else(|| refused_action(action)) {
-        Err(refused) => (status::INVALID, refused),
-        Ok(act) => match Hub::process().act(id, act, who) {
-            Ok(done) => (status::OK, done),
-            Err(refused) => (status::NOT_FOUND, refused.to_string()),
-        },
-    };
-
-    // SAFETY: `said` and `said_len` per the contract.
-    unsafe { refuse(&sentence, said, said_cap, said_len) };
-    code
+        .and_then(|(_, declared)| declared.act)
+        .ok_or_else(|| refused_action(action))?;
+    Hub::process()
+        .act(id, act, who)
+        .map_err(|refused| Refusal::NotFound(refused.to_string()))
 }
 
 /// Why `action` is no action an Event subscription takes, naming its own.
 #[cfg(feature = "node")]
-fn refused_action(action: u32) -> String {
+fn refused_action(action: u32) -> Refusal {
     let named: Vec<&str> = EVENT_SUBSCRIPTION
         .actions
         .iter()
         .map(|one| one.name)
         .collect();
-    format!(
+    Refusal::Invalid(format!(
         "REFUSED: {action} is no action on {}; its actions are {}",
         EVENT_SUBSCRIPTION.called,
         named.join(", ")
-    )
+    ))
 }
 
 /// What a read publication carries of Event subscriptions.
@@ -175,33 +163,23 @@ pub unsafe extern "C" fn xmip_publication_event_subscriptions_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        publication_event_subscriptions(publication, out, cap, out_len)
-    })
-}
-
-/// [`xmip_publication_event_subscriptions_v1`] within its guard.
-unsafe fn publication_event_subscriptions(
-    publication: *const Handle,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
+    let carried = |read: &Read| {
+        let publication = &read.publication;
+        let text = listed(publication.event_subscriptions.iter(), &publication.unheard);
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     };
-    let publication = &read.publication;
-    let text = listed(publication.event_subscriptions.iter(), &publication.unheard);
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(publication, status::INVALID, carried)
+    })
 }
 
 #[cfg(all(test, feature = "node"))]
 mod tests {
+    use std::assert_matches;
+
     use xaudit::program_audit::ProgramAudit;
     use xevent::filter::Filter;
 
@@ -254,7 +232,7 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        serde_json::from_slice(&buffer[..length]).expect("JSON")
+        serde_json::from_slice(&buffer[..length]).expect("the hub's list should be JSON")
     }
 
     #[test]
@@ -266,21 +244,21 @@ mod tests {
         let asked = Filter::everything().beneath(&scope);
         let audit = ProgramAudit::new("xmip-runtime tests", Some(audit_file::FileSink::new(&*at)));
         let subscriber = super::super::crossing::subscriber(&asked, &audit)
-            .expect("the Party this process proves to be");
+            .expect("this process should prove the Party the policy allows");
         let subscription = Hub::process()
             .subscribe(subscriber, asked, 4)
-            .expect("allowed");
+            .expect("the policy should allow the subscription");
         let id = subscription.id();
         let find = || {
             listed_here(&node)["event_subscriptions"]
                 .as_array()
-                .expect("a list")
+                .expect("the hub should list its subscriptions")
                 .iter()
                 .find(|entry| entry["id"] == id)
                 .cloned()
         };
 
-        let entry = find().expect("listed");
+        let entry = find().expect("the subscription should be listed");
         assert_eq!(entry["node"], node.as_str());
         assert_eq!(entry["state"], "active");
         assert_eq!(entry["scope"], scope.as_str());
@@ -294,13 +272,16 @@ mod tests {
 
         let [pause, resume, remove] = [0, 1, 2].map(|n| EVENT_SUBSCRIPTION.actions[n].id.wire());
         assert_eq!(act(id, pause).0, status::OK);
-        assert_eq!(find().expect("listed")["state"], "paused");
+        assert_eq!(
+            find().expect("a paused subscription should stay listed")["state"],
+            "paused"
+        );
         assert_eq!(act(id, resume).0, status::OK);
         let (code, refusal) = act(id, 0x0004_0063);
         assert_eq!(code, status::INVALID);
         assert!(refusal.contains("Pause, Resume, Remove"), "{refusal}");
         assert_eq!(act(id, remove).0, status::OK);
-        assert!(find().is_none());
+        assert_matches!(find(), None);
         let (code, refusal) = act(id, pause);
         assert_eq!(code, status::NOT_FOUND);
         assert!(refusal.starts_with("REFUSED"), "{refusal}");
@@ -341,7 +322,8 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let list: Value = serde_json::from_slice(&buffer[..length]).expect("JSON");
+        let list: Value =
+            serde_json::from_slice(&buffer[..length]).expect("what a publication carries should be JSON");
         // SAFETY: as above.
         unsafe { xmip_publication_free_v1(handle) };
         assert_eq!(

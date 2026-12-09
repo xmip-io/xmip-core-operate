@@ -4,9 +4,12 @@
 //! remote build carries them, so the phone reads its document too.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
-//! (ADR-0050, amendment 2026-11-16): each reads the text a surface handed over
-//! and writes its answer where it was told.
-#![allow(unsafe_code)]
+//! (ADR-0050, amendment 2026-11-16).
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::Str;
 
@@ -29,7 +32,7 @@ pub unsafe extern "C" fn xmip_document_read_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            document::read(text)
+            Ok(document::read(text)?)
         })
     }
 }
@@ -49,7 +52,7 @@ pub unsafe extern "C" fn xmip_document_write_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |json, _| {
-            document::write(json)
+            Ok(document::write(json)?)
         })
     }
 }
@@ -67,7 +70,11 @@ pub unsafe extern "C" fn xmip_document_set_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe { answer(input, argument, out, cap, out_len, document::set) }
+    unsafe {
+        answer(input, argument, out, cap, out_len, |text, edit| {
+            Ok(document::set(text, edit)?)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -104,7 +111,10 @@ mod tests {
         };
 
         out.truncate(len);
-        (code, String::from_utf8(out).expect("UTF-8"))
+        (
+            code,
+            String::from_utf8(out).expect("the answer should be UTF-8"),
+        )
     }
 
     #[test]

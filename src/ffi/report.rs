@@ -6,12 +6,16 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the act and the arguments a
 //! surface handed over and writes its answer where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads the act and the arguments a surface hands over and writes its \
+              answer where it was told"
+)]
 
 use abi::ffi::{Str, status};
 
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::texts;
 use runtime::report::{self, Unanswered};
 
 /// `xmip_report_v1`: [`report::act`].
@@ -35,10 +39,10 @@ pub unsafe extern "C" fn xmip_report_v1(
 
 /// [`xmip_report_v1`] within its guard.
 unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
+    let strings = [act, arguments];
     // SAFETY: the caller upholds the header's contract on both strings:
     // their bytes are the caller's, alive for the call, and not freed here.
-    let read = [act, arguments].map(|text| unsafe { scope_text(text) });
-    let [Some(act), Some(arguments)] = read else {
+    let Some([act, arguments]) = (unsafe { texts(&strings) }) else {
         return status::MALFORMED;
     };
 
@@ -100,15 +104,16 @@ mod tests {
             )
         };
         assert_eq!((code, needed), (status::OK, buffer.len()));
-        let said = String::from_utf8(buffer).expect("UTF-8");
+        let said = String::from_utf8(buffer).expect("the list should be UTF-8");
         assert!(said.starts_with("{\"kinds\":["), "{said}");
-        let list: serde_json::Value = serde_json::from_str(&said).expect("JSON");
+        let list: serde_json::Value =
+            serde_json::from_str(&said).expect("the list should be JSON");
         let regulation = list["reports"]
             .as_array()
             .into_iter()
             .flatten()
             .find(|entry| entry["name"] == "Regulation")
-            .expect("the Regulation Report listed");
+            .expect("the Regulation Report should be listed");
         assert_eq!(
             regulation["parameter"]["choices"],
             serde_json::json!(REGULATIONS),
@@ -178,7 +183,7 @@ mod tests {
                 cluster.name
             ),
         )
-        .expect("written");
+        .expect("the node's configuration should be written");
         let arguments = serde_json::json!({
             "report": "Regulation", "parameter": "GDPR",
             "configuration": configuration.display().to_string(), "program": "xmip",
@@ -212,10 +217,11 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let file = xaudit::audit_store::stated(Some(&*folder)).expect("a file");
+        let file = xaudit::audit_store::stated(Some(&*folder))
+            .expect("the audit folder should state its file");
         let query = xaudit::audit_query::AuditQuery::from_pairs([("action", report::PROBED)])
-            .expect("a query");
-        let page = xaudit::audit_store::ask(&file, &query).expect("read");
+            .expect("the probe query should read");
+        let page = xaudit::audit_store::ask(&file, &query).expect("the audit should be asked");
         assert_eq!(
             page.matched, 1,
             "the length asked for is not a probe recorded"

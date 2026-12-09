@@ -9,6 +9,7 @@ use super::asked::{
 use super::tree::{xmip_figures_sum_v1, xmip_scope_relative_v1};
 use super::*;
 use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
+use crate::ffi::text::lent as text;
 
 #[test]
 fn the_exports_have_the_shapes_the_header_declares() {
@@ -39,15 +40,6 @@ fn received() -> String {
 
 fn sent() -> String {
     format!("{}/send/out", node())
-}
-
-fn text(value: Str) -> String {
-    if value.ptr.is_null() {
-        return String::new();
-    }
-    // SAFETY: the export promises `len` readable bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-    String::from_utf8(bytes.to_vec()).expect("UTF-8")
 }
 
 // An index of two records — fine at the receive Location, holding at the
@@ -143,9 +135,10 @@ fn a_built_index_answers_a_scope_by_its_records_places() {
 
     let test = configure::fixture::test_cluster();
     let absent = format!("{}/node/{}", test.scope(), test.absent());
-    let mut none = core::mem::MaybeUninit::<ScopePlaced>::uninit();
+    let mut unplaced = core::mem::MaybeUninit::<ScopePlaced>::uninit();
     // SAFETY: as above.
-    let missing = unsafe { xmip_scope_index_placed_v1(index, borrow(&absent), none.as_mut_ptr()) };
+    let missing =
+        unsafe { xmip_scope_index_placed_v1(index, borrow(&absent), unplaced.as_mut_ptr()) };
     assert_eq!(missing, status::NOT_FOUND);
 
     let mut facts = core::mem::MaybeUninit::<ScopeIndexFacts>::uninit();
@@ -254,7 +247,7 @@ fn an_index_lists_labels_measures_and_selects() {
         )
     };
     assert_eq!(refused, status::NOT_FOUND);
-    let said = String::from_utf8(out[..len].to_vec()).expect("UTF-8");
+    let said = String::from_utf8(out[..len].to_vec()).expect("a refusal should be UTF-8");
     assert!(
         said.starts_with("REFUSED  no scope matches") && said.ends_with("source SRC"),
         "{said}"
@@ -303,14 +296,16 @@ fn an_index_of_a_publication_keeps_the_order_its_records_are_handed_out() {
     // SAFETY: freed once; the index holds what it needs.
     unsafe { xmip_publication_free_v1(read) };
 
-    let held = unsafe { held(index) }.expect("an index");
-    let worst = held
-        .placed(&sent)
-        .and_then(|placed| placed.leaves.first().copied());
-    assert_eq!(
-        held.records()[worst.expect("a record") as usize].scope,
-        sent
-    );
+    let worst = |held: &Held| {
+        let tree = &held.0;
+        let place = tree
+            .placed(&sent)
+            .and_then(|placed| placed.leaves.first().copied());
+        place.map(|at| tree.records()[at as usize].scope.clone())
+    };
+    // SAFETY: a live index, freed below.
+    let worst = unsafe { with_held(index, None, worst) };
+    assert_eq!(worst, Some(sent));
     // SAFETY: freed once.
     unsafe { xmip_scope_index_free_v1(index) };
 }
@@ -331,7 +326,7 @@ fn a_scope_s_relatives_and_figures_summed_are_the_tree_s() {
             )
         };
         assert_eq!(code, status::OK);
-        String::from_utf8(out[..len].to_vec()).expect("UTF-8")
+        String::from_utf8(out[..len].to_vec()).expect("a relative should be UTF-8")
     };
     let test = configure::fixture::test_cluster();
     let (at, sent) = (node(), sent());

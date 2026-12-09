@@ -13,7 +13,10 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): the operating system's loader is called.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the library's entry point is named for Windows and calls the loader"
+)]
 
 use std::ffi::c_void;
 
@@ -34,7 +37,7 @@ unsafe extern "system" {
 ///
 /// Windows calls it under the loader lock; `GetModuleHandleExW` takes that
 /// lock again on the same thread, which is allowed, and loads nothing.
-#[allow(
+#[expect(
     non_snake_case,
     reason = "the name Windows calls a library's entry point by"
 )]
@@ -77,16 +80,16 @@ mod tests {
 
     /// Load `name`, pin it or not, free it: whether it is still mapped.
     fn mapped_after_free(name: &str, pinned: bool) -> bool {
-        let name = codec::wide::encode(name).expect("a library's name");
-        assert!(!loaded(&name), "the test's library is loaded already");
+        let name = codec::wide::encode(name).expect("a library's name should encode");
+        assert!(!loaded(&name), "the test's library should not be loaded yet");
         // SAFETY: a system library by a null-terminated name, freed once.
         let module = unsafe { LoadLibraryW(name.as_ptr()) };
-        assert!(!module.is_null(), "the system library loads");
+        assert!(!module.is_null(), "the system library should load");
         if pinned {
-            assert!(stay_resident(module), "pinned");
+            assert!(stay_resident(module), "the library should pin");
         }
         // SAFETY: the handle LoadLibraryW returned, freed once.
-        assert_ne!(unsafe { FreeLibrary(module) }, 0);
+        assert_ne!(unsafe { FreeLibrary(module) }, 0, "the library should free");
         loaded(&name)
     }
 
@@ -94,10 +97,13 @@ mod tests {
     fn a_pinned_library_stays_mapped_after_it_is_freed() {
         // Two system libraries nothing in a test loads: one freed as it is,
         // proving freeing unmaps, and one pinned first, as the runtime is.
-        assert!(!mapped_after_free("mscms.dll", false), "freeing unmaps");
+        assert!(
+            !mapped_after_free("mscms.dll", false),
+            "a freed library should unmap"
+        );
         assert!(
             mapped_after_free("winmm.dll", true),
-            "a pinned library stays"
+            "a pinned library should stay mapped"
         );
     }
 }

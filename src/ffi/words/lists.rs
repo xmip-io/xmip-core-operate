@@ -2,15 +2,22 @@
 //! the list a surface handed over — the very JSON sections 14, 15 and 16
 //! hand it — and the words a row of it shows: `operate::surface`'s three
 //! queries and `list_order`, the one order every surface sorts by.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads the texts a surface handed over and writes its answer where it \
+              was told"
+)]
+
+mod entry;
 
 use abi::ffi::{Str, status};
 use abi::operate::words::{list, list_word};
-use observe::{
-    DeadMessage, EventSubscription, PauseState, Subscription, Unheard, WorkProcessInstances,
-};
+use observe::{DeadMessage, EventSubscription, Subscription, WorkProcessInstances};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
+use self::entry::Listed;
+use crate::Refusal;
 use crate::ffi::rule::fill;
 use crate::ffi::text::answer;
 use crate::surface::dead_message_query::{self, DeadMessageQuery};
@@ -27,8 +34,9 @@ use crate::surface::subscription_query::{self, SubscriptionQuery};
 /// the order asked, `"ordered"`, every one chosen as its Work Process's
 /// place and its own, in that order, and the `"column"` and whether
 /// `"descending"`, each column's own direction where none is asked;
-/// `XMIP_E_INVALID` with the REFUSED
-/// sentence of a column or an order the list does not take.
+/// `XMIP_E_INVALID` with the REFUSED sentence of a column or an order the
+/// list does not take, `XMIP_E_MALFORMED` where the list or the query does
+/// not read as JSON of its shape.
 ///
 /// # Safety
 /// Both texts readable for their lengths; `out` has room for `cap` bytes;
@@ -45,71 +53,95 @@ pub unsafe extern "C" fn xmip_list_query_v1(
     // SAFETY: the caller's contract is `answer`'s, passed on whole.
     unsafe {
         answer(entries, query, out, cap, out_len, |entries, query| {
-            let entries: Value = serde_json::from_str(entries)
-                .map_err(|failure| format!("the list is not JSON: {failure}"))?;
-            let query: Value = serde_json::from_str(if query.is_empty() { "{}" } else { query })
-                .map_err(|failure| format!("the query is not JSON: {failure}"))?;
-            chosen(which, &entries, &query).map(|answer| answer.to_string())
+            let entries: Listed = serde_json::from_str(entries).map_err(|failure| {
+                Refusal::Malformed(format!("the list is not JSON: {failure}"))
+            })?;
+            let query: Query = serde_json::from_str(if query.is_empty() { "{}" } else { query })
+                .map_err(|failure| {
+                    Refusal::Malformed(format!("the query is not JSON: {failure}"))
+                })?;
+            Ok(chosen(which, entries, query)?.to_string())
         })
     }
 }
 
-fn chosen(which: i32, entries: &Value, query: &Value) -> Result<Value, String> {
-    let text = |key: &str| query[key].as_str().map(str::to_string);
+/// What a query asks, each member left out where it asks nothing of it; a
+/// member no list's query takes is refused.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Query {
+    pattern: Option<String>,
+    location: Option<String>,
+    name: Option<String>,
+    id: Option<u64>,
+    message: Option<String>,
+    work_process: Option<String>,
+    instance: Option<String>,
+    sort: Option<String>,
+    order: Option<String>,
+}
+
+fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
     match which {
         list::SUBSCRIPTIONS => {
             let asked = SubscriptionQuery {
-                pattern: text("pattern"),
-                location: text("location"),
-                name: text("name"),
-                sort: text("sort"),
-                order: text("order"),
+                pattern: query.pattern,
+                location: query.location,
+                name: query.name,
+                sort: query.sort,
+                order: query.order,
             };
-            Ok(json!({ "places": asked.places(&each(entries, "subscriptions", subscription))? }))
+            let subscriptions: Vec<Subscription> =
+                entries.subscriptions.into_iter().map(Subscription::from).collect();
+            Ok(json!({ "places": asked.places(&subscriptions)? }))
         }
         list::EVENT_SUBSCRIPTIONS => {
             let asked = EventSubscriptionQuery {
-                pattern: text("pattern"),
-                location: text("location"),
-                id: query["id"].as_u64(),
-                sort: text("sort"),
-                order: text("order"),
+                pattern: query.pattern,
+                location: query.location,
+                id: query.id,
+                sort: query.sort,
+                order: query.order,
             };
-            let subscriptions = each(entries, "event_subscriptions", event_subscription);
+            let subscriptions: Vec<EventSubscription> = entries
+                .event_subscriptions
+                .into_iter()
+                .map(EventSubscription::from)
+                .collect();
+            let unheard: Vec<observe::Unheard> =
+                entries.unheard.into_iter().map(observe::Unheard::from).collect();
             Ok(json!({
                 "places": asked.places(&subscriptions)?,
-                "unheard": asked.unheard_places(&each(entries, "unheard", unheard)),
+                "unheard": asked.unheard_places(&unheard),
             }))
         }
         list::DEAD_MESSAGES => {
             let asked = DeadMessageQuery {
-                pattern: text("pattern"),
-                location: text("location"),
-                message: text("message"),
-                sort: text("sort"),
-                order: text("order"),
+                pattern: query.pattern,
+                location: query.location,
+                message: query.message,
+                sort: query.sort,
+                order: query.order,
             };
-            Ok(json!({ "places": asked.places(&each(entries, "dead_messages", dead_message))? }))
+            let dead: Vec<DeadMessage> =
+                entries.dead_messages.into_iter().map(DeadMessage::from).collect();
+            Ok(json!({ "places": asked.places(&dead)? }))
         }
         list::INSTANCES => {
             let asked = InstanceQuery {
-                location: text("location"),
-                work_process: text("work_process"),
-                instance: text("instance"),
-                sort: text("sort"),
-                order: text("order"),
+                location: query.location,
+                work_process: query.work_process,
+                instance: query.instance,
+                sort: query.sort,
+                order: query.order,
             };
             // Each entry keeps its place: one that does not read is read as
             // an empty one, never dropped, so no place after it shifts.
-            let lists: Vec<WorkProcessInstances> = entries["work_process_instances"]
-                .as_array()
-                .map(|lists| {
-                    lists
-                        .iter()
-                        .map(|list| serde_json::from_value(list.clone()).unwrap_or_default())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let lists: Vec<WorkProcessInstances> = entries
+                .work_process_instances
+                .into_iter()
+                .map(|list| serde_json::from_value(list).unwrap_or_default())
+                .collect();
             // Every Instance chosen in the order asked, and each Work Process's
             // in that order too.
             let sorted = asked.order()?;
@@ -133,7 +165,9 @@ fn chosen(which: i32, entries: &Value, query: &Value) -> Result<Value, String> {
                 "descending": sorted.descending,
             }))
         }
-        _ => Err(format!("{which} is no list of section 28.3")),
+        _ => Err(Refusal::Invalid(format!(
+            "{which} is no list of section 28.3"
+        ))),
     }
 }
 
@@ -207,111 +241,12 @@ pub unsafe extern "C" fn xmip_list_words_v1(
                 })
                 .to_string()),
                 list_word::UNHEARD_LINE => Ok(event_subscription_query::said_by(first, second)),
-                _ => Err(format!("{which} is no word of section 28.3")),
+                _ => Err(Refusal::Invalid(format!(
+                    "{which} is no word of section 28.3"
+                ))),
             },
         )
     }
-}
-
-// The entries of the array `key` of `list`, each read by `read`.
-fn each<T>(list: &Value, key: &str, read: fn(&Value) -> T) -> Vec<T> {
-    list[key]
-        .as_array()
-        .map(|entries| entries.iter().map(read).collect())
-        .unwrap_or_default()
-}
-
-fn text(entry: &Value, key: &str) -> String {
-    entry[key].as_str().unwrap_or_default().to_string()
-}
-
-fn number(entry: &Value, key: &str) -> u64 {
-    entry[key].as_u64().unwrap_or(0)
-}
-
-fn moment(entry: &Value, key: &str) -> i64 {
-    entry[key].as_i64().unwrap_or(0)
-}
-
-fn subscription(entry: &Value) -> Subscription {
-    Subscription {
-        node: text(entry, "node"),
-        name: text(entry, "name"),
-        application: text(entry, "application"),
-        filter: text(entry, "filter"),
-        destination: text(entry, "destination"),
-        send_ports: entry["send_ports"]
-            .as_array()
-            .map(|ports| {
-                ports
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default(),
-        file: text(entry, "file"),
-        configuration: text(entry, "configuration"),
-        state: PauseState::read(&text(entry, "state")),
-        by: text(entry, "by"),
-        picked_up: number(entry, "picked_up"),
-        held: number(entry, "held"),
-        since_unix_nanos: moment(entry, "since_unix_nanos"),
-    }
-}
-
-fn event_subscription(entry: &Value) -> EventSubscription {
-    EventSubscription {
-        node: text(entry, "node"),
-        id: number(entry, "id"),
-        subscriber: text(entry, "subscriber"),
-        party: text(entry, "party"),
-        action: text(entry, "action"),
-        scope: text(entry, "scope"),
-        state: PauseState::read(&text(entry, "state")),
-        queued: number(entry, "queued"),
-        capacity: number(entry, "capacity"),
-        delivered: number(entry, "delivered"),
-        missed: number(entry, "missed"),
-        since_unix_nanos: moment(entry, "since_unix_nanos"),
-    }
-}
-
-fn unheard(entry: &Value) -> Unheard {
-    Unheard {
-        by: text(entry, "by"),
-        node: text(entry, "node"),
-        since_unix_nanos: moment(entry, "since_unix_nanos"),
-        why: text(entry, "why"),
-    }
-}
-
-fn dead_message(entry: &Value) -> DeadMessage {
-    let pairs = |key: &str| -> Vec<[String; 2]> {
-        entry[key]
-            .as_array()
-            .map(|pairs| {
-                pairs
-                    .iter()
-                    .map(|pair| [text_at(pair, 0), text_at(pair, 1)])
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    DeadMessage {
-        node: text(entry, "node"),
-        message: text(entry, "message"),
-        sequence: number(entry, "sequence"),
-        location: text(entry, "location"),
-        received_unix_nanos: moment(entry, "received_unix_nanos"),
-        validation: pairs("validation"),
-        promoted: pairs("promoted"),
-        declines: pairs("declines"),
-    }
-}
-
-fn text_at(pair: &Value, at: usize) -> String {
-    pair[at].as_str().unwrap_or_default().to_string()
 }
 
 #[cfg(test)]
@@ -326,6 +261,14 @@ mod tests {
         let _: SentenceFn = xmip_list_words_v1;
     }
 
+    fn chosen_of(which: i32, entries: &Value, query: &Value) -> Result<Value, Refusal> {
+        chosen(
+            which,
+            serde_json::from_value(entries.clone()).expect("the list should read"),
+            serde_json::from_value(query.clone()).expect("the query should read"),
+        )
+    }
+
     #[test]
     fn a_list_is_chosen_and_ordered_by_place_or_refused_in_words() {
         let test = configure::fixture::test_cluster();
@@ -336,7 +279,8 @@ mod tests {
             { "node": a, "name": "Audit", "state": "active", "held": 2 },
         ]});
 
-        let ordinal = chosen(list::SUBSCRIPTIONS, &entries, &json!({})).expect("chosen");
+        let ordinal = chosen_of(list::SUBSCRIPTIONS, &entries, &json!({}))
+            .expect("every Subscription should be chosen");
         assert_eq!(
             ordinal["places"],
             json!([2, 0, 1]),
@@ -344,7 +288,8 @@ mod tests {
         );
 
         let held = json!({ "sort": "held", "order": "descending", "location": a });
-        let held = chosen(list::SUBSCRIPTIONS, &entries, &held).expect("chosen");
+        let held = chosen_of(list::SUBSCRIPTIONS, &entries, &held)
+            .expect("the node's Subscriptions should be chosen");
         assert_eq!(held["places"], json!([1, 2]));
 
         let instances = json!({ "work_process_instances": [
@@ -357,7 +302,8 @@ mod tests {
                 { "instance": "b", "state": "waiting", "started_unix_nanos": 5_000_000_000_i64 },
             ]},
         ]});
-        let newest = chosen(list::INSTANCES, &instances, &json!({})).expect("chosen");
+        let newest = chosen_of(list::INSTANCES, &instances, &json!({}))
+            .expect("every Instance should be chosen");
         assert_eq!(
             newest["ordered"],
             json!([[1, 0], [0, 0], [0, 1]]),
@@ -369,16 +315,29 @@ mod tests {
             (&json!("started"), &json!(true))
         );
         let by_name = json!({ "sort": "name", "location": a });
-        let by_name = chosen(list::INSTANCES, &instances, &by_name).expect("chosen");
+        let by_name = chosen_of(list::INSTANCES, &instances, &by_name)
+            .expect("the node's Instances should be chosen");
         assert_eq!(by_name["ordered"], json!([[0, 1], [0, 0]]));
 
-        let refused = chosen(list::SUBSCRIPTIONS, &entries, &json!({ "sort": "colour" }));
+        let refused = chosen_of(list::SUBSCRIPTIONS, &entries, &json!({ "sort": "colour" }))
+            .expect_err("a column the list does not have should be refused");
         assert_eq!(
-            refused,
-            Err(format!(
-                "REFUSED: 'colour' is no column; the columns are {}.",
-                subscription_query::COLUMNS.join(", ")
-            ))
+            (refused.status(), refused.to_string()),
+            (
+                status::INVALID,
+                format!(
+                    "REFUSED: 'colour' is no column; the columns are {}.",
+                    subscription_query::COLUMNS.join(", ")
+                )
+            )
         );
+    }
+
+    #[test]
+    fn a_query_naming_what_no_list_takes_is_refused_by_name() {
+        let refused = serde_json::from_str::<Query>(r#"{"colour":"green"}"#)
+            .err()
+            .expect("an unknown member should be refused");
+        assert!(refused.to_string().contains("colour"), "{refused}");
     }
 }

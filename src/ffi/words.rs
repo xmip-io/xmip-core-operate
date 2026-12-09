@@ -11,8 +11,7 @@
 //! (`lists`).
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
-//! (ADR-0050, amendment 2026-11-16).
-#![allow(unsafe_code)]
+//! (ADR-0050, amendment 2026-11-16); each file below lowers the lint itself.
 
 pub mod cluster;
 pub mod lists;

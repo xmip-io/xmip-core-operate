@@ -4,7 +4,11 @@
 //! the kind a stage counts are `observe::Counted`'s, and what its figure
 //! means `observe::Figure`'s. Forwarded, one call into the owner per export,
 //! and no rule of its own (`super`).
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "a surface hands over the words and entries each rule reads and where to write its \
+              answer"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::HealthEntry;
@@ -75,7 +79,7 @@ pub unsafe extern "C" fn xmip_health_named_v1(word: Str, out: *mut i32) -> i32 {
 /// [`xmip_health_named_v1`] within its guard.
 unsafe fn health_named(word: Str, out: *mut i32) -> i32 {
     // SAFETY: the caller upholds the header's contract on `word`.
-    let Some(word) = (unsafe { scope_text(word) }) else {
+    let Some(word) = (unsafe { scope_text(&word) }) else {
         return status::MALFORMED;
     };
     let Some(health) = Health::named(word) else {
@@ -156,7 +160,7 @@ pub unsafe extern "C" fn xmip_stage_counted_v1(stage: Str, out: *mut i32) -> i32
 /// [`xmip_stage_counted_v1`] within its guard.
 unsafe fn stage_counted(stage: Str, out: *mut i32) -> i32 {
     // SAFETY: the caller upholds the header's contract on `stage`.
-    let Some(word) = (unsafe { scope_text(stage) }) else {
+    let Some(word) = (unsafe { scope_text(&stage) }) else {
         return status::MALFORMED;
     };
     let Some(stage) = ::node::Stage::named(word) else {
@@ -204,7 +208,7 @@ unsafe fn health_order(entries: *const HealthEntry, len: usize, out_order: *mut 
             return status::INVALID;
         };
         // SAFETY: the caller upholds the header's contract on each scope.
-        let Some(scope) = (unsafe { scope_text(entry.scope) }) else {
+        let Some(scope) = (unsafe { scope_text(&entry.scope) }) else {
             return status::MALFORMED;
         };
 
@@ -227,17 +231,7 @@ mod tests {
     use super::*;
     use abi::operate::health;
 
-    /// Read a `Str` an export handed back.
-    fn text(value: Str) -> String {
-        if value.ptr.is_null() {
-            return String::new();
-        }
-
-        // SAFETY: the export promises `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
-    }
+    use crate::ffi::text::lent as text;
 
     fn entry(health: i32, severity: u8, scope: &str) -> HealthEntry {
         HealthEntry {

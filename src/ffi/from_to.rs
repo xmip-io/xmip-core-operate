@@ -7,20 +7,25 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads a publication handle and a scope, and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::publication::Publication as Handle;
 use observe::topology::from_to::from_to;
 
-use crate::ffi::publication::held;
+use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{scope_text, with_held};
 
 /// The from and to of `scope` in a read publication, as JSON: `from` and
 /// `to` in words, `hops` in path order — each its `kind`, `name`, `node`
 /// and `transport` — and `unrouted`, what a Dead Message Queue entry's to
-/// says.
+/// says. `XMIP_E_INTERNAL` with why where the answer did not write as JSON,
+/// a defect.
 ///
 /// # Safety
 /// `publication` is a live handle; `scope` points at its stated length of
@@ -33,33 +38,27 @@ pub unsafe extern "C" fn xmip_publication_from_to_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let told = |read: &Read| {
+        // SAFETY: the caller upholds the header's contract on `scope`.
+        let Some(scope) = (unsafe { scope_text(&scope) }) else {
+            return status::MALFORMED;
+        };
+        let found = from_to(read.snapshot(), read.publication.topology.as_ref(), scope);
+        let (code, text) = match serde_json::to_string(&found) {
+            Ok(text) => (status::OK, text),
+            Err(failure) => (
+                status::INTERNAL,
+                format!("the from and to of {scope} did not write as JSON: {failure}"),
+            ),
+        };
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        code
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        publication_from_to(publication, scope, out, cap, out_len)
+        with_held(publication, status::INVALID, told)
     })
-}
-
-/// [`xmip_publication_from_to_v1`] within its guard.
-unsafe fn publication_from_to(
-    publication: *const Handle,
-    scope: Str,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
-    };
-    // SAFETY: the caller upholds the header's contract on `scope`.
-    let Some(scope) = (unsafe { scope_text(scope) }) else {
-        return status::MALFORMED;
-    };
-    let found = from_to(read.snapshot(), read.publication.topology.as_ref(), scope);
-    let text = serde_json::to_string(&found).unwrap_or_default();
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
 }
 
 #[cfg(test)]
@@ -127,7 +126,8 @@ mod tests {
         // SAFETY: the handle is this test's own, freed once.
         unsafe { xmip_publication_free_v1(handle) };
         assert_eq!(code, status::OK);
-        let found: Value = serde_json::from_slice(&buffer[..length]).expect("JSON");
+        let found: Value =
+            serde_json::from_slice(&buffer[..length]).expect("a from and to should be JSON");
         assert_eq!(found["from"], "In [".to_string() + &receiving + "]");
         assert_eq!(found["to"], "RX-Party 1 over file");
         assert_eq!(found["unrouted"], "no Subscription");
@@ -137,7 +137,7 @@ mod tests {
         );
         let kinds: Vec<&str> = found["hops"]
             .as_array()
-            .expect("hops")
+            .expect("a from and to should list its hops")
             .iter()
             .filter_map(|hop| hop["kind"].as_str())
             .collect();

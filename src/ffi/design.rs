@@ -3,9 +3,12 @@
 //! The exports only: what each does is `crate::design`'s.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
-//! (ADR-0050, amendment 2026-11-16): each reads the text a surface handed over
-//! and writes its answer where it was told.
-#![allow(unsafe_code)]
+//! (ADR-0050, amendment 2026-11-16).
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::Str;
 
@@ -28,7 +31,7 @@ pub unsafe extern "C" fn xmip_cluster_views_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            design::views(text)
+            Ok(design::views(text)?)
         })
     }
 }
@@ -48,7 +51,7 @@ pub unsafe extern "C" fn xmip_filter_structure_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            design::filter_structure(text)
+            Ok(design::filter_structure(text)?)
         })
     }
 }
@@ -68,7 +71,7 @@ pub unsafe extern "C" fn xmip_filter_text_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |text, _| {
-            design::filter_text(text)
+            Ok(design::filter_text(text)?)
         })
     }
 }
@@ -86,7 +89,11 @@ pub unsafe extern "C" fn xmip_cluster_edit_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe { answer(input, argument, out, cap, out_len, design::edit) }
+    unsafe {
+        answer(input, argument, out, cap, out_len, |cluster, edit| {
+            Ok(design::edit(cluster, edit)?)
+        })
+    }
 }
 
 /// `xmip_cluster_slices_v1`: [`design::slices`].
@@ -102,7 +109,11 @@ pub unsafe extern "C" fn xmip_cluster_slices_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe { answer(input, argument, out, cap, out_len, design::slices) }
+    unsafe {
+        answer(input, argument, out, cap, out_len, |cluster, node| {
+            Ok(design::slices(cluster, node)?)
+        })
+    }
 }
 
 /// `xmip_cluster_signed_slice_v1`: [`design::signed_slice`].
@@ -118,11 +129,17 @@ pub unsafe extern "C" fn xmip_cluster_signed_slice_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe { answer(input, argument, out, cap, out_len, design::signed_slice) }
+    unsafe {
+        answer(input, argument, out, cap, out_len, |cluster, asked| {
+            Ok(design::signed_slice(cluster, asked)?)
+        })
+    }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi::text::borrow;
     use abi::ffi::status;
 
     #[test]
@@ -137,13 +154,6 @@ mod tests {
         let _: abi::operate::design::DesignFn = xmip_cluster_signed_slice_v1;
     }
 
-    fn text(value: &str) -> Str {
-        Str {
-            ptr: value.as_ptr(),
-            len: value.len(),
-        }
-    }
-
     #[test]
     fn an_answer_is_written_whole_and_a_refusal_says_why() {
         let filter = "exists Urgent";
@@ -152,8 +162,8 @@ mod tests {
         // SAFETY: a null buffer of capacity 0 asks for the length only.
         let code = unsafe {
             xmip_filter_structure_v1(
-                text(filter),
-                text(""),
+                borrow(filter),
+                borrow(""),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -165,23 +175,23 @@ mod tests {
         // SAFETY: `buffer` has room for `needed` bytes.
         let code = unsafe {
             xmip_filter_structure_v1(
-                text(filter),
-                text(""),
+                borrow(filter),
+                borrow(""),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut needed,
             )
         };
         assert_eq!(code, status::OK);
-        let said = String::from_utf8(buffer).expect("UTF-8");
+        let said = String::from_utf8(buffer).expect("the answer should be UTF-8");
         assert!(said.contains("\"operator\":\"exists\""), "{said}");
 
         let mut refusal = vec![0u8; 256];
         // SAFETY: `refusal` has room for 256 bytes.
         let code = unsafe {
             xmip_filter_structure_v1(
-                text("not a filter"),
-                text(""),
+                borrow("not a filter"),
+                borrow(""),
                 refusal.as_mut_ptr(),
                 refusal.len(),
                 &raw mut needed,
@@ -218,8 +228,8 @@ mod tests {
         // SAFETY: a null buffer of capacity 0, and a writable length.
         let code = unsafe {
             export(
-                text("x"),
-                text(""),
+                borrow("x"),
+                borrow(""),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,

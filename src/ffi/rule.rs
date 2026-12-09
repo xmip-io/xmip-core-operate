@@ -22,8 +22,11 @@
 //! be called from any thread, before any node started.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
-//! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+//! (ADR-0050, amendment 2026-11-16).
+#![expect(
+    unsafe_code,
+    reason = "a surface hands over the texts each rule reads and where to write its answer"
+)]
 
 pub mod health;
 pub mod node;
@@ -58,6 +61,27 @@ pub(crate) unsafe fn fill<'a>(
         // SAFETY: `out_len` is writable per the contract, and not null.
         unsafe { *out_len = count };
     }
+}
+
+/// The header's fill shape over values already laid out: up to `cap` of
+/// `items` copied into `out`, their true count in `out_len`.
+///
+/// # Safety
+/// `out` is null or has room for `cap` entries; `out_len` is writable.
+pub(crate) unsafe fn fill_copied<T: Copy>(
+    items: &[T],
+    out: *mut T,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if cap > 0 && !out.is_null() {
+        // SAFETY: `out` has room for `cap` entries and at most `cap` are
+        // copied, from a slice that is not `out`.
+        unsafe { core::ptr::copy_nonoverlapping(items.as_ptr(), out, items.len().min(cap)) };
+    }
+    // SAFETY: `out_len` is writable per the contract.
+    unsafe { *out_len = items.len() };
+    status::OK
 }
 
 /// A refusal sentence written as UTF-8 into the caller's buffer, its true
@@ -109,8 +133,8 @@ pub unsafe extern "C" fn xmip_scope_contains_v1(
 /// [`xmip_scope_contains_v1`] within its guard.
 unsafe fn scope_contains(scope: Str, candidate: Str, out_contains: *mut u8) -> i32 {
     // SAFETY: the caller upholds the header's contract on both.
-    let (Some(scope), Some(candidate)) = (unsafe { scope_text(scope) }, unsafe {
-        scope_text(candidate)
+    let (Some(scope), Some(candidate)) = (unsafe { scope_text(&scope) }, unsafe {
+        scope_text(&candidate)
     }) else {
         return status::MALFORMED;
     };
@@ -144,8 +168,8 @@ pub unsafe extern "C" fn xmip_scope_matches_v1(
 /// [`xmip_scope_matches_v1`] within its guard.
 unsafe fn scope_matches(candidate: Str, pattern: Str, out_matches: *mut u8) -> i32 {
     // SAFETY: the caller upholds the header's contract on both.
-    let (Some(candidate), Some(pattern)) = (unsafe { scope_text(candidate) }, unsafe {
-        scope_text(pattern)
+    let (Some(candidate), Some(pattern)) = (unsafe { scope_text(&candidate) }, unsafe {
+        scope_text(&pattern)
     }) else {
         return status::MALFORMED;
     };
@@ -176,7 +200,7 @@ pub unsafe extern "C" fn xmip_scope_parts_v1(
 /// [`xmip_scope_parts_v1`] within its guard.
 unsafe fn scope_parts(scope: Str, out: *mut Str, cap: usize, out_len: *mut usize) -> i32 {
     // SAFETY: the caller upholds the header's contract on `scope`.
-    let Some(scope) = (unsafe { scope_text(scope) }) else {
+    let Some(scope) = (unsafe { scope_text(&scope) }) else {
         return status::MALFORMED;
     };
 
@@ -207,20 +231,20 @@ pub unsafe extern "C" fn xmip_scope_node_v1(
 /// [`xmip_scope_node_v1`] within its guard.
 unsafe fn scope_node(scope: Str, out_node: *mut Str, out_stage: *mut Str) -> i32 {
     // SAFETY: the caller upholds the header's contract on `scope`.
-    let Some(scope) = (unsafe { scope_text(scope) }) else {
+    let Some(scope) = (unsafe { scope_text(&scope) }) else {
         return status::MALFORMED;
     };
     let scope = Scope::new(scope);
 
-    // SAFETY: both outs are writable per the contract.
-    unsafe {
-        out_node.write(scope.node().map_or(Str::empty(), borrow));
-        out_stage.write(
-            scope
-                .stage()
-                .map_or(Str::empty(), |stage| borrow(stage.name())),
-        );
-    }
+    // SAFETY: `out_node` is writable per the contract; what it is lent
+    // borrows from the caller's `scope`.
+    unsafe { out_node.write(scope.node().map_or(Str::empty(), borrow)) };
+    let stage = scope
+        .stage()
+        .map_or(Str::empty(), |stage| borrow(stage.name()));
+    // SAFETY: `out_stage` is writable per the contract; a stage's word is
+    // static.
+    unsafe { out_stage.write(stage) };
     status::OK
 }
 
@@ -272,8 +296,8 @@ unsafe fn capability_published(
     (refusal, refusal_cap, refusal_len): (*mut u8, usize, *mut usize),
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract on both.
-    let (Some(scope), Some(evidence)) = (unsafe { scope_text(scope) }, unsafe {
-        scope_text(evidence)
+    let (Some(scope), Some(evidence)) = (unsafe { scope_text(&scope) }, unsafe {
+        scope_text(&evidence)
     }) else {
         return status::MALFORMED;
     };
@@ -281,22 +305,29 @@ unsafe fn capability_published(
         return status::NOT_FOUND;
     };
 
-    // SAFETY: per the contract above.
-    unsafe {
-        out_node.write(borrow(node));
-        if node::write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) {
-            let named = ::node::Capability::named_in(evidence);
+    // SAFETY: `out_node` is writable per the contract; the node borrows
+    // from the caller's `scope`.
+    unsafe { out_node.write(borrow(node)) };
+    // SAFETY: the roles' and the refusal's buffers per the contract above.
+    let declared =
+        unsafe { node::write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) };
+    if declared {
+        let named = ::node::Capability::named_in(evidence);
+        // SAFETY: the capabilities' buffer per the contract above; each
+        // borrows from the caller's `evidence`.
+        unsafe {
             fill(
                 named.into_iter(),
                 capabilities,
                 capabilities_cap,
                 capabilities_len,
             );
-            status::OK
-        } else {
-            *capabilities_len = 0;
-            status::INVALID
         }
+        status::OK
+    } else {
+        // SAFETY: `capabilities_len` is writable per the contract.
+        unsafe { *capabilities_len = 0 };
+        status::INVALID
     }
 }
 
@@ -323,17 +354,7 @@ mod tests {
         };
     }
 
-    /// Read a `Str` an export handed back.
-    fn text(value: Str) -> String {
-        if value.ptr.is_null() {
-            return String::new();
-        }
-
-        // SAFETY: the export promises `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
-    }
+    use crate::ffi::text::lent as text;
 
     fn contains(scope: &str, candidate: &str) -> bool {
         let mut out = 9u8;
@@ -392,7 +413,7 @@ mod tests {
     fn a_capability_record_crosses_as_observe_reads_it() {
         let evidence = ::node::Capability::of(&[::node::NodeRole::Sending])
             .with_declared(&[::node::ONLINE.to_string(), "erp-direct".to_string()])
-            .expect("two Node capabilities")
+            .expect("two Node capabilities should be declared")
             .evidence();
         let published = |scope: &str, evidence: &str| {
             let (mut node, mut roles) =
@@ -422,7 +443,8 @@ mod tests {
                 .map(|s| text(*s))
                 .collect();
             let named: Vec<String> = named[..named_len.min(4)].iter().map(|s| text(*s)).collect();
-            let sentence = String::from_utf8(said[..said_len.min(256)].to_vec()).expect("UTF-8");
+            let sentence = String::from_utf8(said[..said_len.min(256)].to_vec())
+                .expect("the refusal should be UTF-8");
             (code, text(node), words, named, sentence)
         };
 

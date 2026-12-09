@@ -12,7 +12,10 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export writes the static words of a value where a surface told it"
+)]
 
 use abi::ffi::{Str, status};
 
@@ -33,11 +36,10 @@ unsafe fn words(
         return status::INVALID;
     };
 
-    // SAFETY: both are writable per the contract; the text is static.
-    unsafe {
-        out_word.write(borrow(word));
-        out_name.write(borrow(name));
-    }
+    // SAFETY: `out_word` is writable per the contract; the text is static.
+    unsafe { out_word.write(borrow(word)) };
+    // SAFETY: `out_name` is writable per the contract; the text is static.
+    unsafe { out_name.write(borrow(name)) };
     status::OK
 }
 
@@ -166,6 +168,7 @@ pub unsafe extern "C" fn xmip_topology_relation_meaning_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi::text::lent as read;
     use crate::wire::{wire_kind, wire_origin, wire_pattern, wire_relation};
     use abi::operate::publication::{TopologyMeaningFn, TopologyWordsFn};
     use observe::{NodeKind, Origin};
@@ -177,15 +180,6 @@ mod tests {
         let code = unsafe { export(value, &raw mut word, &raw mut name) };
 
         (code, read(word), read(name))
-    }
-
-    fn read(value: Str) -> String {
-        if value.ptr.is_null() {
-            return String::new();
-        }
-        // SAFETY: the export promises `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
     }
 
     #[test]

@@ -6,7 +6,10 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "a surface hands over the words each rule reads and where to write its answer"
+)]
 
 use abi::ffi::{Str, status};
 use node::{Capability, NodeRole, Stage};
@@ -86,7 +89,7 @@ unsafe fn role_declared(
     refusal_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract on `declared`.
-    let Some(declared) = (unsafe { scope_text(declared) }) else {
+    let Some(declared) = (unsafe { scope_text(&declared) }) else {
         return status::MALFORMED;
     };
     let said = Capability::parse(declared);
@@ -122,7 +125,7 @@ pub unsafe extern "C" fn xmip_role_stages_v1(
 /// [`xmip_role_stages_v1`] within its guard.
 unsafe fn role_stages(role: Str, out: *mut Str, cap: usize, out_len: *mut usize) -> i32 {
     // SAFETY: the caller upholds the header's contract on `role`.
-    let Some(word) = (unsafe { scope_text(role) }) else {
+    let Some(word) = (unsafe { scope_text(&role) }) else {
         return status::MALFORMED;
     };
     let Some(role) = NodeRole::named(word) else {
@@ -163,7 +166,7 @@ pub unsafe extern "C" fn xmip_role_purpose_v1(
 /// [`xmip_role_purpose_v1`] within its guard.
 unsafe fn role_purpose(declared: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
     // SAFETY: the caller upholds the header's contract on `declared`.
-    let Some(raw) = (unsafe { scope_text(declared) }) else {
+    let Some(raw) = (unsafe { scope_text(&declared) }) else {
         return status::MALFORMED;
     };
     let (said, code) = match NodeRole::declared(raw) {
@@ -182,7 +185,7 @@ unsafe fn role_purpose(declared: Str, out: *mut u8, cap: usize, out_len: *mut us
 /// `stage` points at its stated length of readable bytes.
 unsafe fn named(stage: Str) -> Result<Stage, i32> {
     // SAFETY: the caller upholds the header's contract on `stage`.
-    let word = unsafe { scope_text(stage) }.ok_or(status::MALFORMED)?;
+    let word = unsafe { scope_text(&stage) }.ok_or(status::MALFORMED)?;
     Stage::named(word).ok_or(status::NOT_FOUND)
 }
 
@@ -283,16 +286,16 @@ unsafe fn capability_entry(
     refusal_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract on `entry`.
-    let Some(entry) = (unsafe { scope_text(entry) }) else {
+    let Some(entry) = (unsafe { scope_text(&entry) }) else {
         return status::MALFORMED;
     };
     let (name, said) = Capability::from_entry(entry);
 
+    // SAFETY: `out_node` is writable per the contract above.
+    unsafe { out_node.write(borrow(name)) };
     // SAFETY: per the contract above.
-    let declared = unsafe {
-        out_node.write(borrow(name));
-        write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len)
-    };
+    let declared =
+        unsafe { write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) };
     if declared {
         status::OK
     } else {
@@ -319,19 +322,17 @@ pub(crate) unsafe fn write_declared(
     match said {
         Ok(capability) => {
             let words = capability.roles().iter().map(|role| role.name());
-            // SAFETY: per the contract above.
-            unsafe {
-                fill(words, roles, cap, out_len);
-                *refusal_len = 0;
-            }
+            // SAFETY: `roles` has room for `cap` entries per the contract above.
+            unsafe { fill(words, roles, cap, out_len) };
+            // SAFETY: `refusal_len` is writable per the contract above.
+            unsafe { *refusal_len = 0 };
             true
         }
         Err(sentence) => {
-            // SAFETY: per the contract above.
-            unsafe {
-                *out_len = 0;
-                refuse(&sentence, refusal, refusal_cap, refusal_len);
-            }
+            // SAFETY: `out_len` is writable per the contract above.
+            unsafe { *out_len = 0 };
+            // SAFETY: `refusal` has room for `refusal_cap` bytes per the contract above.
+            unsafe { refuse(&sentence, refusal, refusal_cap, refusal_len) };
             false
         }
     }
@@ -340,15 +341,7 @@ pub(crate) unsafe fn write_declared(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn text(value: Str) -> String {
-        if value.ptr.is_null() {
-            return String::new();
-        }
-        // SAFETY: the export promises `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
-    }
+    use crate::ffi::text::lent as text;
 
     fn declared(raw: &str) -> (i32, Vec<String>, String) {
         let mut roles = [Str::empty(); NodeRole::WORDS.len()];
@@ -371,7 +364,8 @@ mod tests {
             .iter()
             .map(|word| text(*word))
             .collect();
-        let said = String::from_utf8(refusal[..refusal_len.min(256)].to_vec()).expect("UTF-8");
+        let said = String::from_utf8(refusal[..refusal_len.min(256)].to_vec())
+            .expect("a refusal should cross as UTF-8");
 
         (code, words, said)
     }
@@ -397,7 +391,8 @@ mod tests {
             .iter()
             .map(|s| text(*s))
             .collect();
-        let sentence = String::from_utf8(said[..said_len.min(256)].to_vec()).expect("UTF-8");
+        let sentence = String::from_utf8(said[..said_len.min(256)].to_vec())
+            .expect("a refusal should cross as UTF-8");
         (code, text(node), words, sentence)
     }
 
@@ -485,7 +480,7 @@ mod tests {
         assert_eq!(words, [] as [String; 0]);
         assert_eq!(
             said,
-            NodeRole::declared("Sending+relay").expect_err("refused")
+            NodeRole::declared("Sending+relay").expect_err("a word that is no role should be refused")
         );
     }
 
@@ -562,7 +557,10 @@ mod tests {
                 xmip_role_purpose_v1(borrow(raw), whole.as_mut_ptr(), whole.len(), &raw mut len)
             };
             assert_eq!(code, again);
-            (code, String::from_utf8(whole).expect("UTF-8"))
+            (
+                code,
+                String::from_utf8(whole).expect("a purpose should cross as UTF-8"),
+            )
         };
         let roles = [NodeRole::Operational, NodeRole::Monitoring];
         assert_eq!(

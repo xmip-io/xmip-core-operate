@@ -6,7 +6,10 @@
 //!
 //! The list is `runtime::work_step`'s. This writes one list's JSON, once,
 //! for this process's nodes and for a read publication alike.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes the list where it was told"
+)]
 
 #[cfg(feature = "node")]
 use abi::ffi::Str;
@@ -17,10 +20,11 @@ use node::Scope;
 use observe::{WorkProcessInstance, WorkProcessInstances};
 use serde_json::{Value, json};
 
-use crate::ffi::publication::held;
+use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
-use crate::ffi::text::scope_text;
+use crate::ffi::text::texts;
+use crate::ffi::text::{object, with_held};
 use crate::surface::english;
 use crate::surface::instance_heading::InstanceHeading;
 use crate::surface::instance_query::duration_nanos;
@@ -32,18 +36,6 @@ use runtime::work_step::WorkStep;
 fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) -> Value {
     let heading = InstanceHeading::work_process(list, one);
     let ran = duration_nanos(one, now);
-    let history: Vec<Value> = one
-        .history
-        .iter()
-        .map(|entry| {
-            json!({
-                "at_unix_nanos": entry.at_unix_nanos,
-                "what": entry.what,
-                "message": entry.message,
-                "journey": entry.journey,
-            })
-        })
-        .collect();
     json!({
         "instance": one.instance,
         "heading": heading.shown,
@@ -56,7 +48,7 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
         "reason": one.reason,
         "failed_by": one.failed_by,
         "values": one.values,
-        "history": history,
+        "history": one.history,
         "earlier": one.earlier,
         "turns": one.turns,
         "updated_unix_nanos": one.updated_unix_nanos,
@@ -70,39 +62,24 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
 /// A list of each Work Process's Instances as the header writes it.
 pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) -> String {
     let now = observe::now_unix_nanos();
-    let lists: Vec<Value> = lists
-        .map(|list| {
-            let failed: Vec<Value> = list
-                .failed
-                .iter()
-                .map(|failed| {
-                    json!({
-                        "journey": failed.journey,
-                        "sequence": failed.sequence,
-                        "reason": failed.reason,
-                    })
-                })
-                .collect();
-            json!({
-                "node": list.node,
-                "work_process": list.work_process,
-                "failed_count": list.failed_count,
-                "failed": failed,
-                "instances": list
-                    .instances
-                    .iter()
-                    .map(|one| instance(list, one, now))
-                    .collect::<Vec<_>>(),
-            })
-        })
-        .collect();
-    json!({ "work_process_instances": lists }).to_string()
+    let written = |list: &WorkProcessInstances| {
+        let instances = list.instances.iter().map(|one| instance(list, one, now));
+        object([
+            ("node", json!(list.node)),
+            ("work_process", json!(list.work_process)),
+            ("failed_count", json!(list.failed_count)),
+            ("failed", json!(list.failed)),
+            ("instances", instances.collect()),
+        ])
+    };
+    object([("work_process_instances", lists.map(written).collect())]).to_string()
 }
 
 /// The Instances of `work_process` (empty: every one) of every node in this
 /// process at or beneath `node` (empty: all), read from the Ledger, at most
 /// `most` of each (0: `work_step::INSTANCE_PAGE`, a hundred), as
-/// `runtime::work_step::WorkStep::instances` reads them.
+/// `runtime::work_step::WorkStep::instances` reads them; `XMIP_E_IO` with
+/// why where the Ledger did not answer.
 ///
 /// # Safety
 /// `node` and `work_process` point at their stated length of readable
@@ -117,35 +94,21 @@ pub unsafe extern "C" fn xmip_instances_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        instances_listed(node, work_process, most, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        let strings = [node, work_process];
+        // SAFETY: the caller upholds the header's contract on both strings.
+        let Some([node, work_process]) = (unsafe { texts(&strings) }) else {
+            return status::MALFORMED;
+        };
+        let (code, text) = match instances(node, work_process, most) {
+            Ok(lists) => (status::OK, listed(lists.iter())),
+            Err(failed) => (status::IO, failed),
+        };
+
+        // SAFETY: `out` and `out_len` per the contract.
+        unsafe { refuse(&text, out, cap, out_len) };
+        code
     })
-}
-
-/// [`xmip_instances_v1`] within its guard.
-#[cfg(feature = "node")]
-unsafe fn instances_listed(
-    node: Str,
-    work_process: Str,
-    most: u32,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on both strings.
-    let texts = unsafe { (scope_text(node), scope_text(work_process)) };
-    let (Some(node), Some(work_process)) = texts else {
-        return status::MALFORMED;
-    };
-    let (code, text) = match instances(node, work_process, most) {
-        Ok(lists) => (status::OK, listed(lists.iter())),
-        Err(failed) => (status::IO, failed),
-    };
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
 }
 
 /// Each Work Process's Instances, as [`xmip_instances_v1`] lists them.
@@ -186,28 +149,16 @@ pub unsafe extern "C" fn xmip_publication_instances_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        publication_instances(publication, out, cap, out_len)
-    })
-}
-
-/// [`xmip_publication_instances_v1`] within its guard.
-unsafe fn publication_instances(
-    publication: *const Handle,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
+    let carried = |read: &Read| {
+        let text = listed(read.publication.work_process_instances.iter());
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     };
-    let text = listed(read.publication.work_process_instances.iter());
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(publication, status::INVALID, carried)
+    })
 }
 
 #[cfg(all(test, feature = "node"))]
@@ -241,7 +192,8 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let said: Value = serde_json::from_slice(&buffer[..length]).expect("JSON");
+        let said: Value =
+            serde_json::from_slice(&buffer[..length]).expect("the Instances should be JSON");
         assert_eq!(said["work_process_instances"], json!([]));
 
         let list = WorkProcessInstances {
@@ -266,7 +218,8 @@ mod tests {
                 reason: "threw offline".to_string(),
             }],
         };
-        let read: Value = serde_json::from_str(&listed(std::iter::once(&list))).expect("JSON");
+        let read: Value = serde_json::from_str(&listed(std::iter::once(&list)))
+            .expect("a list of Instances should be JSON");
         let first = &read["work_process_instances"][0];
         assert_eq!(first["work_process"], "Order in parts");
         assert_eq!(first["failed_count"], 1);

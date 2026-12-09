@@ -4,12 +4,17 @@
 //! the status a surface decides by — a node that gathers none told apart
 //! from one that does not answer (ADR-0027 decision 8, amendment
 //! 2026-11-13).
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads a remote handle and writes what the node gathered where it was \
+              told"
+)]
 
 use abi::ffi::status;
 use abi::operate::remote::Remote as RemoteHandle;
 
-use super::{handed_text, held};
+use super::{Held, handed_text};
+use crate::ffi::text::with_held;
 use runtime::plane::remote::Clustered;
 
 /// The cluster's publication the node gathered, as the text its file
@@ -29,29 +34,17 @@ pub unsafe extern "C" fn xmip_remote_cluster_v1(
     out_len: *mut usize,
     out_revision: *mut u64,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let told = |held: &Held| {
+        let read = || match held.remote.cluster() {
+            Ok(Clustered::Gathered(revision, text)) => Ok((revision, text)),
+            Ok(Clustered::GathersNone(said)) => Err((status::UNSUPPORTED, said)),
+            Err(why) => Err((status::UNAVAILABLE, why)),
+        };
+        // SAFETY: per the contract above.
+        unsafe { handed_text(&held.clustered, read, (out, cap, out_len), out_revision) }
+    };
+    // SAFETY: `remote` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        remote_cluster(remote, out, cap, out_len, out_revision)
+        with_held(remote, status::INVALID, told)
     })
-}
-
-/// [`xmip_remote_cluster_v1`] within its guard.
-unsafe fn remote_cluster(
-    remote: *const RemoteHandle,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-    out_revision: *mut u64,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(held) = (unsafe { held(remote) }) else {
-        return status::INVALID;
-    };
-    let read = || match held.remote.cluster() {
-        Ok(Clustered::Gathered(revision, text)) => Ok((revision, text)),
-        Ok(Clustered::GathersNone(said)) => Err((status::UNSUPPORTED, said)),
-        Err(why) => Err((status::UNAVAILABLE, why)),
-    };
-    // SAFETY: per the contract above.
-    unsafe { handed_text(&held.clustered, read, (out, cap, out_len), out_revision) }
 }

@@ -10,16 +10,19 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "a curve crosses as a handle the caller frees, its points written where a surface \
+              was told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::Measurement;
 use abi::operate::publication::Curve as Handle;
 use observe::Curve;
 
-use crate::ffi::publication::fill_copied;
-use crate::ffi::rule::refuse;
-use crate::ffi::text::{borrow, scope_text};
+use crate::ffi::rule::{fill_copied, refuse};
+use crate::ffi::text::{borrow, scope_text, with_held};
 use crate::wire::wire_counted;
 
 /// A read curve and its points laid out as the header's, each string borrowed
@@ -64,44 +67,31 @@ pub unsafe extern "C" fn xmip_curve_read_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        curve_read(text, out, report, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `text`.
+        let Some(text) = (unsafe { scope_text(&text) }) else {
+            return status::MALFORMED;
+        };
+
+        match Curve::read(text) {
+            Ok(curve) => {
+                let read = Box::into_raw(Box::new(Read::of(curve)));
+                // SAFETY: `out` is writable per the contract.
+                unsafe { *out = read.cast::<Handle>() };
+                // SAFETY: `out_len` is writable per the contract.
+                unsafe { *out_len = 0 };
+                status::OK
+            }
+            Err(said) => {
+                // SAFETY: `out` is writable per the contract.
+                unsafe { *out = core::ptr::null_mut() };
+                // SAFETY: `report` has room for `cap` bytes and `out_len` is
+                // writable per the contract.
+                unsafe { refuse(&said, report, cap, out_len) };
+                status::INVALID
+            }
+        }
     })
-}
-
-/// [`xmip_curve_read_v1`] within its guard.
-unsafe fn curve_read(
-    text: Str,
-    out: *mut *mut Handle,
-    report: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `text`.
-    let Some(text) = (unsafe { scope_text(text) }) else {
-        return status::MALFORMED;
-    };
-
-    match Curve::read(text) {
-        Ok(curve) => {
-            let read = Box::into_raw(Box::new(Read::of(curve)));
-            // SAFETY: `out` and `out_len` are writable per the contract.
-            unsafe {
-                *out = read.cast::<Handle>();
-                *out_len = 0;
-            }
-            status::OK
-        }
-        Err(said) => {
-            // SAFETY: per the contract above.
-            unsafe {
-                *out = core::ptr::null_mut();
-                refuse(&said, report, cap, out_len);
-            }
-            status::INVALID
-        }
-    }
 }
 
 /// The curve's points, in the fill shape.
@@ -116,25 +106,15 @@ pub unsafe extern "C" fn xmip_curve_points_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let filled = |read: &Read| {
+        // SAFETY: `out` has room for `cap` entries and `out_len` is writable
+        // per the contract above.
+        unsafe { fill_copied(&read.points, out, cap, out_len) }
+    };
+    // SAFETY: `curve` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        curve_points(curve, out, cap, out_len)
+        with_held(curve, status::INVALID, filled)
     })
-}
-
-/// [`xmip_curve_points_v1`] within its guard.
-unsafe fn curve_points(
-    curve: *const Handle,
-    out: *mut Measurement,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    match unsafe { curve.cast::<Read>().as_ref() } {
-        // SAFETY: per the contract above.
-        Some(read) => unsafe { fill_copied(&read.points, out, cap, out_len) },
-        None => status::INVALID,
-    }
 }
 
 /// Release a curve's handle and everything borrowed from it.
@@ -144,16 +124,13 @@ unsafe fn curve_points(
 /// freed; nothing borrowed from it is used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_curve_free_v1(curve: *mut Handle) {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded((), || unsafe { curve_free(curve) });
-}
-
-/// [`xmip_curve_free_v1`] within its guard.
-unsafe fn curve_free(curve: *mut Handle) {
-    if !curve.is_null() {
-        // SAFETY: per the contract above, the box this handle was made from.
-        drop(unsafe { Box::from_raw(curve.cast::<Read>()) });
-    }
+    abi::guarded((), || {
+        if !curve.is_null() {
+            // SAFETY: per the contract above, the box this handle was made
+            // from, freed once.
+            drop(unsafe { Box::from_raw(curve.cast::<Read>()) });
+        }
+    });
 }
 
 #[cfg(test)]

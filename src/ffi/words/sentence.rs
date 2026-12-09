@@ -3,13 +3,18 @@
 //! act's outcome said, an age, a figure, the six of them and the pressure
 //! on what a node bounds, a value and a time to the second, who acts, and a
 //! validation's verdict.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes its sentence where it was \
+              told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::words::{outcome, sentence, text};
 
+use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{answer, scope_text};
+use crate::ffi::text::{answer, items, scope_text};
 use crate::surface::acted::{self, ActOutcome};
 use crate::surface::configuration_verdict::ConfigurationVerdict;
 use crate::surface::english;
@@ -21,15 +26,12 @@ use crate::surface::pressure_figures::PressureFigures;
 /// # Safety
 /// `strings` is null with `len` zero, or points at `len` readable strings.
 unsafe fn texts(strings: *const Str, len: usize) -> Option<Vec<String>> {
-    if len == 0 {
-        return Some(Vec::new());
-    }
     // SAFETY: per the contract above.
-    let strings = unsafe { core::slice::from_raw_parts(strings, len) };
+    let strings = unsafe { items(strings, len) };
     strings
         .iter()
         // SAFETY: each string points at its stated length of readable bytes.
-        .map(|text| unsafe { scope_text(*text) }.map(str::to_string))
+        .map(|text| unsafe { scope_text(text) }.map(str::to_string))
         .collect()
 }
 
@@ -70,7 +72,9 @@ pub unsafe extern "C" fn xmip_sentence_v1(
                 sentence::NOTHING_AT => Ok(english::nothing_at(scope, source)),
                 sentence::NOTHING_BENEATH => Ok(english::nothing_beneath(scope, source)),
                 sentence::NOTHING_MEASURED => Ok(english::nothing_measured(scope, source)),
-                _ => Err(format!("{which} is no sentence of section 28.3")),
+                _ => Err(Refusal::Invalid(format!(
+                    "{which} is no sentence of section 28.3"
+                ))),
             },
         )
     }
@@ -90,18 +94,20 @@ pub unsafe extern "C" fn xmip_act_said_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let came = match which {
-        outcome::TAKEN => ActOutcome::Taken,
-        outcome::ASKED => ActOutcome::Asked,
-        outcome::REFUSED => ActOutcome::Refused,
-        _ => return status::INVALID,
-    };
-    // SAFETY: the caller's contract is `answer`'s, passed on whole.
-    unsafe {
-        answer(result, Str::empty(), out, cap, out_len, |result, _| {
-            Ok(came.said(result))
-        })
-    }
+    abi::guarded(status::PANIC, || {
+        let came = match which {
+            outcome::TAKEN => ActOutcome::Taken,
+            outcome::ASKED => ActOutcome::Asked,
+            outcome::REFUSED => ActOutcome::Refused,
+            _ => return status::INVALID,
+        };
+        // SAFETY: the caller's contract is `answer`'s, passed on whole.
+        unsafe {
+            answer(result, Str::empty(), out, cap, out_len, |result, _| {
+                Ok(came.said(result))
+            })
+        }
+    })
 }
 
 /// `xmip_age_v1`: how long before `now` `observed` was, both Unix
@@ -206,8 +212,11 @@ unsafe fn given(has: *const u8, values: *const u64, figures: &mut [Option<u64>])
         return false;
     }
     for (at, figure) in figures.iter_mut().enumerate() {
-        // SAFETY: `figures.len()` readable entries each, per the contract.
-        let (has, value) = unsafe { (*has.add(at), *values.add(at)) };
+        // SAFETY: `has` points at `figures.len()` readable entries, per the
+        // contract, and `at` is below it.
+        let has = unsafe { has.add(at).read() };
+        // SAFETY: as `has`, for `values`.
+        let value = unsafe { values.add(at).read() };
         *figure = (has != 0).then_some(value);
     }
     true
@@ -238,7 +247,9 @@ pub unsafe extern "C" fn xmip_text_v1(
             |value, _| match which {
                 text::VALUE => Ok(english::value(value).to_string()),
                 text::TO_THE_SECOND => Ok(english::to_the_second(value)),
-                _ => Err(format!("{which} is no text of section 28.3")),
+                _ => Err(Refusal::Invalid(format!(
+                    "{which} is no text of section 28.3"
+                ))),
             },
         )
     }
@@ -288,7 +299,7 @@ pub unsafe extern "C" fn xmip_validated_v1(
             return status::INVALID;
         }
         // SAFETY: the caller upholds the header's contract on every string.
-        let read = unsafe { (scope_text(path), texts(problems, problems_len)) };
+        let read = unsafe { (scope_text(&path), texts(problems, problems_len)) };
         let (Some(path), Some(problems)) = read else {
             return status::MALFORMED;
         };
@@ -317,7 +328,7 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        String::from_utf8(out[..len].to_vec()).expect("UTF-8")
+        String::from_utf8(out[..len].to_vec()).expect("the line should be UTF-8")
     }
 
     #[test]

@@ -9,16 +9,20 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads what a surface handed over and
 //! writes its answer where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes its answer where it was \
+              told"
+)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use abi::ffi::{Str, status};
 use serde_json::{Map, Value, json};
 
 use crate::ffi::audit::pairs;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{scope_text, texts};
 use runtime::declared;
 
 /// `xmip_process_declare_v1`: [`declared::declare`], the file left
@@ -39,65 +43,41 @@ pub unsafe extern "C" fn xmip_process_declare_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        process_declare(
-            name,
-            location,
-            purpose,
-            properties,
-            properties_len,
-            out,
-            cap,
-            out_len,
-        )
+    abi::guarded(status::PANIC, || {
+        if !properties_len.is_multiple_of(2) || (properties.is_null() && properties_len > 0) {
+            return status::INVALID;
+        }
+
+        let strings = [name, location, purpose];
+        // SAFETY: the caller upholds the header's contract on every string.
+        let Some([name, location, purpose]) = (unsafe { texts(&strings) }) else {
+            return status::MALFORMED;
+        };
+        // SAFETY: `properties` holds `properties_len` strings per the contract.
+        let Some(said) = (unsafe { pairs::<Vec<(String, String)>>(properties, properties_len) })
+        else {
+            return status::MALFORMED;
+        };
+
+        let said = node::Purpose::declared(purpose).and_then(|purpose| {
+            said.iter().try_fold(
+                node::Declaration::new(name, location, purpose)?,
+                |declaration, (key, value)| declaration.with(key, value.as_str()),
+            )
+        });
+
+        let (code, text) = match said {
+            Err(refusal) => (status::INVALID, refusal),
+            Ok(declaration) => match declared::declare(&declaration) {
+                Ok(standing) => (status::OK, standing.handed_over().display().to_string()),
+                Err(error) => (status::IO, error.to_string()),
+            },
+        };
+
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
+        unsafe { refuse(&text, out, cap, out_len) };
+        code
     })
-}
-
-/// [`xmip_process_declare_v1`] within its guard.
-#[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
-unsafe fn process_declare(
-    name: Str,
-    location: Str,
-    purpose: Str,
-    properties: *const Str,
-    properties_len: usize,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    if !properties_len.is_multiple_of(2) || (properties.is_null() && properties_len > 0) {
-        return status::INVALID;
-    }
-
-    // SAFETY: the caller upholds the header's contract on every string.
-    let texts = unsafe { (scope_text(name), scope_text(location), scope_text(purpose)) };
-    let (Some(name), Some(location), Some(purpose)) = texts else {
-        return status::MALFORMED;
-    };
-    // SAFETY: `properties` holds `properties_len` strings per the contract.
-    let Some(said) = (unsafe { pairs::<Vec<(String, String)>>(properties, properties_len) }) else {
-        return status::MALFORMED;
-    };
-
-    let said = node::Purpose::declared(purpose).and_then(|purpose| {
-        said.iter().try_fold(
-            node::Declaration::new(name, location, purpose)?,
-            |declaration, (key, value)| declaration.with(key, value.as_str()),
-        )
-    });
-
-    let (code, text) = match said {
-        Err(refusal) => (status::INVALID, refusal),
-        Ok(declaration) => match declared::declare(&declaration) {
-            Ok(standing) => (status::OK, standing.handed_over().display().to_string()),
-            Err(error) => (status::IO, error.to_string()),
-        },
-    };
-
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
 }
 
 /// `xmip_process_declarations_v1`: [`declared::standing`], as the header's
@@ -113,30 +93,26 @@ pub unsafe extern "C" fn xmip_process_declarations_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        process_declarations(directory, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `directory`.
+        let Some(directory) = (unsafe { scope_text(&directory) }) else {
+            return status::MALFORMED;
+        };
+        let directory = if directory.is_empty() {
+            declared::directory()
+        } else {
+            PathBuf::from(directory)
+        };
+
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
+        unsafe { refuse(&standing(&directory), out, cap, out_len) };
+        status::OK
     })
 }
 
-/// [`xmip_process_declarations_v1`] within its guard.
-unsafe fn process_declarations(
-    directory: Str,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `directory`.
-    let Some(directory) = (unsafe { scope_text(directory) }) else {
-        return status::MALFORMED;
-    };
-    let directory = if directory.is_empty() {
-        declared::directory()
-    } else {
-        PathBuf::from(directory)
-    };
-
-    let processes: Vec<Value> = declared::standing(&directory)
+/// Every declaration standing in `directory`, as the header's JSON.
+fn standing(directory: &Path) -> String {
+    let processes: Vec<Value> = declared::standing(directory)
         .into_iter()
         .map(|standing| {
             let said: Map<String, Value> = standing
@@ -158,14 +134,11 @@ unsafe fn process_declarations(
             })
         })
         .collect();
-    let answer = json!({
+    json!({
         "directory": directory.display().to_string(),
         "processes": processes,
-    });
-
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&answer.to_string(), out, cap, out_len) };
-    status::OK
+    })
+    .to_string()
 }
 
 /// `xmip_process_undeclare_v1`: [`declared::undeclare`], the declaration
@@ -182,34 +155,30 @@ pub unsafe extern "C" fn xmip_process_undeclare_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        process_undeclare(file, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `file`.
+        let Some(file) = (unsafe { scope_text(&file) }) else {
+            return status::MALFORMED;
+        };
+
+        let (code, text) = match declared::undeclare(Path::new(file)) {
+            Ok(()) => (status::OK, String::new()),
+            Err(refused) if refused.kind() == std::io::ErrorKind::InvalidInput => {
+                (status::INVALID, refused.to_string())
+            }
+            Err(error) => (status::IO, error.to_string()),
+        };
+
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
+        unsafe { refuse(&text, out, cap, out_len) };
+        code
     })
-}
-
-/// [`xmip_process_undeclare_v1`] within its guard.
-unsafe fn process_undeclare(file: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `file`.
-    let Some(file) = (unsafe { scope_text(file) }) else {
-        return status::MALFORMED;
-    };
-
-    let (code, text) = match declared::undeclare(std::path::Path::new(file)) {
-        Ok(()) => (status::OK, String::new()),
-        Err(refused) if refused.kind() == std::io::ErrorKind::InvalidInput => {
-            (status::INVALID, refused.to_string())
-        }
-        Err(error) => (status::IO, error.to_string()),
-    };
-
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
 }
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::ffi::text::borrow;
 
@@ -254,8 +223,11 @@ mod tests {
         );
         assert_eq!(code, status::OK, "{file}");
         let file = PathBuf::from(file);
-        let within = directory.join(file.file_name().expect("a file"));
-        std::fs::rename(&file, &within).expect("moved where this test reads");
+        let within = directory.join(
+            file.file_name()
+                .expect("a declaration should be handed over as a file"),
+        );
+        std::fs::rename(&file, &within).expect("the declaration should move where this test reads");
 
         let place = directory.display().to_string();
         // SAFETY: as above.
@@ -272,7 +244,7 @@ mod tests {
             length,
         );
         assert_eq!(code, status::OK);
-        let listed: Value = serde_json::from_str(&listed).expect("JSON");
+        let listed: Value = serde_json::from_str(&listed).expect("the declarations should be JSON");
         let process = &listed["processes"][0];
         assert_eq!(process["name"], "xmip-ffi-test");
         assert_eq!(process["purpose"], "test");
@@ -294,14 +266,18 @@ mod tests {
             length,
         );
         assert_eq!(code, status::OK, "{said}");
-        assert!(!within.exists(), "taken away by its holder");
+        assert_matches!(
+            std::fs::exists(&within),
+            Ok(false),
+            "taken away by its holder"
+        );
     }
 
     #[test]
     fn a_file_that_is_no_declarations_is_refused_in_a_sentence_and_kept() {
         let directory = file::temporary::Folder::new("operate-process-refused");
         let kept = directory.join("other-7.toml");
-        std::fs::write(&kept, "kept").expect("written");
+        std::fs::write(&kept, "kept").expect("the other file should be written");
         let named = kept.display().to_string();
         let mut buffer = vec![0u8; 512];
         let mut length = 0usize;
@@ -322,7 +298,11 @@ mod tests {
 
         assert_eq!(code, status::INVALID);
         assert!(said.starts_with("REFUSED"), "{said}");
-        assert!(kept.exists(), "not a declaration's, so not removed");
+        assert_matches!(
+            std::fs::exists(&kept),
+            Ok(true),
+            "not a declaration's, so not removed"
+        );
     }
 
     #[test]

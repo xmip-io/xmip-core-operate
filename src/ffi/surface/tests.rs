@@ -79,7 +79,7 @@ fn published(folder: &Path, name: &str, evidence: &str) -> PathBuf {
     });
     let path = folder.join(format!("{name}.xmip"));
     let text = Publication::whole("a test", &cluster(), &snapshot).to_toml();
-    std::fs::write(&path, text).expect("published");
+    std::fs::write(&path, text).expect("the publication should be written");
     path
 }
 
@@ -98,7 +98,10 @@ fn said(export: declared::SaidFn, input: &str, argument: &str) -> (i32, String) 
         )
     };
     out.truncate(len);
-    (code, String::from_utf8(out).expect("UTF-8"))
+    (
+        code,
+        String::from_utf8(out).expect("the answer should be UTF-8"),
+    )
 }
 
 fn asked(
@@ -123,7 +126,10 @@ fn asked(
         )
     };
     out.truncate(len);
-    (code, String::from_utf8(out).expect("UTF-8"))
+    (
+        code,
+        String::from_utf8(out).expect("the answer should be UTF-8"),
+    )
 }
 
 fn snapshot_over(path: &std::path::Path) -> *mut declared::Surface {
@@ -171,7 +177,7 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
         let head: Value = if len == 0 {
             Value::Null
         } else {
-            serde_json::from_slice(&out).expect("JSON")
+            serde_json::from_slice(&out).expect("the head should be JSON")
         };
         (code, head, publication, index)
     };
@@ -187,7 +193,9 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
         xmip_scope_index_free_v1(index);
     }
 
-    let reading = head["reading"].as_u64().expect("a reading");
+    let reading = head["reading"]
+        .as_u64()
+        .expect("the head should name its reading");
     let (_, again, publication, index) = read(reading);
     assert_eq!(again, Value::Null, "an unchanged reading says nothing");
     assert!(publication.is_null() && index.is_null());
@@ -198,7 +206,7 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     })
     .to_string();
     let (code, acted) = asked(xmip_surface_act_v1, surface, &act, "");
-    let acted: Value = serde_json::from_str(&acted).expect("JSON");
+    let acted: Value = serde_json::from_str(&acted).expect("the results should be JSON");
     assert_eq!(acted["results"][0]["target"], "s");
     let acted = acted["results"][0].clone();
     assert_eq!(
@@ -212,18 +220,33 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     // Its standing says so before anything is asked, so a surface offers
     // no act it would only decline.
     let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
-    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    let standing: Value = serde_json::from_str(&standing).expect("the standing should be JSON");
     assert_eq!(standing["declines"], crate::surface::snapshot::NOT_ACTED);
 
     let pause = serde_json::json!({ "scope": cluster(), "action": "pause", "who": "w" });
     let (_, control) = asked(xmip_surface_control_v1, surface, &pause.to_string(), "");
     assert!(control.contains(r#""applied":false"#), "{control}");
-    let control: Value = serde_json::from_str(&control).expect("JSON");
+    let control: Value = serde_json::from_str(&control).expect("the outcome should be JSON");
     assert_eq!(
         control["outcome"].as_i64(),
         Some(i64::from(abi::operate::words::outcome::REFUSED)),
         "a snapshot takes no pause"
     );
+
+    // What a surface asks of a node reads as its shape or is refused,
+    // naming the member left out or not known.
+    let short = serde_json::json!({ "scope": cluster(), "action": "pause" });
+    let (code, refused) = asked(xmip_surface_control_v1, surface, &short.to_string(), "");
+    assert_eq!(code, status::MALFORMED, "{refused}");
+    assert!(refused.contains("who"), "{refused}");
+    let (code, refused) = asked(
+        xmip_surface_failed_v1,
+        surface,
+        r#"{"scope":"s","from":0,"most":1,"page":2}"#,
+        "",
+    );
+    assert_eq!(code, status::MALFORMED, "{refused}");
+    assert!(refused.contains("page"), "{refused}");
 
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
@@ -243,8 +266,9 @@ fn a_follow_tells_at_once_then_each_replacement() {
     assert_eq!(told, 1, "told once at once");
 
     let next = folder.join("next.xmip");
-    std::fs::copy(published(&folder, "follow-next", "second"), &next).expect("copied");
-    std::fs::rename(&next, &path).expect("replaced");
+    std::fs::copy(published(&folder, "follow-next", "second"), &next)
+        .expect("the next publication should be copied");
+    std::fs::rename(&next, &path).expect("the publication should be replaced");
     // SAFETY: as above.
     assert_eq!(
         unsafe { xmip_surface_wait_v1(surface, 1, 5_000, &raw mut told, &raw mut revision) },
@@ -273,8 +297,9 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     );
     assert_eq!(told, 1, "told at once that nothing is there");
 
-    std::fs::create_dir_all(&directory).expect("made");
-    std::fs::copy(published(&sources, "arrival", "first"), &path).expect("landed");
+    std::fs::create_dir_all(&directory).expect("the folder should be made");
+    std::fs::copy(published(&sources, "arrival", "first"), &path)
+        .expect("the publication should land");
     let mut seen = told;
     // SAFETY: as above.
     assert_eq!(
@@ -290,8 +315,8 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     seen = told;
     let next = directory.join("snapshot.xmip.next");
     let second = published(&sources, "arrival-next", "second");
-    std::fs::copy(&second, &next).expect("copied");
-    std::fs::rename(&next, &path).expect("replaced");
+    std::fs::copy(&second, &next).expect("the next publication should be copied");
+    std::fs::rename(&next, &path).expect("the publication should be replaced");
     // SAFETY: as above.
     assert_eq!(
         unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
@@ -307,8 +332,8 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     #[cfg(feature = "node")]
     {
         seen = told;
-        std::fs::copy(&second, &next).expect("copied");
-        std::fs::rename(&next, &path).expect("replaced");
+        std::fs::copy(&second, &next).expect("the publication again should be copied");
+        std::fs::rename(&next, &path).expect("the publication should be replaced");
         // SAFETY: as above.
         assert_eq!(
             unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
@@ -339,7 +364,7 @@ fn a_local_surface_naming_no_node_says_so_and_answers_nothing() {
     // A listener declines no act of itself: an act is asked at a node's
     // door, which decides.
     let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
-    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    let standing: Value = serde_json::from_str(&standing).expect("the standing should be JSON");
     assert_eq!(standing["declines"], "");
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
@@ -347,7 +372,7 @@ fn a_local_surface_naming_no_node_says_so_and_answers_nothing() {
 
 #[test]
 fn a_line_over_a_document_is_decided_in_the_table_s_own_words() {
-    let line = r#"{"asked":"line","base":"/b"}"#;
+    let line = r#"{"asked":"line","kept":false,"base":"/b"}"#;
     let (code, chosen) = said(
         xmip_surface_decided_v1,
         line,
@@ -358,13 +383,13 @@ fn a_line_over_a_document_is_decided_in_the_table_s_own_words() {
     // `preserve_order`.
     assert_eq!(code, status::OK);
     assert_eq!(
-        serde_json::from_str::<Value>(&chosen).expect("JSON"),
+        serde_json::from_str::<Value>(&chosen).expect("the choice should be JSON"),
         serde_json::json!({ "endpoint": "xmip-a", "surface": "local" })
     );
 
     let (code, refused) = said(
         xmip_surface_decided_v1,
-        r#"{"asked":"host"}"#,
+        r#"{"asked":"host","kept":false,"base":""}"#,
         r#"{"Surface":"x"}"#,
     );
     assert_eq!(code, status::INVALID);
@@ -373,20 +398,33 @@ fn a_line_over_a_document_is_decided_in_the_table_s_own_words() {
         "Xmip:Surface is \"x\"; it is \"local\", \"snapshot\" or \"remote\""
     );
 
-    let (code, named) = said(xmip_surface_named_v1, r#"{"certificate":"c.pem"}"#, "");
+    // A cluster asked without its place is refused, never the first.
+    let (code, refused) = said(
+        xmip_surface_decided_v1,
+        r#"{"asked":"cluster","kept":false,"base":""}"#,
+        "",
+    );
+    assert_eq!(code, status::MALFORMED, "{refused}");
+    assert!(refused.contains("cluster"), "{refused}");
+
+    let (code, named) = said(
+        xmip_surface_named_v1,
+        r#"{"certificate":"c.pem","kept":false}"#,
+        "",
+    );
     assert_eq!(code, status::INVALID);
     assert!(named.contains("named together"), "{named}");
 
     let (_, unlisted) = said(
         xmip_surface_unlisted_v1,
-        r#"{"listed":false,"scope":"s","source":"src"}"#,
+        r#"{"listed":false,"failure":"","scope":"s","source":"src"}"#,
         "",
     );
     assert!(unlisted.starts_with("NOT LISTED: src"), "{unlisted}");
     let at = node();
     let (_, port) = said(xmip_surface_port_at_v1, &format!("{at}/send/p/x"), "");
     assert_eq!(
-        serde_json::from_str::<Value>(&port).expect("JSON"),
+        serde_json::from_str::<Value>(&port).expect("the place should be JSON"),
         serde_json::json!({ "node": at.as_str(), "port": "p" })
     );
     assert_eq!(said(xmip_surface_remote_refusal_v1, "node1:7401", "").1, "");

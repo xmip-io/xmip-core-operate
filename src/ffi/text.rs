@@ -1,12 +1,23 @@
 //! Text as it crosses the boundary, both ways: a `&str` lent to a surface
 //! as the header's `xmip_str`, and a surface's `xmip_str` read as `&str`.
 //! Every export of `xmip_operate.h` reads and lends text through these two,
-//! a node's and a remote surface's alike; and the exports that take two
-//! texts and answer one (sections 10 and 27) answer through [`answer`].
-#![allow(unsafe_code)]
+//! a node's and a remote surface's alike, several texts at once through
+//! [`texts`] and a list a surface lent through [`items`], what a handle
+//! holds through [`with_held`]; and the exports
+//! that take two texts and answer one (sections 10 and 27) answer through
+//! [`answer`], every export answering a refusal's status with its words
+//! through [`tell`], and a JSON answer holding lists built through
+//! [`object`].
+#![expect(
+    unsafe_code,
+    reason = "a surface's text is read from the pointer it lent, and an answer written into \
+              its buffer"
+)]
 
-use abi::ffi::{Str, status};
+use abi::ffi::{Slice, Str, status};
+use serde_json::Value;
 
+use crate::Refusal;
 use crate::ffi::rule::refuse;
 
 /// `text` lent as the header's string: valid while `text` is.
@@ -17,32 +28,93 @@ pub(crate) fn borrow(text: &str) -> Str {
     }
 }
 
-/// The scope a surface passed, as `&str`, or `None` if it is not UTF-8 —
-/// which the header says to answer with `XMIP_E_MALFORMED`.
+/// The text a surface passed, as `&str` borrowed no longer than `scope`
+/// itself, or `None` if it is not UTF-8 — which the header says to answer
+/// with `XMIP_E_MALFORMED`.
 ///
 /// # Safety
-/// `scope` must point at `scope.len` readable bytes, as the header requires.
-pub(crate) unsafe fn scope_text<'a>(scope: Str) -> Option<&'a str> {
+/// `scope` must point at `scope.len` readable bytes, alive while `scope` is,
+/// as the header requires.
+pub(crate) unsafe fn scope_text<'a>(
+    scope: impl core::borrow::Borrow<Str> + 'a,
+) -> Option<&'a str> {
+    let scope = scope.borrow();
     if scope.ptr.is_null() {
         return Some("");
     }
 
-    // SAFETY: the caller upholds the header's contract on `scope`.
+    // SAFETY: the caller upholds the header's contract on `scope`, and the
+    // borrow ends with `scope`'s.
     let bytes = unsafe { core::slice::from_raw_parts(scope.ptr, scope.len) };
 
-    core::str::from_utf8(bytes).ok()
+    str::from_utf8(bytes).ok()
 }
 
-/// The bytes a surface lent as the header's `xmip_slice`; empty for null.
+/// Each text of `strings`, as [`scope_text`] reads it, borrowed no longer
+/// than `strings` itself; `None` where one is not UTF-8.
 ///
 /// # Safety
-/// `bytes` must point at `bytes.len` readable bytes, as the header requires.
-pub(crate) unsafe fn slice_bytes<'a>(bytes: abi::ffi::Slice) -> &'a [u8] {
+/// Each string must point at its stated length of readable bytes, alive
+/// while `strings` is, as the header requires.
+pub(crate) unsafe fn texts<const N: usize>(strings: &[Str; N]) -> Option<[&str; N]> {
+    let mut read = [""; N];
+    for (place, string) in read.iter_mut().zip(strings) {
+        // SAFETY: the caller upholds the header's contract on every string.
+        *place = unsafe { scope_text(string) }?;
+    }
+    Some(read)
+}
+
+/// The `len` items a surface lent at `at`, as a slice; empty for a null
+/// pointer or a zero length.
+///
+/// # Safety
+/// `at` is null, or points at `len` readable items alive for the call.
+pub(crate) unsafe fn items<'a, T>(at: *const T, len: usize) -> &'a [T] {
+    if at.is_null() || len == 0 {
+        return &[];
+    }
+
+    // SAFETY: per the contract above.
+    unsafe { core::slice::from_raw_parts(at, len) }
+}
+
+/// `read` of what a handle this library gave out holds, borrowed no longer
+/// than the call; `absent` for a null handle. Every handle of the header is
+/// read back through this one, so no borrow of what it holds outlives the
+/// export that read it.
+///
+/// # Safety
+/// `handle` is null, or a live handle made from a `Held`, not freed while
+/// `read` runs.
+pub(crate) unsafe fn with_held<Handle, Held, T>(
+    handle: *const Handle,
+    absent: T,
+    read: impl FnOnce(&Held) -> T,
+) -> T {
+    // SAFETY: per the contract above.
+    match unsafe { handle.cast::<Held>().as_ref() } {
+        Some(held) => read(held),
+        None => absent,
+    }
+}
+
+/// The bytes a surface lent as the header's `xmip_slice`, borrowed no longer
+/// than `bytes` itself; empty for null.
+///
+/// # Safety
+/// `bytes` must point at `bytes.len` readable bytes, alive while `bytes` is,
+/// as the header requires.
+pub(crate) unsafe fn slice_bytes<'a>(
+    bytes: impl core::borrow::Borrow<Slice> + 'a,
+) -> &'a [u8] {
+    let bytes = bytes.borrow();
     if bytes.ptr.is_null() {
         return &[];
     }
 
-    // SAFETY: the caller upholds the header's contract on `bytes`.
+    // SAFETY: the caller upholds the header's contract on `bytes`, and the
+    // borrow ends with `bytes`'s.
     unsafe { core::slice::from_raw_parts(bytes.ptr, bytes.len) }
 }
 
@@ -60,25 +132,67 @@ pub(crate) unsafe fn answer(
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
-    answering: impl FnOnce(&str, &str) -> Result<String, String>,
+    answering: impl FnOnce(&str, &str) -> Result<String, Refusal>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on both texts:
         // their bytes are the caller's, alive for the call, and not freed.
-        let (Some(input), Some(argument)) = (unsafe { scope_text(input) }, unsafe {
-            scope_text(argument)
+        let (Some(input), Some(argument)) = (unsafe { scope_text(&input) }, unsafe {
+            scope_text(&argument)
         }) else {
             return status::MALFORMED;
         };
 
-        let (code, text) = match answering(input, argument) {
-            Ok(answer) => (status::OK, answer),
-            Err(refusal) => (status::INVALID, refusal),
-        };
-
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable,
-        // per the contract; the text shape a refusal takes is the answer's.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        // per the contract.
+        unsafe { tell(answering(input, argument), out, cap, out_len) }
     })
+}
+
+/// What an export lent as the header's string, owned: how a test reads an
+/// answer; empty for null.
+///
+/// # Panics
+/// Where the export lent text that is not UTF-8, a defect the test reports.
+#[cfg(test)]
+pub(crate) fn lent(value: Str) -> String {
+    // SAFETY: an export lends `len` readable bytes, alive while its test
+    // reads them.
+    unsafe { scope_text(&value) }
+        .expect("an export should lend UTF-8")
+        .to_string()
+}
+
+/// An answer, or a refusal, written in the header's text shape: the answer
+/// with `XMIP_OK`, a refusal's words with its status (section 3), so a full
+/// disk is told `XMIP_E_IO` and a wrong call `XMIP_E_INVALID`.
+///
+/// # Safety
+/// `out` has room for `cap` bytes; `out_len` is writable.
+pub(crate) unsafe fn tell(
+    said: Result<String, Refusal>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    let (code, text) = match said {
+        Ok(answer) => (status::OK, answer),
+        Err(refusal) => (refusal.status(), refusal.to_string()),
+    };
+
+    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable, per
+    // the contract; the text shape a refusal takes is the answer's.
+    unsafe { refuse(&text, out, cap, out_len) };
+    code
+}
+
+/// An answer's JSON object of `fields`, each value moved in where `json!`
+/// would copy it whole, in the order given wherever a map keeps one.
+pub(crate) fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    Value::Object(
+        fields
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+    )
 }

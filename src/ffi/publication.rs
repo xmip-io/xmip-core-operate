@@ -14,7 +14,11 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads the handle a surface hands over and writes the publication's \
+              values where it was told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::publication::{
@@ -23,8 +27,8 @@ use abi::operate::publication::{
 use abi::operate::{HealthEntry, Measurement};
 use observe::{Publication, RunList};
 
-use crate::ffi::rule::{fill, refuse};
-use crate::ffi::text::{borrow, scope_text};
+use crate::ffi::rule::{fill, fill_copied, refuse};
+use crate::ffi::text::{borrow, scope_text, with_held};
 use crate::wire::{wire_counted, wire_health, wire_kind, wire_origin, wire_pattern, wire_relation};
 
 /// A read publication and its values laid out as the header's, each string
@@ -153,34 +157,26 @@ impl Read {
     }
 }
 
-/// The header's fill shape over values already laid out.
+/// One of a read publication's lists in the header's fill shape;
+/// `XMIP_E_INVALID` for a null handle. Records, counts, nodes and links are
+/// each this call over their own list.
 ///
 /// # Safety
-/// `out` has room for `cap` entries; `out_len` is writable.
-pub(crate) unsafe fn fill_copied<T: Copy>(
-    items: &[T],
+/// `publication` is null or a live handle; `out` has room for `cap`
+/// entries; `out_len` is writable.
+unsafe fn fill_list<T: Copy>(
+    publication: *const Handle,
+    list: impl FnOnce(&Read) -> &[T],
     out: *mut T,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: at most `cap` entries are written; `out_len` is writable.
-    unsafe {
-        if cap > 0 {
-            core::ptr::copy_nonoverlapping(items.as_ptr(), out, items.len().min(cap));
-        }
-        *out_len = items.len();
-    }
-    status::OK
-}
-
-/// The read publication behind a handle.
-///
-/// # Safety
-/// `publication` is null or a handle `xmip_publication_read_v1` returned and
-/// nobody freed.
-pub(crate) unsafe fn held<'a>(publication: *const Handle) -> Option<&'a Read> {
-    // SAFETY: per the contract above.
-    unsafe { publication.cast::<Read>().as_ref() }
+    let filled = |read: &Read| {
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { fill_copied(list(read), out, cap, out_len) }
+    };
+    // SAFETY: `publication` is null or a live handle per the contract above.
+    unsafe { with_held(publication, status::INVALID, filled) }
 }
 
 /// `observe::Publication::read`, into a handle, or the reader's refusal.
@@ -198,26 +194,25 @@ pub unsafe extern "C" fn xmip_publication_read_v1(
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `text`.
-        let Some(text) = (unsafe { scope_text(text) }) else {
+        let Some(text) = (unsafe { scope_text(&text) }) else {
             return status::MALFORMED;
         };
 
         match Publication::read(text) {
             Ok(publication) => {
                 let read = Box::into_raw(Box::new(Read::of(publication)));
-                // SAFETY: `out` and `out_len` are writable per the contract.
-                unsafe {
-                    *out = read.cast::<Handle>();
-                    *out_len = 0;
-                }
+                // SAFETY: `out` is writable per the contract.
+                unsafe { *out = read.cast::<Handle>() };
+                // SAFETY: `out_len` is writable per the contract.
+                unsafe { *out_len = 0 };
                 status::OK
             }
             Err(said) => {
-                // SAFETY: per the contract above.
-                unsafe {
-                    *out = core::ptr::null_mut();
-                    refuse(&said, report, cap, out_len);
-                }
+                // SAFETY: `out` is writable per the contract.
+                unsafe { *out = core::ptr::null_mut() };
+                // SAFETY: `report` has room for `cap` bytes and `out_len` is
+                // writable, per the contract.
+                unsafe { refuse(&said, report, cap, out_len) };
                 status::INVALID
             }
         }
@@ -231,11 +226,13 @@ pub unsafe extern "C" fn xmip_publication_read_v1(
 /// nobody freed; nothing borrowed from it is used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_free_v1(publication: *mut Handle) {
-    if !publication.is_null() {
-        // SAFETY: per the contract above, the box this handle was made from.
-        let read = unsafe { Box::from_raw(publication.cast::<Read>()) };
-        abi::guarded((), || drop(read));
-    }
+    abi::guarded((), || {
+        if !publication.is_null() {
+            // SAFETY: per the contract above, the box this handle was made
+            // from, freed once.
+            drop(unsafe { Box::from_raw(publication.cast::<Read>()) });
+        }
+    });
 }
 
 /// Who published, where, and the run's and the topology's single values.
@@ -247,14 +244,14 @@ pub unsafe extern "C" fn xmip_publication_head_v1(
     publication: *const Handle,
     out: *mut PublicationHead,
 ) -> i32 {
-    abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        let Some(read) = (unsafe { held(publication) }) else {
-            return status::INVALID;
-        };
-        // SAFETY: `out` is writable per the contract.
+    let headed = |read: &Read| {
+        // SAFETY: `out` is writable per the contract above.
         unsafe { out.write(read.head()) };
         status::OK
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(publication, status::INVALID, headed)
     })
 }
 
@@ -270,11 +267,9 @@ pub unsafe extern "C" fn xmip_publication_records_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        unsafe { held(publication) }.map_or(status::INVALID, |read| unsafe {
-            fill_copied(&read.records, out, cap, out_len)
-        })
+    // SAFETY: the caller's contract is this export's, passed on whole.
+    abi::guarded(status::PANIC, || unsafe {
+        fill_list(publication, |read| &read.records, out, cap, out_len)
     })
 }
 
@@ -289,11 +284,9 @@ pub unsafe extern "C" fn xmip_publication_counts_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        unsafe { held(publication) }.map_or(status::INVALID, |read| unsafe {
-            fill_copied(&read.counts, out, cap, out_len)
-        })
+    // SAFETY: the caller's contract is this export's, passed on whole.
+    abi::guarded(status::PANIC, || unsafe {
+        fill_list(publication, |read| &read.counts, out, cap, out_len)
     })
 }
 
@@ -308,11 +301,9 @@ pub unsafe extern "C" fn xmip_publication_nodes_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        unsafe { held(publication) }.map_or(status::INVALID, |read| unsafe {
-            fill_copied(&read.nodes, out, cap, out_len)
-        })
+    // SAFETY: the caller's contract is this export's, passed on whole.
+    abi::guarded(status::PANIC, || unsafe {
+        fill_list(publication, |read| &read.nodes, out, cap, out_len)
     })
 }
 
@@ -327,11 +318,9 @@ pub unsafe extern "C" fn xmip_publication_links_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    abi::guarded(status::PANIC, || {
-        // SAFETY: per the contract above.
-        unsafe { held(publication) }.map_or(status::INVALID, |read| unsafe {
-            fill_copied(&read.links, out, cap, out_len)
-        })
+    // SAFETY: the caller's contract is this export's, passed on whole.
+    abi::guarded(status::PANIC, || unsafe {
+        fill_list(publication, |read| &read.links, out, cap, out_len)
     })
 }
 
@@ -348,24 +337,27 @@ pub unsafe extern "C" fn xmip_publication_run_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let listed = |read: &Read| {
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { publication_run(read, list, out, cap, out_len) }
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        publication_run(publication, list, out, cap, out_len)
+        with_held(publication, status::INVALID, listed)
     })
 }
 
-/// [`xmip_publication_run_v1`] within its guard.
+/// [`xmip_publication_run_v1`] over the publication its handle holds.
+///
+/// # Safety
+/// `out` has room for `cap` strings; `out_len` is writable.
 unsafe fn publication_run(
-    publication: *const Handle,
+    read: &Read,
     list: u32,
     out: *mut Str,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
-    };
     let which = match list {
         run_list::TESTS => RunList::Tests,
         run_list::NODES => RunList::Nodes,
@@ -380,7 +372,8 @@ unsafe fn publication_run(
         return status::NOT_FOUND;
     };
 
-    // SAFETY: per the contract above.
+    // SAFETY: `out` has room for `cap` strings and `out_len` is writable,
+    // per the contract.
     unsafe {
         fill(
             run.list(which).iter().map(String::as_str),
@@ -395,6 +388,7 @@ unsafe fn publication_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi::text::lent as text;
     use abi::operate::publication::{self, kind, origin, pattern, relation};
     use abi::operate::{counted, health};
 
@@ -476,15 +470,6 @@ attempts = 2
         )
     }
 
-    fn text(value: Str) -> String {
-        if value.ptr.is_null() {
-            return String::new();
-        }
-        // SAFETY: the export promises `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
-    }
-
     fn read(source: &str) -> (i32, *mut Handle, String) {
         let mut handle = core::ptr::null_mut();
         let mut report = [0u8; 512];
@@ -499,7 +484,8 @@ attempts = 2
                 &raw mut len,
             )
         };
-        let said = String::from_utf8(report[..len.min(512)].to_vec()).expect("UTF-8");
+        let said = String::from_utf8(report[..len.min(512)].to_vec())
+            .expect("the reader's words should be UTF-8");
         (code, handle, said)
     }
 
@@ -679,7 +665,7 @@ attempts = 2
         assert_eq!(code, status::OK);
         let mut len = 9usize;
         // SAFETY: a live handle; nothing is written for no room.
-        let none = unsafe {
+        let runless = unsafe {
             xmip_publication_run_v1(
                 handle,
                 run_list::TESTS,
@@ -688,7 +674,7 @@ attempts = 2
                 &raw mut len,
             )
         };
-        assert_eq!((none, len), (status::NOT_FOUND, 0));
+        assert_eq!((runless, len), (status::NOT_FOUND, 0));
         // SAFETY: freed once; a null handle is nothing to free.
         unsafe {
             xmip_publication_free_v1(handle);

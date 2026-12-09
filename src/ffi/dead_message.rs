@@ -6,7 +6,10 @@
 //!
 //! The queue is `runtime::pickup`'s. This writes one list's JSON, once, for
 //! this process's nodes and for a read publication alike.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes the list where it was told"
+)]
 
 #[cfg(feature = "node")]
 use abi::ffi::Str;
@@ -17,10 +20,11 @@ use node::Scope;
 use observe::DeadMessage;
 use serde_json::{Value, json};
 
-use crate::ffi::publication::held;
+use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
 use crate::ffi::text::scope_text;
+use crate::ffi::text::with_held;
 #[cfg(feature = "node")]
 use runtime::pickup::{PUBLISHED, Pickup};
 
@@ -58,30 +62,23 @@ pub unsafe extern "C" fn xmip_dead_messages_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        dead_listed(node, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `node`.
+        let Some(node) = (unsafe { scope_text(&node) }) else {
+            return status::MALFORMED;
+        };
+        let within = Scope::new(node);
+        let dead: Vec<DeadMessage> = Pickup::registered()
+            .iter()
+            .filter(|pickup| within.contains(Scope::new(pickup.node())))
+            .filter_map(|pickup| pickup.dead_messages(PUBLISHED).ok())
+            .flat_map(|(_, dead)| dead)
+            .collect();
+
+        // SAFETY: `out` and `out_len` per the contract.
+        unsafe { refuse(&listed(dead.iter()), out, cap, out_len) };
+        status::OK
     })
-}
-
-/// [`xmip_dead_messages_v1`] within its guard.
-#[cfg(feature = "node")]
-unsafe fn dead_listed(node: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `node`.
-    let Some(node) = (unsafe { scope_text(node) }) else {
-        return status::MALFORMED;
-    };
-    let within = Scope::new(node);
-    let dead: Vec<DeadMessage> = Pickup::registered()
-        .iter()
-        .filter(|pickup| within.contains(Scope::new(pickup.node())))
-        .filter_map(|pickup| pickup.dead_messages(PUBLISHED).ok())
-        .flat_map(|(_, dead)| dead)
-        .collect();
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&listed(dead.iter()), out, cap, out_len) };
-    status::OK
 }
 
 /// What a read publication carries of Dead Message Queues.
@@ -96,29 +93,16 @@ pub unsafe extern "C" fn xmip_publication_dead_messages_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        publication_dead_messages(publication, out, cap, out_len)
-    })
-}
-
-/// [`xmip_publication_dead_messages_v1`] within its guard.
-unsafe fn publication_dead_messages(
-    publication: *const Handle,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
+    let carried = |read: &Read| {
+        let text = listed(read.publication.dead_messages.iter());
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     };
-    let publication = &read.publication;
-    let text = listed(publication.dead_messages.iter());
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(publication, status::INVALID, carried)
+    })
 }
 
 #[cfg(all(test, feature = "node"))]
@@ -134,7 +118,8 @@ mod tests {
 
     #[test]
     fn a_list_says_no_place_to_leave_an_act() {
-        let read: Value = serde_json::from_str(&listed(std::iter::empty())).expect("JSON");
+        let read: Value = serde_json::from_str(&listed(std::iter::empty()))
+            .expect("an empty list should be JSON");
         assert_eq!(read["dead_messages"], json!([]));
         assert_eq!(
             read.get("orders"),

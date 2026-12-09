@@ -9,7 +9,10 @@
 //! mechanism and value — and the attempt's artifact and Contract, it answers
 //! allow, deny, or no opinion. The gate around it, the order of policies and
 //! what no opinion means are `authorize::authorize`'s.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the hosting program's policy is a callback, called with the context it lent"
+)]
 
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -91,25 +94,19 @@ pub unsafe extern "C" fn xmip_event_authorize_v1(
     decide: Option<Decide>,
     context: *mut c_void,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_authorize(decide, context)
+    abi::guarded(status::PANIC, || {
+        let policies: Vec<Arc<dyn Authorizer>> = decide
+            .map(|decide| {
+                Arc::new(Hosted {
+                    decide,
+                    context: Context(context),
+                }) as Arc<dyn Authorizer>
+            })
+            .into_iter()
+            .collect();
+        Hub::process().authorize_by(policies);
+        status::OK
     })
-}
-
-/// [`xmip_event_authorize_v1`] within its guard.
-unsafe fn event_authorize(decide: Option<Decide>, context: *mut c_void) -> i32 {
-    let policies: Vec<Arc<dyn Authorizer>> = decide
-        .map(|decide| {
-            Arc::new(Hosted {
-                decide,
-                context: Context(context),
-            }) as Arc<dyn Authorizer>
-        })
-        .into_iter()
-        .collect();
-    Hub::process().authorize_by(policies);
-    status::OK
 }
 
 /// What every test of section 11 stands on: a node serving in this process
@@ -135,7 +132,7 @@ pub(crate) mod allowed {
 
     extern "C" fn decide(_: *mut c_void, party: Str, _: Str, _: Str, _: Str, _: Str) -> i32 {
         // SAFETY: the runtime hands a string it borrows for the call.
-        let party = unsafe { scope_text(party) }.unwrap_or("");
+        let party = unsafe { scope_text(&party) }.unwrap_or("");
         if party == PARTY {
             decision::ALLOW
         } else {
@@ -148,8 +145,9 @@ pub(crate) mod allowed {
     /// account the operating system says the tests run as.
     pub(crate) fn serving() {
         static SERVING: LazyLock<Arc<Parties>> = LazyLock::new(|| {
-            let account = runtime::plane::local::running_as().expect("the system names it");
-            let id: PartyId = PARTY.parse().expect("a UUID");
+            let account = runtime::plane::local::running_as()
+                .expect("the operating system should name the account the tests run as");
+            let id: PartyId = PARTY.parse().expect("the test Party should be a UUID");
             let party = Party::new(id, None, NAME)
                 .with(Identity::receiving(stand_in::peer_credentials(), account));
             let parties = Arc::new(Parties(vec![party]));

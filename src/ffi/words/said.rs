@@ -1,9 +1,12 @@
 //! The fixed words, lent for the life of the library: a phrase, the word an
 //! act crosses as, what came of an act, what a status code means and the
 //! two boundaries this build speaks.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export writes a static word where a surface told it to"
+)]
 
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use abi::boundaries::Boundaries;
 use abi::ffi::{Str, status};
@@ -47,11 +50,10 @@ pub unsafe extern "C" fn xmip_act_outcome_v1(code: i32, out: *mut i32, word: *mu
             ActOutcome::Asked => words::outcome::ASKED,
             ActOutcome::Refused => words::outcome::REFUSED,
         };
-        // SAFETY: both are writable per the contract.
-        unsafe {
-            out.write(number);
-            word.write(borrow(outcome.word()));
-        }
+        // SAFETY: `out` is writable per the contract.
+        unsafe { out.write(number) };
+        // SAFETY: `word` is writable per the contract.
+        unsafe { word.write(borrow(outcome.word())) };
         status::OK
     })
 }
@@ -84,10 +86,10 @@ pub unsafe extern "C" fn xmip_status_meaning_v1(code: i32, out: *mut words::Stat
 /// `out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_boundaries_v1(out: *mut words::Boundaries) -> i32 {
-    static CURRENT: OnceLock<Boundaries> = OnceLock::new();
+    static CURRENT: LazyLock<Boundaries> = LazyLock::new(Boundaries::current);
 
     abi::guarded(status::PANIC, || {
-        let current = CURRENT.get_or_init(Boundaries::current);
+        let current = &*CURRENT;
         let said = words::Boundaries {
             module_version: current.module_version,
             module_entrypoint: borrow(current.module_entrypoint),
@@ -102,14 +104,9 @@ pub unsafe extern "C" fn xmip_boundaries_v1(out: *mut words::Boundaries) -> i32 
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-
-    pub(crate) fn text(said: Str) -> String {
-        // SAFETY: the export lent `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(said.ptr, said.len) };
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
-    }
+    use crate::ffi::text::lent as text;
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {

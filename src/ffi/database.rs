@@ -7,19 +7,25 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads what a surface handed over and
 //! writes its answer where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads the word a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::{Str, status};
 use serde_json::{Value, json};
 
+use crate::Refusal;
 use crate::database;
-use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{scope_text, tell};
 
 /// `xmip_database_upgrade_v1`: [`database::upgrade`] for the database
 /// server `server` names — `postgresql`, `mssql` or `mariadb` — from schema
 /// version `from` to `to`, zero for this build's, as the header's JSON:
-/// `{"version", "scripts": [{"name", "text"}]}`.
+/// `{"version", "scripts": [{"name", "text"}]}`; `XMIP_E_INVALID` with the
+/// refusal for a word that names no database server, or versions with no
+/// upgrade between them.
 ///
 /// # Safety
 /// As the header states: `server` readable for its length, `out` room for
@@ -33,41 +39,25 @@ pub unsafe extern "C" fn xmip_database_upgrade_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        database_upgrade(server, from, to, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `server`.
+        let Some(word) = (unsafe { scope_text(&server) }) else {
+            return status::MALFORMED;
+        };
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
+        unsafe { tell(upgraded(word, from, to), out, cap, out_len) }
     })
 }
 
-/// [`xmip_database_upgrade_v1`] within its guard.
-unsafe fn database_upgrade(
-    server: Str,
-    from: u32,
-    to: u32,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `server`.
-    let Some(word) = (unsafe { scope_text(server) }) else {
-        return status::MALFORMED;
-    };
-    let (code, text) = match database::upgrade(word, from, to) {
-        Err(refusal) => (status::INVALID, refusal),
-        Ok(upgrade) => {
-            let scripts: Vec<Value> = upgrade
-                .scripts
-                .into_iter()
-                .map(|(name, text)| json!({ "name": name, "text": text }))
-                .collect();
-            let answer = json!({ "version": upgrade.version, "scripts": scripts });
-            (status::OK, answer.to_string())
-        }
-    };
-
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
+/// [`database::upgrade`] as the header's JSON.
+fn upgraded(word: &str, from: u32, to: u32) -> Result<String, Refusal> {
+    let upgrade = database::upgrade(word, from, to)?;
+    let scripts: Vec<Value> = upgrade
+        .scripts
+        .into_iter()
+        .map(|(name, text)| json!({ "name": name, "text": text }))
+        .collect();
+    Ok(json!({ "version": upgrade.version, "scripts": scripts }).to_string())
 }
 
 #[cfg(test)]

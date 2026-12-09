@@ -25,7 +25,11 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads the texts a surface handed over and writes the audit's answer \
+              where it was told"
+)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -34,7 +38,7 @@ use std::sync::Once;
 use abi::ffi::{Str, status};
 use abi::operate::audit::kept;
 use audit_file::FileSink;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use xaudit::audit_chain::Verdict;
 use xaudit::audit_entry::AuditEntry;
 use xaudit::audit_fragment::Fragment;
@@ -44,7 +48,7 @@ use xaudit::program_audit::ProgramAudit;
 
 use crate::audit_read::{self, Unread};
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{items, object, scope_text, texts};
 use crate::wire::{from_wire_phase, from_wire_severity};
 
 /// The audit of `program` in this library's process: its records kept by
@@ -130,16 +134,9 @@ unsafe fn audited(
         return status::INVALID;
     }
 
+    let strings = [program, directory, action, message];
     // SAFETY: the caller upholds the header's contract on every string.
-    let texts = unsafe {
-        (
-            scope_text(program),
-            scope_text(directory),
-            scope_text(action),
-            scope_text(message),
-        )
-    };
-    let (Some(program), Some(directory), Some(action), Some(message)) = texts else {
+    let Some([program, directory, action, message]) = (unsafe { texts(&strings) }) else {
         return status::MALFORMED;
     };
 
@@ -155,20 +152,25 @@ unsafe fn audited(
     let outcome =
         self::program(program, stated).record(action, phase, severity, said_message, properties);
 
-    // SAFETY: out_kept, said and said_len per the contract.
-    unsafe {
-        match outcome {
-            Ok(AuditOutcome::Suppressed) => *out_kept = kept::SUPPRESSED,
-            Ok(AuditOutcome::Persisted) => *out_kept = kept::PERSISTED,
-            Ok(AuditOutcome::OperatingSystem { log, reason }) => {
-                *out_kept = kept::OPERATING_SYSTEM;
-                refuse(&format!("{log}: {reason}"), said, said_cap, said_len);
-            }
-            Err(error) => {
-                refuse(&error.to_string(), said, said_cap, said_len);
-                return status::IO;
-            }
+    let (kept_as, sentence) = match outcome {
+        Ok(AuditOutcome::Suppressed) => (kept::SUPPRESSED, None),
+        Ok(AuditOutcome::Persisted) => (kept::PERSISTED, None),
+        Ok(AuditOutcome::OperatingSystem { log, reason }) => {
+            (kept::OPERATING_SYSTEM, Some(format!("{log}: {reason}")))
         }
+        Err(error) => {
+            // SAFETY: `said` has room for `said_cap` bytes and `said_len`
+            // is writable per the contract.
+            unsafe { refuse(&error.to_string(), said, said_cap, said_len) };
+            return status::IO;
+        }
+    };
+    // SAFETY: `out_kept` is writable per the contract.
+    unsafe { *out_kept = kept_as };
+    if let Some(sentence) = sentence {
+        // SAFETY: `said` has room for `said_cap` bytes and `said_len` is
+        // writable per the contract.
+        unsafe { refuse(&sentence, said, said_cap, said_len) };
     }
 
     status::OK
@@ -211,14 +213,12 @@ unsafe fn audit_read(
             "REFUSED: an audit query is keys and values, so its length is even.".to_string(),
         )
     } else {
-        // SAFETY: the caller upholds the header's contract on every string.
-        let asked = unsafe {
-            (
-                scope_text(directory),
-                pairs::<Vec<(String, String)>>(query, query_len),
-            )
-        };
-        match asked {
+        // SAFETY: the caller upholds the header's contract on `directory`.
+        let directory = unsafe { scope_text(&directory) };
+        // SAFETY: the caller upholds the header's contract on every string
+        // of `query`.
+        let query = unsafe { pairs::<Vec<(String, String)>>(query, query_len) };
+        match (directory, query) {
             (Some(directory), Some(query)) => answer(directory, &query),
             _ => return status::MALFORMED,
         }
@@ -239,35 +239,30 @@ fn answer(directory: &str, query: &[(String, String)]) -> (i32, String) {
         Err(Unread::Refused(refusal)) => return (status::INVALID, refusal),
         Err(Unread::Io(failure)) => return (status::IO, failure),
     };
-    let answer = json!({
-        "file": page.file,
-        "read": page.read,
-        "matched": page.matched,
-        "offset": page.offset,
-        "limit": page.limit,
-        "records": page.records.iter().map(record).collect::<Vec<_>>(),
-        "groups": page.groups.iter().map(group).collect::<Vec<_>>(),
-        "actions": page.actions,
-        "chains": page.chains.iter().map(chain).collect::<Vec<_>>(),
-        "fragments": page.fragments.iter().map(fragment).collect::<Vec<_>>(),
-        "columns": page.columns,
-        "severities": page.severities,
-    });
+    let answer = object([
+        ("file", json!(page.file)),
+        ("read", json!(page.read)),
+        ("matched", json!(page.matched)),
+        ("offset", json!(page.offset)),
+        ("limit", json!(page.limit)),
+        ("records", page.records.iter().map(record).collect()),
+        ("groups", page.groups.iter().map(group).collect()),
+        ("actions", json!(page.actions)),
+        ("chains", page.chains.iter().map(chain).collect()),
+        ("fragments", page.fragments.iter().map(fragment).collect()),
+        ("columns", json!(page.columns)),
+        ("severities", json!(page.severities)),
+    ]);
 
     (status::OK, answer.to_string())
 }
 
 fn record(entry: &AuditEntry) -> Value {
-    let texts = |map: &BTreeMap<String, String>| -> Map<String, Value> {
-        map.iter()
-            .map(|(key, value)| (key.clone(), Value::String(value.clone())))
-            .collect()
-    };
     let mut said = json!({
         "audit_id": entry.audit_id, "at": entry.at, "program": entry.program,
         "host": entry.host, "process": entry.process, "action": entry.action,
         "phase": entry.phase, "severity": entry.severity, "summary": entry.summary(),
-        "scope": texts(&entry.scope), "properties": texts(&entry.properties),
+        "scope": entry.scope, "properties": entry.properties,
     });
     for (key, value) in [
         ("location", entry.location.as_deref()),
@@ -317,21 +312,17 @@ pub(crate) unsafe fn pairs<Kept: FromIterator<(String, String)>>(
     properties: *const Str,
     len: usize,
 ) -> Option<Kept> {
-    if len == 0 {
-        return Some(core::iter::empty().collect());
-    }
-
     // SAFETY: per the contract above.
-    let strings = unsafe { core::slice::from_raw_parts(properties, len) };
+    let strings = unsafe { items(properties, len) };
 
     strings
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|[key, value]| {
+        .map(|pair| {
             // SAFETY: each string points at its stated length of readable bytes.
-            let (key, value) = unsafe { (scope_text(*key), scope_text(*value)) };
-            Some((key?.to_string(), value?.to_string()))
+            let [key, value] = unsafe { texts(pair) }?;
+            Some((key.to_string(), value.to_string()))
         })
         .collect()
 }
@@ -405,7 +396,7 @@ mod tests {
         let (code, text) = read(&place, &["severity", "Information", "sort", "program"]);
 
         assert_eq!(code, status::OK, "{text}");
-        let answer: Value = serde_json::from_str(&text).expect("JSON");
+        let answer: Value = serde_json::from_str(&text).expect("a read should answer JSON");
         assert_eq!(answer["read"], 1, "{text}");
         assert_eq!(answer["matched"], 1);
         let record = &answer["records"][0];
@@ -421,30 +412,36 @@ mod tests {
 
         let (code, text) = read(&place, &["verify", "yes"]);
         assert_eq!(code, status::OK, "{text}");
-        let answer: Value = serde_json::from_str(&text).expect("JSON");
+        let answer: Value = serde_json::from_str(&text).expect("a verified read should answer JSON");
         let chain = &answer["chains"][0];
         assert_eq!(chain["writer"], "xmip-core-runtime tests", "{text}");
         assert_eq!(
             (chain["records"].clone(), chain["whole"].clone()),
             (json!(1), json!(true))
         );
-        assert!(chain["said"].as_str().expect("words").starts_with("OK: "));
+        assert!(
+            chain["said"]
+                .as_str()
+                .expect("a chain should be said in words")
+                .starts_with("OK: ")
+        );
         assert_eq!(answer["fragments"], json!([]), "every write finished");
 
         // A write left unfinished is said apart from the chain, which stays whole.
         let file = directory.join("audit.toml");
-        let mut bytes = fs::read(&file).expect("read");
+        let mut bytes = fs::read(&file).expect("the audit file should read");
         bytes.extend_from_slice(b"[[record]]\naudit_id = \"0");
-        fs::write(&file, bytes).expect("written");
+        fs::write(&file, bytes).expect("the audit file should take an unfinished write");
         let (_, text) = read(&place, &["verify", "yes"]);
-        let answer: Value = serde_json::from_str(&text).expect("JSON");
+        let answer: Value =
+            serde_json::from_str(&text).expect("a read past a fragment should answer JSON");
         assert_eq!(answer["chains"][0]["whole"], json!(true), "{text}");
         let open = &answer["fragments"][0];
         assert_eq!(open["sealed"], json!(false), "{text}");
         assert!(
             open["said"]
                 .as_str()
-                .expect("words")
+                .expect("a fragment should be said in words")
                 .starts_with("UNFINISHED: ")
         );
     }
@@ -469,7 +466,8 @@ mod tests {
         assert_eq!(kept_as, kept::PERSISTED);
         assert!(said.is_empty(), "{said}");
         let text =
-            fs::read_to_string(directory.join(xaudit::audit_store::FILE_NAME)).expect("read");
+            fs::read_to_string(directory.join(xaudit::audit_store::FILE_NAME))
+                .expect("the audit file should read");
         assert!(
             text.contains("program = \"xmip-core-runtime tests\""),
             "{text}"

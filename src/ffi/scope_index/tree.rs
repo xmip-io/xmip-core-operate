@@ -6,7 +6,7 @@ use abi::ffi::{Str, status};
 use abi::operate::scope_index::{Figures as Wire, relative};
 
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{items, scope_text};
 use crate::surface::figures::Figures;
 use crate::surface::scope_tree;
 
@@ -29,7 +29,7 @@ pub unsafe extern "C" fn xmip_scope_relative_v1(
             return status::INVALID;
         }
         // SAFETY: `scope` points at its stated length per the contract.
-        let Some(scope) = (unsafe { scope_text(scope) }) else {
+        let Some(scope) = (unsafe { scope_text(&scope) }) else {
             return status::MALFORMED;
         };
         let answer = match which {
@@ -60,8 +60,8 @@ pub unsafe extern "C" fn xmip_figures_sum_v1(
         if out.is_null() || (parts.is_null() && len > 0) {
             return status::INVALID;
         }
-        // SAFETY: per the contract above.
-        let parts = unsafe { super::entries(parts, len) };
+        // SAFETY: `parts` points at `len` figures per the contract above.
+        let parts = unsafe { items(parts, len) };
         let read: Vec<Figures> = parts.iter().map(figures).collect();
         let sum = Figures::sum("", &read);
         // SAFETY: `out` is writable per the contract.

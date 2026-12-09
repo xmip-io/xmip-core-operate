@@ -1,13 +1,12 @@
 //! What a surface is asked to do, in section 28.2's one asking shape: an
-//! act on one of a node's nouns or a failed Message, a scope paused or
-//! resumed, the Messages that failed listed, a node's secrets listed or one
-//! set — each as the caller a surface holds (0: this side), what is asked as
-//! JSON in, what came of it as JSON out.
+//! action of a type on objects of it, a scope paused or resumed, the
+//! Messages that failed listed, a node's secrets listed or one set — each
+//! as the caller a surface holds (0: this side), what is asked as JSON in,
+//! what came of it as JSON out.
 
 use abi::ffi::{Str, status};
 use abi::operate::surface::Surface as Handle;
 use abi::operate::words::outcome::{ASKED, REFUSED, TAKEN};
-use observe::{Act, Noun};
 use serde_json::{Value, json};
 
 use super::{Held, held};
@@ -50,10 +49,13 @@ unsafe fn asking(
     })
 }
 
-/// `act` on the `noun` called `target` of the node at `node`, the input
-/// `{"node","noun","target","act"}` in the runtime's words, as `caller`:
-/// `{"outcome","said"}`, the outcome `XMIP_ACTED_TAKEN`, `_ASKED` or
-/// `_REFUSED` (section 28.3). A snapshot takes no act and says why.
+/// An action of a type on objects of it (`xmip_operate.h` section 30;
+/// ADR-0052, amendment 2026-12-09), the input
+/// `{"action","objects":[{"node","target","expected"}]}`, as `caller`:
+/// `{"results":[{"node","target","outcome","said"}]}` in the objects'
+/// order, each outcome `XMIP_ACTED_TAKEN`, `_ASKED` or `_REFUSED` (section
+/// 28.3). Each node is asked once, carrying every object of its own. A
+/// snapshot takes no act and says why of each.
 ///
 /// # Safety
 /// As `asking`.
@@ -74,64 +76,24 @@ pub unsafe extern "C" fn xmip_surface_act_v1(
             (input, argument),
             (out, cap, out_len),
             |held, input, _| {
-                let asked: Value =
-                    serde_json::from_str(input).map_err(|error| error.to_string())?;
-                let text = |name: &str| asked[name].as_str().unwrap_or_default().to_string();
-                let noun = Noun::named(&text("noun")).ok_or("no noun the runtime names")?;
-                let act = Act::named(&text("act")).ok_or("no act the runtime names")?;
+                let (action, objects) = crate::surface::asked(input)?;
                 let acted = match &*held.surface {
-                    Chosen::Listener(node) => {
-                        node.act_as(caller, &text("node"), noun, &text("target"), act)
-                    }
+                    Chosen::Listener(node) => node.act_as(caller, action, &objects),
                     Chosen::Snapshot(snapshot) => {
-                        crate::surface::OperatorSurface::act(snapshot, "", noun, "", act, "")
+                        crate::surface::OperatorSurface::act(snapshot, action, &objects, "")
                     }
                 };
-                Ok(said(&acted).to_string())
-            },
-        )
-    }
-}
-
-/// `act` on the failed Message of `journey` at `scope` — the node that
-/// sends its Send Port, or the Port's scope — the input
-/// `{"scope","journey","act"}`, as `caller`: `{"node","outcome","said"}`,
-/// the node it was asked of, refused before any node is asked where the
-/// scope is on none or no Journey is named.
-///
-/// # Safety
-/// As `asking`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_surface_act_message_v1(
-    surface: *const Handle,
-    caller: u64,
-    input: Str,
-    argument: Str,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    unsafe {
-        asking(
-            surface,
-            (input, argument),
-            (out, cap, out_len),
-            |held, input, _| {
-                let asked: Value =
-                    serde_json::from_str(input).map_err(|error| error.to_string())?;
-                let text = |name: &str| asked[name].as_str().unwrap_or_default().to_string();
-                let act = Act::named(&text("act")).ok_or("no act the runtime names")?;
-                let (scope, journey) = (text("scope"), text("journey"));
-                let (node, acted) = match &*held.surface {
-                    Chosen::Listener(node) => node.act_message_as(caller, &scope, &journey, act),
-                    Chosen::Snapshot(snapshot) => crate::surface::OperatorSurface::act_message(
-                        snapshot, &scope, &journey, act, "",
-                    ),
-                };
-                let mut answer = said(&acted);
-                answer["node"] = Value::String(node);
-                Ok(answer.to_string())
+                let results: Vec<Value> = objects
+                    .iter()
+                    .zip(&acted)
+                    .map(|(object, acted)| {
+                        let mut one = said(acted);
+                        one["node"] = Value::String(object.node.clone());
+                        one["target"] = Value::String(object.target.clone());
+                        one
+                    })
+                    .collect();
+                Ok(json!({ "results": results }).to_string())
             },
         )
     }

@@ -132,17 +132,16 @@ public sealed class RemoteOperatorTest
         using (ServedNode observed = Serve(authority, Fixture("snapshot.xmip")))
         using (RemoteOperator remote = Remote(authority, observed.Address))
         {
-            MessageOperation refused =
-                remote.Act(node, "j1", MessageAct.Retry, "a name", caller: null);
+            ObjectActed refused = TestActions.Resume(remote, node, "j1", "a name");
             Assert.False(refused.Applied);
-            Assert.StartsWith("REFUSED. CN=xmip-client may not act", refused.Result,
+            Assert.StartsWith("REFUSED. CN=xmip-client may not act", refused.Said,
                 StringComparison.Ordinal);
-            Assert.DoesNotContain("a name", refused.Result, StringComparison.Ordinal);
+            Assert.DoesNotContain("a name", refused.Said, StringComparison.Ordinal);
         }
 
         using ServedNode operated = Serve(authority, Fixture("snapshot.xmip"), operating: true);
         using RemoteOperator acting = Remote(authority, operated.Address);
-        MessageOperation taken = acting.Act(node, "j1", MessageAct.Retry, "a name", caller: null);
+        ObjectActed taken = TestActions.Resume(acting, node, "j1", "a name");
         Assert.False(taken.Applied);
         Assert.Equal(ActOutcome.Refused, taken.Outcome);
         // A listener a program hosts is the door of no node: it carries no
@@ -151,7 +150,7 @@ public sealed class RemoteOperatorTest
         Assert.StartsWith(
             $"REFUSED: no node at {node} runs in this process, and this node declares no "
             + "operational role",
-            taken.Result,
+            taken.Said,
             StringComparison.Ordinal);
     }
 

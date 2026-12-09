@@ -74,7 +74,7 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     }
 
     [Fact]
-    public void TheGatePassesTheListAndAFailedMessageTakesTheMessageAct()
+    public void TheGatePassesTheListAndAFailedMessageTakesTheJourneysResume()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
         SnapshotOperator inner = Over();
@@ -85,8 +85,8 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
             inner.WorkProcessInstances().Instances.Count(),
             gated.WorkProcessInstances().Instances.Count());
 
-        MessageOperation taken = gated.Act(Processing, "j-1", MessageAct.Retry, "operator", null);
-        Assert.Equal(SnapshotOperator.NotActed, taken.Result);
+        ObjectActed taken = TestActions.Resume(gated, Processing, "j-1", "operator");
+        Assert.Equal(SnapshotOperator.NotActed, taken.Said);
         Assert.Empty(new SnapshotOperator(scratch.Inside("absent.xmip")).WorkProcessInstances()
             .WorkProcesses);
     }

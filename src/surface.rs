@@ -43,7 +43,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use observe::topology::from_to::FromTo;
-use observe::{Act, Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming, Noun};
+use observe::{ActionId, Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 
 use acted::{Acted, ScopeAction, ScopeOperation, SecretOperation, SecretRecord};
@@ -207,19 +207,13 @@ pub trait OperatorSurface {
         FailedMessageList::unlisted()
     }
 
-    /// `act` on the `noun` called `target` of the node at `node`, as `who`.
-    fn act(&self, _node: &str, noun: Noun, _target: &str, _act: Act, _who: &str) -> Acted {
-        declined(&self.source(), noun)
-    }
-
-    /// `act` on the failed Message of `journey` at `scope` — the node that
-    /// sends its Send Port, or the Port's scope beneath it — as `who`: the
-    /// node it was asked of and what came of it.
-    fn act_message(&self, scope: &str, journey: &str, act: Act, who: &str) -> (String, Acted) {
-        (
-            scope.to_string(),
-            self.act(scope, Noun::Message, journey, act, who),
-        )
+    /// `action` on each of `objects` — each where it is, what it is called
+    /// there and the state its asker found it in — as `who`: what came of
+    /// each, in their order (ADR-0052, amendment 2026-12-09). A surface that
+    /// reaches nodes asks each once, carrying every object of its own.
+    fn act(&self, action: ActionId, objects: &[Asked], _who: &str) -> Vec<Acted> {
+        let said = declined(&self.source(), action);
+        objects.iter().map(|_| said.clone()).collect()
     }
 
     /// Pause or resume `scope`, as `who`.
@@ -266,14 +260,67 @@ pub trait OperatorSurface {
     }
 }
 
-/// What a surface that acts on no `noun` says to an act on one, naming
-/// itself by `source`.
+/// One object an act is asked on: the node that owns it, what it is called
+/// there, and the state its asker found it in, empty for none — what the
+/// node checks before it acts, refusing where it is no longer so.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    pub node: String,
+    pub target: String,
+    pub expected: String,
+}
+
+/// An act as every surface's caller asks one (`xmip_operate.h` section 30):
+/// `{"action","objects":[{"node","target","expected"}]}`, read.
+///
+/// # Errors
+///
+/// Why it does not read: not JSON, or no action Xmip declares.
+pub fn asked(input: &str) -> Result<(ActionId, Vec<Asked>), String> {
+    let asked: serde_json::Value =
+        serde_json::from_str(input).map_err(|error| error.to_string())?;
+    let action = asked["action"]
+        .as_u64()
+        .and_then(|wire| u32::try_from(wire).ok())
+        .map(ActionId::from_wire)
+        .filter(|action| action.declared().is_some())
+        .ok_or("REFUSED: no action Xmip declares")?;
+    let objects = asked["objects"].as_array().map_or(&[][..], Vec::as_slice);
+    let text =
+        |one: &serde_json::Value, key: &str| one[key].as_str().unwrap_or_default().to_string();
+    Ok((
+        action,
+        objects
+            .iter()
+            .map(|one| Asked {
+                node: text(one, "node"),
+                target: text(one, "target"),
+                expected: text(one, "expected"),
+            })
+            .collect(),
+    ))
+}
+
+/// Each node `objects` are at, in the order first named, with the places of
+/// its objects among them: what a surface asks each node once with.
 #[must_use]
-pub fn declined(source: &str, noun: Noun) -> Acted {
-    Acted::declined(match noun {
-        Noun::EventSubscription => format!("{source} does not act on Event subscriptions"),
-        Noun::Subscription => format!("{source} does not act on Subscriptions"),
-        Noun::DeadMessage => format!("{source} does not replay from a Dead Message Queue"),
-        Noun::Message => format!("{source} does not act on failed Messages"),
+pub fn by_node(objects: &[Asked]) -> Vec<(&str, Vec<usize>)> {
+    let mut nodes: Vec<(&str, Vec<usize>)> = Vec::new();
+    for (place, one) in objects.iter().enumerate() {
+        match nodes.iter_mut().find(|(at, _)| *at == one.node) {
+            Some((_, places)) => places.push(place),
+            None => nodes.push((one.node.as_str(), vec![place])),
+        }
+    }
+    nodes
+}
+
+/// What a surface that takes no action says to one, naming itself by
+/// `source`: in the type's words, `… does not act on a Message`.
+#[must_use]
+pub fn declined(source: &str, action: ActionId) -> Acted {
+    Acted::declined(match action.declared() {
+        Some((of, declared)) => format!("{source} does not {} {}", declared.word(), of.called),
+        None => format!("{source} takes no action Xmip does not declare"),
     })
 }

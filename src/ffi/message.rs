@@ -1,6 +1,6 @@
 //! `xmip_operate.h` section 16, the Messages that failed: listed from Xmip
 //! Storage a page at a time or as a read publication carries them,
-//! forwarded. A Retry or a Dismiss reaches a node through its operate
+//! forwarded. A Resume or a Dismiss reaches a node through its operate
 //! listener's door and Xmip Storage, never here (ADR-0014, amendment
 //! 2026-11-13).
 //!

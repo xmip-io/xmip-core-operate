@@ -242,15 +242,25 @@ mod tests {
                     remote,
                     0,
                     borrow(&runtime::fixture::absent_node()),
-                    borrow("subscription"),
-                    borrow("orders"),
-                    borrow("pause"),
+                    observe::action::SUBSCRIPTION.actions[0].id.wire(),
+                    borrow(r#"[{"target":"orders","expected":""}]"#),
                     said.as_mut_ptr(),
                     said.len(),
                     &raw mut length,
                 );
                 xmip_remote_free_v1(remote);
-                (code, String::from_utf8_lossy(&said[..length]).to_string())
+                let said = String::from_utf8_lossy(&said[..length]).to_string();
+                match serde_json::from_str::<serde_json::Value>(&said) {
+                    Ok(answer) if code == status::OK => (
+                        i32::try_from(answer["results"][0]["status"].as_i64().unwrap_or_default())
+                            .unwrap_or_default(),
+                        answer["results"][0]["said"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_string(),
+                    ),
+                    _ => (code, said),
+                }
             }
         };
 

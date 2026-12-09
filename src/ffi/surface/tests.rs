@@ -7,8 +7,8 @@ use abi::operate::surface as declared;
 use observe::{Health, HealthRecord, Publication, Snapshot};
 use serde_json::Value;
 
+use super::asked::xmip_surface_secrets_v1;
 use super::asked::xmip_surface_set_secret_v1;
-use super::asked::{xmip_surface_act_message_v1, xmip_surface_secrets_v1};
 use super::asked::{xmip_surface_act_v1, xmip_surface_control_v1, xmip_surface_failed_v1};
 use super::chosen::xmip_surface_unnamed_v1;
 use super::chosen::{xmip_surface_decided_v1, xmip_surface_named_v1, xmip_surface_unlisted_v1};
@@ -36,7 +36,6 @@ fn every_export_has_the_shape_the_binding_declares() {
     for asking in [
         xmip_surface_source_v1 as declared::AskFn,
         xmip_surface_act_v1,
-        xmip_surface_act_message_v1,
         xmip_surface_control_v1,
         xmip_surface_failed_v1,
         xmip_surface_secrets_v1,
@@ -194,11 +193,14 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     assert!(publication.is_null() && index.is_null());
 
     let act = serde_json::json!({
-        "node": node(), "noun": "subscription", "target": "s", "act": "pause",
+        "action": observe::action::SUBSCRIPTION.actions[0].id.wire(),
+        "objects": [{ "node": node(), "target": "s", "expected": "active" }],
     })
     .to_string();
     let (code, acted) = asked(xmip_surface_act_v1, surface, &act, "");
     let acted: Value = serde_json::from_str(&acted).expect("JSON");
+    assert_eq!(acted["results"][0]["target"], "s");
+    let acted = acted["results"][0].clone();
     assert_eq!(
         (code, acted["outcome"].as_i64()),
         (

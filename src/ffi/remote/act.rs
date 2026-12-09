@@ -1,5 +1,5 @@
 //! `xmip_operate.h` sections 17 and 24: an act asked of the node a remote
-//! handle reaches — on one of its nouns, or on its secrets — as the identity
+//! handle reaches — an action on objects of one type, or on its secrets — as the identity
 //! the handle's connection proves, or as a caller this process holds, the
 //! node vouching for it. The node admits each by role; this lays its
 //! outcome out as the header's status and decides nothing (`super`).
@@ -11,66 +11,91 @@ use abi::operate::remote::Remote as RemoteHandle;
 use super::{held, texts};
 use crate::ffi::rule::refuse;
 use crate::ffi::text::scope_text;
+use observe::ActionId;
 use runtime::plane::Outcome;
+use serde_json::{Value, json};
 
-/// `act` on the `noun` called `target` of the node at `node`, as the
+/// The action `action` (section 30) on each of `objects` — a JSON array of
+/// `{"target","expected"}`, each what an object of the node at `node` is
+/// called there and the state its asker found it in — in one call, as the
 /// identity the certificate proves — or, for `caller` a handle this
 /// process holds a caller by (section 18), as that caller, the node
-/// vouching for it; 0 for this side itself. `XMIP_OK` taken; `XMIP_E_AUTH`
-/// refused by role, or no one; `XMIP_E_NOT_FOUND` refused by the node;
-/// `XMIP_E_INVALID` no act the noun takes; `XMIP_E_IO` Xmip Storage did not
-/// answer; `XMIP_E_AGAIN` asked: written to Xmip Storage and not taken yet,
-/// its node taking it as soon as it runs — not a failure; `XMIP_E_UNAVAILABLE`
-/// the node did not answer. The sentence in `said`.
+/// vouching for it; 0 for this side itself. `XMIP_OK` with what came of
+/// each in `out`, `{"results":[{"target","status","said"}]}` in the
+/// objects' order, each status the outcome's: `XMIP_OK` taken;
+/// `XMIP_E_AUTH` refused by role, or no one; `XMIP_E_NOT_FOUND` refused by
+/// the node; `XMIP_E_INVALID` no action Xmip declares; `XMIP_E_IO` Xmip
+/// Storage did not answer; `XMIP_E_AGAIN` asked — not a failure.
+/// `XMIP_E_UNAVAILABLE` with why in `out` where the node did not answer;
+/// `XMIP_E_MALFORMED` where `objects` does not read.
 ///
 /// # Safety
 /// `remote` is a live handle; the strings point at their stated lengths;
-/// `said` has room for `cap` bytes and `said_len` is writable.
+/// `out` has room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_act_v1(
     remote: *const RemoteHandle,
     caller: u64,
     node: Str,
-    noun: Str,
-    target: Str,
-    act: Str,
-    said: *mut u8,
+    action: u32,
+    objects: Str,
+    out: *mut u8,
     cap: usize,
-    said_len: *mut usize,
+    out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller's contract is this export's, passed on whole.
     abi::guarded(status::PANIC, || unsafe {
-        remote_act(remote, caller, node, noun, target, act, said, cap, said_len)
+        remote_act(remote, caller, (node, action, objects), out, cap, out_len)
     })
 }
 
 /// [`xmip_remote_act_v1`] within its guard.
-#[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
 unsafe fn remote_act(
     remote: *const RemoteHandle,
     caller: u64,
-    node: Str,
-    noun: Str,
-    target: Str,
-    act: Str,
-    said: *mut u8,
+    (node, action, objects): (Str, u32, Str),
+    out: *mut u8,
     cap: usize,
-    said_len: *mut usize,
+    out_len: *mut usize,
 ) -> i32 {
     // SAFETY: per the contract above.
     let Some(held) = (unsafe { held(remote) }) else {
         return status::INVALID;
     };
     // SAFETY: per the contract above.
-    let Some([node, noun, target, act]) = (unsafe { texts([node, noun, target, act]) }) else {
+    let Some([node, objects]) = (unsafe { texts([node, objects]) }) else {
         return status::MALFORMED;
     };
-    let (code, sentence) = match held.remote.act(caller, node, (noun, target, act)) {
-        Ok((outcome, sentence)) => (status_of(outcome), sentence),
+    let Ok(Value::Array(objects)) = serde_json::from_str::<Value>(objects) else {
+        return status::MALFORMED;
+    };
+    let text = |one: &Value, key: &str| one[key].as_str().unwrap_or_default().to_string();
+    let asked: Vec<(String, String)> = objects
+        .iter()
+        .map(|one| (text(one, "target"), text(one, "expected")))
+        .collect();
+    let pairs: Vec<(&str, &str)> = asked
+        .iter()
+        .map(|(target, expected)| (target.as_str(), expected.as_str()))
+        .collect();
+    let (code, answer) = match held
+        .remote
+        .act(caller, node, ActionId::from_wire(action), &pairs)
+    {
+        Ok(answers) => {
+            let results: Vec<Value> = asked
+                .iter()
+                .zip(answers)
+                .map(|((target, _), (outcome, said))| {
+                    json!({ "target": target, "status": status_of(outcome), "said": said })
+                })
+                .collect();
+            (status::OK, json!({ "results": results }).to_string())
+        }
         Err(why) => (status::UNAVAILABLE, why),
     };
     // SAFETY: per the contract above.
-    unsafe { refuse(&sentence, said, cap, said_len) };
+    unsafe { refuse(&answer, out, cap, out_len) };
     code
 }
 

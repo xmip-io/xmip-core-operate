@@ -114,26 +114,38 @@ public sealed class RemoteNode : IDisposable
     }
 
     /// <summary>
-    /// Ask the node to apply <paramref name="act"/> to the
-    /// <paramref name="noun"/> called <paramref name="target"/> of the node at
-    /// <paramref name="node"/>, as the identity this side's certificate
-    /// proves — or, for <paramref name="caller"/>, a caller this process holds,
-    /// relayed: the node vouches for it and admits the act by its own role
-    /// (section 17; ADR-0009, amendment 2026-11-01); null for this side.
-    /// <see cref="XmipStatus.Ok"/> taken; <see cref="XmipStatus.Again"/> asked:
-    /// written to Xmip Storage at the node's door and not taken yet, its node
-    /// taking it as soon as it runs (ADR-0014, amendment 2026-11-13);
-    /// <see cref="XmipStatus.Auth"/> refused by
-    /// role, or no one; <see cref="XmipStatus.NotFound"/> refused by the node;
-    /// <see cref="XmipStatus.Invalid"/> no such act; <see cref="XmipStatus.Io"/>
-    /// Xmip Storage did not answer; <see cref="XmipStatus.Unavailable"/> the
-    /// node did not. The sentence in <paramref name="said"/>.
+    /// Ask the node to take <paramref name="action"/> — a typed identifier of
+    /// section 30 — on each of <paramref name="objects"/> of the node at
+    /// <paramref name="node"/>, each what it is called there and the state
+    /// its asker found it in, in one call (<c>xmip_remote_act_v1</c>), as the
+    /// identity this side's certificate proves — or, for
+    /// <paramref name="caller"/>, a caller this process holds, relayed: the
+    /// node vouches for it and admits the act by its own role (section 17;
+    /// ADR-0009, amendment 2026-11-01); null for this side.
+    /// <see cref="XmipStatus.Ok"/> with what came of each in
+    /// <paramref name="results"/>, in the objects' order — per object
+    /// <see cref="XmipStatus.Ok"/> taken; <see cref="XmipStatus.Again"/>
+    /// asked: written to Xmip Storage at the node's door and not taken yet,
+    /// its node taking it as soon as it runs (ADR-0014, amendment
+    /// 2026-11-13); <see cref="XmipStatus.Auth"/> refused by role, or no
+    /// one; <see cref="XmipStatus.NotFound"/> refused by the node, the object
+    /// no longer what it was found as among the reasons;
+    /// <see cref="XmipStatus.Invalid"/> no action Xmip declares;
+    /// <see cref="XmipStatus.Io"/> Xmip Storage did not answer — and the
+    /// sentence. <see cref="XmipStatus.Unavailable"/>, nothing in
+    /// <paramref name="results"/> and the reason in
+    /// <paramref name="reason"/>, where the node did not answer.
     /// </summary>
     public XmipStatus Act(
-        HeldCaller? caller, string node, string noun, string target, string act,
-        out string said)
+        HeldCaller? caller, string node, uint action,
+        IReadOnlyList<(string Target, string Expected)> objects,
+        out IReadOnlyList<(string Target, XmipStatus Status, string Said)> results,
+        out string reason)
     {
-        said = "disposed";
+        ArgumentNullException.ThrowIfNull(objects);
+
+        results = [];
+        reason = "disposed";
 
         if (!Enter())
         {
@@ -142,8 +154,20 @@ public sealed class RemoteNode : IDisposable
 
         try
         {
-            Utf8Pack pack = new([node, noun, target, act]);
-            byte[] text = new byte[RuntimeRemotes.Room];
+            System.Text.Json.Nodes.JsonArray asked = [];
+
+            foreach ((string target, string expected) in objects)
+            {
+                asked.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                {
+                    ["target"] = target,
+                    ["expected"] = expected,
+                });
+            }
+
+            Utf8Pack pack = new([node, asked.ToJsonString()]);
+            // An act is never asked twice: room for every object's sentence.
+            byte[] text = new byte[RuntimeRemotes.Room + (objects.Count * 1024)];
             nuint length = 0;
             int status;
 
@@ -153,14 +177,26 @@ public sealed class RemoteNode : IDisposable
                 unsafe
                 {
                     status = calls.Act(
-                        handle, caller?.Handle ?? 0, pack.Borrow(data, 0), pack.Borrow(data, 1),
-                        pack.Borrow(data, 2), pack.Borrow(data, 3), written, (nuint)text.Length,
-                        &length);
+                        handle, caller?.Handle ?? 0, pack.Borrow(data, 0), action,
+                        pack.Borrow(data, 1), written, (nuint)text.Length, &length);
                 }
             }
 
-            said = RuntimeRemotes.Said(text, length);
-            return (XmipStatus)status;
+            string answer = RuntimeRemotes.Said(text, length);
+
+            if (status != 0)
+            {
+                reason = answer;
+                return (XmipStatus)status;
+            }
+
+            reason = string.Empty;
+            using System.Text.Json.JsonDocument read = System.Text.Json.JsonDocument.Parse(answer);
+            results = [.. read.RootElement.GetProperty("results").EnumerateArray().Select(one => (
+                one.GetProperty("target").GetString() ?? string.Empty,
+                (XmipStatus)one.GetProperty("status").GetInt32(),
+                one.GetProperty("said").GetString() ?? string.Empty))];
+            return XmipStatus.Ok;
         }
         finally
         {

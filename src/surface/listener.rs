@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use observe::topology::from_to::FromTo;
-use observe::{Act, Count, Counted, DeadMessage, EventSubscription, HealthRecord, Noun};
+use observe::{ActionId, Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use runtime::plane::Remote;
 use runtime::plane::remote::{Clustered, Follows};
@@ -28,7 +28,7 @@ use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::publication_reading::PublicationReading;
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
-use crate::surface::{OperatorSurface, SurfaceChange};
+use crate::surface::{Asked, OperatorSurface, SurfaceChange};
 use crate::surface::{figures::Figures, pressure_figures::PressureFigures};
 
 /// How long a question waits for the follow's first telling, which says
@@ -236,39 +236,43 @@ impl ListenerSurface {
         }
     }
 
-    /// `act` on the `noun` called `target` of the node at `at`, as the
-    /// caller this process holds by `caller` (`runtime::plane::held`), 0
-    /// for this side itself: what came of it. A node that did not answer is
-    /// lost, and the act refused in the surface's words.
-    pub fn act_as(&self, caller: u64, at: &str, noun: Noun, target: &str, act: Act) -> Acted {
+    /// `action` on each of `objects`, as the caller this process holds by
+    /// `caller` (`runtime::plane::held`), 0 for this side itself: what came
+    /// of each, in their order. The listener's node is the door; each node
+    /// that owns objects is asked once, carrying every object of its own
+    /// (ADR-0052, amendment 2026-12-09). A node that did not answer is
+    /// lost, and its objects refused in the surface's words.
+    pub fn act_as(&self, caller: u64, action: ActionId, objects: &[Asked]) -> Vec<Acted> {
+        let mut acted = vec![Acted::declined(self.source()); objects.len()];
         let Some(node) = &self.node else {
-            return Acted::declined(self.source());
+            return acted;
         };
-
-        match node.act(caller, at, (noun.word(), target, act.word())) {
-            Ok((outcome, said)) => Acted {
-                outcome: ActOutcome::of(outcome),
-                said,
-            },
-            Err(said) => {
-                self.lost(said);
-                Acted::declined(self.source())
+        for (at, places) in crate::surface::by_node(objects) {
+            let asked: Vec<(&str, &str)> = places
+                .iter()
+                .map(|&place| {
+                    (
+                        objects[place].target.as_str(),
+                        objects[place].expected.as_str(),
+                    )
+                })
+                .collect();
+            match node.act(caller, at, action, &asked) {
+                Ok(answers) => {
+                    for (place, (outcome, said)) in places.into_iter().zip(answers) {
+                        acted[place] = Acted {
+                            outcome: ActOutcome::of(outcome),
+                            said,
+                        };
+                    }
+                }
+                Err(said) => {
+                    self.lost(said);
+                    return vec![Acted::declined(self.source()); objects.len()];
+                }
             }
         }
-    }
-
-    /// `act` on the failed Message of `journey` at `scope`, asked of its
-    /// node as `caller` (0: this side): the node and what came of it.
-    pub fn act_message_as(
-        &self,
-        caller: u64,
-        scope: &str,
-        journey: &str,
-        act: Act,
-    ) -> (String, Acted) {
-        crate::surface::failed_message_list::asked_on_node(scope, journey, act, |node| {
-            self.act_as(caller, node, Noun::Message, journey, act)
-        })
+        acted
     }
 
     fn lost(&self, reason: String) {
@@ -364,12 +368,8 @@ impl OperatorSurface for ListenerSurface {
         self.read().failed_messages.within(scope).paged(from, most)
     }
 
-    fn act(&self, node: &str, noun: Noun, target: &str, act: Act, _who: &str) -> Acted {
-        self.act_as(0, node, noun, target, act)
-    }
-
-    fn act_message(&self, scope: &str, journey: &str, act: Act, _who: &str) -> (String, Acted) {
-        self.act_message_as(0, scope, journey, act)
+    fn act(&self, action: ActionId, objects: &[Asked], _who: &str) -> Vec<Acted> {
+        self.act_as(0, action, objects)
     }
 
     fn control(&self, scope: &str, action: ScopeAction, _who: &str) -> ScopeOperation {

@@ -20,8 +20,6 @@ internal sealed class SurfaceCalls
     private readonly delegate* unmanaged[Cdecl]<
         nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _act;
     private readonly delegate* unmanaged[Cdecl]<
-        nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _actMessage;
-    private readonly delegate* unmanaged[Cdecl]<
         nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _control;
     private readonly delegate* unmanaged[Cdecl]<
         nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _failed;
@@ -45,7 +43,6 @@ internal sealed class SurfaceCalls
         _source = Asking(library, OperateAbi.SurfaceSourceEntrypoint);
         _standing = Asking(library, OperateAbi.SurfaceStandingEntrypoint);
         _act = Asking(library, OperateAbi.SurfaceActEntrypoint);
-        _actMessage = Asking(library, OperateAbi.SurfaceActMessageEntrypoint);
         _control = Asking(library, OperateAbi.SurfaceControlEntrypoint);
         _failed = Asking(library, OperateAbi.SurfaceFailedEntrypoint);
         _secrets = Asking(library, OperateAbi.SurfaceSecretsEntrypoint);
@@ -83,11 +80,6 @@ internal sealed class SurfaceCalls
     internal int Act(nint surface, ulong caller, string asked, out string said)
     {
         return Asked(_act, surface, caller, asked, string.Empty, again: false, out said);
-    }
-
-    internal int ActMessage(nint surface, ulong caller, string asked, out string said)
-    {
-        return Asked(_actMessage, surface, caller, asked, string.Empty, again: false, out said);
     }
 
     internal int Control(nint surface, string asked, out string said)

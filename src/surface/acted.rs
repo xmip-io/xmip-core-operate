@@ -27,7 +27,7 @@ impl ActOutcome {
     }
 
     /// The outcome of the status an act's export answered with
-    /// (`xmip_remote_act_v1`): `XMIP_OK` taken, `XMIP_E_AGAIN` asked, and
+    /// (`xmip_remote_act_v1`, per object): `XMIP_OK` taken, `XMIP_E_AGAIN` asked, and
     /// refused for every other.
     #[must_use]
     pub const fn of_status(code: i32) -> Self {

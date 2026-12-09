@@ -5,9 +5,9 @@ namespace Xmip.Surface.Test;
 /// <summary>
 /// The Subscriptions as every surface lists and acts on them (ADR-0013,
 /// amendment 2026-09-30): a snapshot lists what its publication carries and
-/// declines every act, which is asked at a node's door (ADR-0014, amendment
-/// 2026-11-13); the one query drills, filters and sorts; every act a surface
-/// offers is a word the runtime takes, and there is no remove among them.
+/// declines every action, which is asked at a node's door (ADR-0014,
+/// amendment 2026-11-13); the one query drills, filters and sorts; the
+/// Subscription type acts by Pause and Resume, and never by a remove.
 /// </summary>
 public sealed class SubscriptionSurfaceTest
 {
@@ -54,12 +54,14 @@ public sealed class SubscriptionSurfaceTest
         Assert.True(held.Paused);
         Assert.Equal(9ul, held.Held);
 
-        foreach (SubscriptionAct act in Enum.GetValues<SubscriptionAct>())
+        foreach (ActionDeclared action in Declared().Actions.Where(one => one.Kind == ActionKind.Act))
         {
-            SubscriptionOperation declined = surface.Act(held, act, "alice", caller: null);
+            ObjectActed declined = Assert.Single(
+                surface.Act(action.Id, [held], "alice", caller: null));
             Assert.False(declined.Applied);
             Assert.Equal(ActOutcome.Refused, declined.Outcome);
-            Assert.Equal(SnapshotOperator.NotActed, declined.Result);
+            Assert.Equal(("Subscription", action.Name), (declined.Type, declined.Action));
+            Assert.Equal(SnapshotOperator.NotActed, declined.Said);
         }
     }
 
@@ -114,11 +116,23 @@ public sealed class SubscriptionSurfaceTest
     }
 
     [Fact]
-    public void EveryActIsAWordTheRuntimeTakesAndNoneRemoves()
+    public void TheTypeActsByPauseAndResumeAndNeverRemoves()
     {
-        Assert.Equal(["Pause", "Resume"], Enum.GetNames<SubscriptionAct>());
+        ObjectType type = Declared();
         Assert.Equal(
-            ["pause", "resume"],
-            Enum.GetValues<SubscriptionAct>().Select(SubscriptionOperation.Word));
+            [("pause", ActionKind.Act), ("resume", ActionKind.Act)],
+            type.Actions.Where(action => action.Kind == ActionKind.Act)
+                .Select(action => (action.Word, action.Kind)));
+        Assert.DoesNotContain(
+            type.Actions, action => action.Kind == ActionKind.Act && action.Word == "remove");
+        Assert.StartsWith("A Subscription is added and removed", SubscriptionRecord.Configured,
+            StringComparison.Ordinal);
+    }
+
+    // The Subscription type as the runtime declares it.
+    private static ObjectType Declared()
+    {
+        return RuntimeLibrary.Rules.Actions.Of(ObjectTypeNumber.Subscription)
+            ?? throw new InvalidOperationException("the runtime declares no Subscription");
     }
 }

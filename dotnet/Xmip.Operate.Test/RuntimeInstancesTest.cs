@@ -6,7 +6,7 @@ namespace Xmip.Operate.Test;
 /// 2026-11-25): no node runs in a test's process, so no Work Process is
 /// listed; and a publication's Instances are read with their state, values,
 /// history and the Messages that failed in each one's queue. What a turn
-/// keeps and how a failed Instance is retried is the runtime's and tested
+/// keeps and how a failed Instance is resumed is the runtime's and tested
 /// there; these prove the crossing.
 /// </summary>
 public sealed class RuntimeInstancesTest

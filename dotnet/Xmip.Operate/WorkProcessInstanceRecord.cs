@@ -10,7 +10,7 @@ namespace Xmip.Operate;
 /// <param name="At">When.</param>
 /// <param name="What">What happened to the Message: <c>started</c>,
 /// <c>arrived</c>, <c>due</c>, <c>made</c>, <c>published</c>, <c>failed</c>,
-/// <c>retried</c> or <c>dismissed</c>, the runtime's word.</param>
+/// <c>resumed</c> or <c>dismissed</c>, the runtime's word.</param>
 /// <param name="Message">The Message's identifier.</param>
 /// <param name="Journey">The Journey of the turn's identifier.</param>
 public sealed record InstanceHandledRecord(
@@ -37,7 +37,7 @@ public sealed record InstanceHandledRecord(
 /// failed.</param>
 /// <param name="Reason">Why, in words.</param>
 /// <param name="FailedBy">The Journey whose turn failed it: what an
-/// operator's Retry or Dismiss names; empty where it has not failed.</param>
+/// operator's Resume or Dismiss names; empty where it has not failed.</param>
 /// <param name="Values">Its own values, by name.</param>
 /// <param name="History">The Messages it handled, oldest first.</param>
 /// <param name="Earlier">How many entries of its history came before those

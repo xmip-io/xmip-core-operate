@@ -50,6 +50,9 @@ public sealed class GatedOperator(
     public string Declines => inner.Declines;
 
     /// <inheritdoc />
+    public string Elsewhere => inner.Elsewhere;
+
+    /// <inheritdoc />
     public IReadOnlyList<HealthRecord> Health(string scope)
     {
         return inner.Health(scope);

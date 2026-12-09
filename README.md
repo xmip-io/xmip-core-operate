@@ -443,8 +443,13 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   carried in section 28.2's standing (`xmip_surface_standing_v1`'s
   `declines`), and what every surface reads to offer no act it would only
   decline, never the surface's kind or name: the GUI greys every act in
-  those words, the command line's preview says *Nothing is taken here*, and
-  `Invoke-XmipAction` warns first (ADR-0052, amendment 2026-12-09).
+  those words, the command line's preview says *Nothing is taken here* and
+  its `--yes` is refused once, up front, and `Invoke-XmipAction` refuses
+  once, up front — under `-WhatIf` it warns — each sending nothing (ADR-0052,
+  amendment 2026-12-09). `IOperatorSurface.Elsewhere` likewise says where
+  the cluster a surface reads runs, where that is another machine —
+  `RemoteOperator` says its address — so the GUI's Audit says its cluster's
+  audit stays there without asking what kind of surface it has.
 - **Subscriptions.** `IOperatorSurface.Subscriptions` lists what the nodes
   route by, each a Subscription whose actions are Pause and Resume; a
   Subscription is added and removed in the TOML configuration, and

@@ -78,6 +78,11 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// and is refused in words where the node is not reached.</remarks>
     public string Declines => held.Declines;
 
+    /// <inheritdoc />
+    /// <remarks>Empty: a node at its local endpoint runs on this machine;
+    /// <see cref="RemoteOperator"/> says where its node runs.</remarks>
+    public virtual string Elsewhere => string.Empty;
+
     /// <summary>Ask the node for its publication: whether it answered, why
     /// not in <see cref="Reason"/>.</summary>
     public bool Connect()

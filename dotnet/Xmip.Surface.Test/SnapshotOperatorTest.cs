@@ -215,5 +215,8 @@ public sealed class SnapshotOperatorTest
         Assert.Equal(SnapshotOperator.NotActed, surface.Declines);
         Assert.Equal(SnapshotOperator.NotActed, gated.Declines);
         Assert.False(string.IsNullOrEmpty(surface.Declines));
+
+        // Read here, from a file on this machine: nowhere else.
+        Assert.Equal(string.Empty, gated.Elsewhere);
     }
 }

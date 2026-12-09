@@ -41,6 +41,14 @@ public sealed class RemoteOperatorTest
         Assert.Equal(
             local.Topology().Nodes.Select(node => node.Kind),
             remote.Topology().Nodes.Select(node => node.Kind));
+
+        // Where its cluster runs, the capability a view reads to say whose
+        // audit it shows, never the surface's kind (ADR-0052, amendment
+        // 2026-12-09); a snapshot read here says none.
+        Assert.Equal(
+            $"the cluster in view is read from {served.Address}, another machine",
+            ((IOperatorSurface)remote).Elsewhere);
+        Assert.Equal(string.Empty, local.Elsewhere);
     }
 
     [Fact]

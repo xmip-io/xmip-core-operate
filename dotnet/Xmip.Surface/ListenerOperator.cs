@@ -236,13 +236,13 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     }
 
     /// <inheritdoc />
-    /// <remarks>A node's operate listener takes the acts on what it
-    /// publishes, not a pause of a scope: declined in the runtime's
-    /// words.</remarks>
+    /// <remarks>Asked as <paramref name="caller"/> at the door of the node
+    /// the scope is on, as a Subscription's pause is, and decided by that
+    /// node (ADR-0014, amendment 2026-12-09).</remarks>
     public ScopeOperation Control(
         string scope, ScopeAction action, string who, HeldCaller? caller)
     {
-        return held.Control(scope, action, who);
+        return held.Control(caller, scope, action, who);
     }
 
     /// <inheritdoc />

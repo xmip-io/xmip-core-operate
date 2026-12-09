@@ -14,7 +14,7 @@ use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::Clock;
 use xcore::lock::Locked;
 
-use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
+use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
 use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::figures::Figures;
 use crate::surface::pressure_figures::PressureFigures;
@@ -284,6 +284,7 @@ impl OperatorSurface for SnapshotSurface {
             scope: scope.to_string(),
             action,
             applied: false,
+            outcome: ActOutcome::Refused,
             result,
         }
     }

@@ -198,5 +198,12 @@ public sealed class SnapshotOperatorTest
         Assert.Contains("cannot be paused", paused, StringComparison.Ordinal);
         Assert.Contains("cannot be resumed", resumed, StringComparison.Ordinal);
         Assert.Equal(5, surface.Health(ScopeTree.Root).Count);
+
+        // A refusal says so in its outcome, which every surface reads
+        // (ADR-0014, amendment 2026-12-09).
+        ScopeOperation control = surface.Control(
+            ScopeTree.Root, ScopeAction.Pause, "alice", caller: null);
+        Assert.False(control.Applied);
+        Assert.Equal(ActOutcome.Refused, control.Outcome);
     }
 }

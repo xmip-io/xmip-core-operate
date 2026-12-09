@@ -229,8 +229,12 @@ public sealed class SurfaceNode : IDisposable
     }
 
     /// <summary>Pause or resume <paramref name="scope"/>, the action
-    /// <c>pause</c> or <c>resume</c>, as <paramref name="who"/>.</summary>
-    public (bool Applied, string Result) Control(string scope, string action, string who)
+    /// <c>pause</c> or <c>resume</c>, asked as <paramref name="caller"/> at
+    /// the door of the node the scope is on (ADR-0014, amendment
+    /// 2026-12-09): whether it was taken, the outcome and the sentence.
+    /// <paramref name="who"/> is said only where no node is asked.</summary>
+    public (bool Applied, int Outcome, string Result) Control(
+        HeldCaller? caller, string scope, string action, string who)
     {
         string asked = new JsonObject
         {
@@ -238,10 +242,12 @@ public sealed class SurfaceNode : IDisposable
             ["action"] = action,
             ["who"] = who,
         }.ToJsonString();
-        JsonElement said = Asked(() => calls.Control(handle, asked, out string text) == 0
-            ? text
-            : throw Refused(text));
-        return (said.GetProperty("applied").GetBoolean(), Text(said, "result"));
+        JsonElement said = Asked(() => calls.Control(
+            handle, caller?.Handle ?? 0, asked, out string text) == 0 ? text : throw Refused(text));
+        return (
+            said.GetProperty("applied").GetBoolean(),
+            said.GetProperty("outcome").GetInt32(),
+            Text(said, "result"));
     }
 
     /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,

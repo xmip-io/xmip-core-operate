@@ -211,6 +211,12 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     let pause = serde_json::json!({ "scope": cluster(), "action": "pause", "who": "w" });
     let (_, control) = asked(xmip_surface_control_v1, surface, &pause.to_string(), "");
     assert!(control.contains(r#""applied":false"#), "{control}");
+    let control: Value = serde_json::from_str(&control).expect("JSON");
+    assert_eq!(
+        control["outcome"].as_i64(),
+        Some(i64::from(abi::operate::words::outcome::REFUSED)),
+        "a snapshot takes no pause"
+    );
 
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };

@@ -4,6 +4,7 @@
 //! refused (ADR-0014, amendment 2026-11-13); what came of a pause or a
 //! resume of a scope; and what came of setting a secret.
 
+use observe::Act;
 use runtime::plane::remote::Outcome;
 
 /// What came of an act.
@@ -49,13 +50,19 @@ impl ActOutcome {
     }
 
     /// The sentence a person reads: `OK.`, `ASKED.` or `REFUSED:`, then
-    /// `result`.
+    /// `result` — said once where the node's own sentence opens with the
+    /// word already, as a node's refusal does.
     #[must_use]
     pub fn said(self, result: &str) -> String {
         match self {
             Self::Taken => format!("OK. {result}"),
             Self::Asked => format!("ASKED. {result}"),
-            Self::Refused => format!("REFUSED: {result}"),
+            Self::Refused => {
+                let own = ["REFUSED: ", "REFUSED. "]
+                    .iter()
+                    .find_map(|word| result.strip_prefix(word));
+                format!("REFUSED: {}", own.unwrap_or(result))
+            }
         }
     }
 }
@@ -103,15 +110,43 @@ impl ScopeAction {
             Self::Resume => "Resume",
         }
     }
+
+    /// The act on a node's noun it is: a scope is paused and resumed as a
+    /// Subscription is ([`observe::Noun::Scope`]).
+    #[must_use]
+    pub const fn act(self) -> Act {
+        match self {
+            Self::Pause => Act::Pause,
+            Self::Resume => Act::Resume,
+        }
+    }
 }
 
-/// What came of a pause or a resume of a scope.
+/// What came of a pause or a resume of a scope: taken by its node, asked of
+/// it, or refused, and the sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeOperation {
     pub scope: String,
     pub action: ScopeAction,
+    /// Whether the node took it.
     pub applied: bool,
+    pub outcome: ActOutcome,
     pub result: String,
+}
+
+impl ScopeOperation {
+    /// `action` on `scope`, and what `acted` says came of it, the sentence
+    /// opening with its outcome's word.
+    #[must_use]
+    pub fn of(scope: &str, action: ScopeAction, acted: &Acted) -> Self {
+        Self {
+            scope: scope.to_string(),
+            action,
+            applied: acted.applied(),
+            outcome: acted.outcome,
+            result: acted.outcome.said(&acted.said),
+        }
+    }
 }
 
 /// Who acts: `stated` trimmed, else `user`, the account the process runs
@@ -182,6 +217,11 @@ mod tests {
         assert_eq!(ActOutcome::of(Outcome::Taken).said("done"), "OK. done");
         assert_eq!(ActOutcome::of(Outcome::Asked).said("later"), "ASKED. later");
         assert_eq!(ActOutcome::of(Outcome::Denied).said("no"), "REFUSED: no");
+        assert_eq!(
+            ActOutcome::Refused.said("REFUSED: the node's own"),
+            "REFUSED: the node's own",
+            "said once"
+        );
         assert_eq!(ActOutcome::Refused.word(), "refused");
         assert_eq!(who(Some(" ann "), "me"), "ann");
         assert_eq!(who(Some(" "), "me"), "me");

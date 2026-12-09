@@ -6,6 +6,7 @@
 //! gathers its cluster's view, that view is what this follows (ADR-0052,
 //! amendment 2026-11-12), as the runtime's follow says.
 
+mod door;
 mod follow;
 mod secret;
 
@@ -22,7 +23,7 @@ use runtime::plane::remote::{Clustered, Follows};
 use xcore::Clock;
 use xcore::lock::Locked;
 
-use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
+use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
 use crate::surface::acted::{SecretOperation, SecretRecord};
 use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::publication_reading::PublicationReading;
@@ -236,41 +237,6 @@ impl ListenerSurface {
         }
     }
 
-    /// `act` on the `noun` called `target` of the node at `at`, as the
-    /// caller this process holds by `caller` (`runtime::plane::held`), 0
-    /// for this side itself: what came of it. A node that did not answer is
-    /// lost, and the act refused in the surface's words.
-    pub fn act_as(&self, caller: u64, at: &str, noun: Noun, target: &str, act: Act) -> Acted {
-        let Some(node) = &self.node else {
-            return Acted::declined(self.source());
-        };
-
-        match node.act(caller, at, (noun.word(), target, act.word())) {
-            Ok((outcome, said)) => Acted {
-                outcome: ActOutcome::of(outcome),
-                said,
-            },
-            Err(said) => {
-                self.lost(said);
-                Acted::declined(self.source())
-            }
-        }
-    }
-
-    /// `act` on the failed Message of `journey` at `scope`, asked of its
-    /// node as `caller` (0: this side): the node and what came of it.
-    pub fn act_message_as(
-        &self,
-        caller: u64,
-        scope: &str,
-        journey: &str,
-        act: Act,
-    ) -> (String, Acted) {
-        crate::surface::failed_message_list::asked_on_node(scope, journey, act, |node| {
-            self.act_as(caller, node, Noun::Message, journey, act)
-        })
-    }
-
     fn lost(&self, reason: String) {
         let mut state = self.state.locked();
         state.connected = false;
@@ -373,15 +339,7 @@ impl OperatorSurface for ListenerSurface {
     }
 
     fn control(&self, scope: &str, action: ScopeAction, _who: &str) -> ScopeOperation {
-        ScopeOperation {
-            scope: scope.to_string(),
-            action,
-            applied: false,
-            result: format!(
-                "{} takes no pause or resume of a scope over its operate listener",
-                self.address
-            ),
-        }
+        self.control_as(0, scope, action)
     }
 
     fn secrets(&self, node: &str) -> Result<Vec<SecretRecord>, String> {

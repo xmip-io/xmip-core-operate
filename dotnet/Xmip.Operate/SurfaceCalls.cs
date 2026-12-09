@@ -90,9 +90,9 @@ internal sealed class SurfaceCalls
         return Asked(_actMessage, surface, caller, asked, string.Empty, again: false, out said);
     }
 
-    internal int Control(nint surface, string asked, out string said)
+    internal int Control(nint surface, ulong caller, string asked, out string said)
     {
-        return Asked(_control, surface, 0, asked, string.Empty, again: false, out said);
+        return Asked(_control, surface, caller, asked, string.Empty, again: false, out said);
     }
 
     internal int Failed(nint surface, string asked, out string said)

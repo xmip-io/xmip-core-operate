@@ -156,13 +156,19 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
         };
     }
 
-    /// <summary>Pause or resume <paramref name="scope"/> as
-    /// <paramref name="who"/>.</summary>
-    public ScopeOperation Control(string scope, ScopeAction action, string who)
+    /// <summary>Pause or resume <paramref name="scope"/>, asked as
+    /// <paramref name="caller"/> at the door of the node it is on: taken,
+    /// asked or refused (ADR-0014, amendment 2026-12-09).</summary>
+    public ScopeOperation Control(
+        HeldCaller? caller, string scope, ScopeAction action, string who)
     {
-        (bool applied, string result) = Node.Control(
-            scope, action == ScopeAction.Pause ? "pause" : "resume", who);
-        return new ScopeOperation(scope, action, applied, result);
+        (bool applied, int outcome, string result) = Node.Control(
+            caller, scope, action == ScopeAction.Pause ? "pause" : "resume", who);
+        ActOutcome came = Outcome(outcome);
+        return new ScopeOperation(scope, action, applied, result)
+        {
+            Outcome = came,
+        };
     }
 
     /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,

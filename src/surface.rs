@@ -234,6 +234,7 @@ pub trait OperatorSurface {
             scope: scope.to_string(),
             action,
             applied: true,
+            outcome: acted::ActOutcome::Taken,
             result,
         }
     }
@@ -276,5 +277,6 @@ pub fn declined(source: &str, noun: Noun) -> Acted {
         Noun::Subscription => format!("{source} does not act on Subscriptions"),
         Noun::DeadMessage => format!("{source} does not replay from a Dead Message Queue"),
         Noun::Message => format!("{source} does not act on failed Messages"),
+        Noun::Scope => format!("{source} does not pause or resume a scope"),
     })
 }

@@ -572,19 +572,22 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   `ReportListing`, the kinds' words (`ReportKindWords`, *Report* and
   *Probing report*, the runtime's) and a `ReportEntry` for each Report, its kind and
   its kind's words (`Words`, set once as the list is read), whether it is
-  available, what to expect, the reader that presents a quick one (`ReadBy`,
-  an entrypoint of the header each surface maps to its own command) and a
-  Quest's parameter, row, levels and last probe, read back from where the
-  surface's `ProgramAudit` records go, with the runtime's sentence where
-  they cannot be (`Unread`); `Named` asks the runtime for the one Report of
-  a name, which finds it and refuses a name that is none in its own
-  sentence. `Open` probes the configuration a `ReportProbe` names — a
-  node's, or a cluster's `cluster.xmip` with its node — the probe audited
-  under the surface's program, and reads the `ReportProbed`: its tally, a
-  `ReportCount` per state, what a row is called, a `ReportRow` per
-  requirement and, for the row named, the `ReportRequirement` in full, what
-  is behind it (`ReportBehind`) and the actions that close it
-  (`ReportAction`); what a Quest does not answer is left empty. Every state,
+  available, what to expect, the reader that presents a quick one another
+  view presents (`ReadBy`, an entrypoint of the header each surface maps to
+  its own command), and, for one the runtime opens (`Opens`: a quick one it
+  reads, or a Quest's), its parameter, row and levels, and a Quest's last
+  probe, read back from where the surface's `ProgramAudit` records go, with
+  the runtime's sentence where they cannot be (`Unread`); `Named` asks the
+  runtime for the one Report of a name, which finds it and refuses a name
+  that is none in its own sentence. `Open` opens the Report on the
+  configuration a `ReportProbe` names — a node's, or a cluster's
+  `cluster.xmip` with its node — reading it or probing it, the opening
+  audited under the surface's program, and reads the `ReportProbed`: `Done`,
+  read or probed, its tally, a `ReportCount` per state, what a row and its
+  detail are called, a `ReportRow` per item and, for the row named, the
+  `ReportFull` row in full, what is behind it (`ReportBehind`) and the
+  actions that close it (`ReportAction`, configure or outside); what a
+  Report does not answer is left empty (amendment 2026-12-09). Every state,
   kind and word is the runtime's string; no list of them is kept in C#, and
   each list is an array, which PowerShell indexes.
 

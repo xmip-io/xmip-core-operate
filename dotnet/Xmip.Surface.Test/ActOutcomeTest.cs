@@ -31,13 +31,14 @@ public sealed class ActOutcomeTest
     [Fact]
     public void AnObjectActedIsAppliedOnlyWhereTaken()
     {
-        string Node = TestCluster.Read().NodeScope(0);
-        ObjectActed paused = new(Node, "Orders", "Subscription", "Pause", ActOutcome.Taken, "paused");
+        string node = TestCluster.Read().NodeScope(0);
+        ObjectActed paused =
+            new(node, "Orders", "Subscription", "Pause", ActOutcome.Taken, "paused");
         Assert.True(paused.Applied);
         Assert.False(
-            new ObjectActed(Node, "j-1", "Journey", "Resume", ActOutcome.Refused, "REFUSED: gone")
+            new ObjectActed(node, "j-1", "Journey", "Resume", ActOutcome.Refused, "REFUSED: gone")
                 .Applied);
-        ObjectActed asked = new(Node, "m-1", "Message", "Replay", ActOutcome.Asked, "asked of it");
+        ObjectActed asked = new(node, "m-1", "Message", "Replay", ActOutcome.Asked, "asked of it");
         Assert.False(asked.Applied, "asked is not taken");
         Assert.Equal(ActOutcome.Asked, asked.Outcome);
     }

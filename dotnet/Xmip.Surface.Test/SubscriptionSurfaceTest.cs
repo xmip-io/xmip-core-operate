@@ -54,7 +54,8 @@ public sealed class SubscriptionSurfaceTest
         Assert.True(held.Paused);
         Assert.Equal(9ul, held.Held);
 
-        foreach (ActionDeclared action in Declared().Actions.Where(one => one.Kind == ActionKind.Act))
+        foreach (ActionDeclared action in
+            Declared().Actions.Where(one => one.Kind == ActionKind.Act))
         {
             ObjectActed declined = Assert.Single(
                 surface.Act(action.Id, [held], "alice", caller: null));

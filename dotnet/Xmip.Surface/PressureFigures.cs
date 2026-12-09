@@ -25,7 +25,8 @@ public sealed record PressureFigures(string Scope, IReadOnlyList<ulong?> Values)
 
     private static readonly Counted[] Order =
     [
-        .. Enum.GetValues<Counted>().Where(kind => kind is >= Counted.Threads and <= Counted.RoomBytes),
+        .. Enum.GetValues<Counted>()
+            .Where(kind => kind is >= Counted.Threads and <= Counted.RoomBytes),
     ];
 
     /// <summary>Nothing published at a scope.</summary>

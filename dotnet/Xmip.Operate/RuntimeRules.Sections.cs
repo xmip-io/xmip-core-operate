@@ -52,7 +52,8 @@ public sealed partial class RuntimeRules
     public RuntimeDeadMessages DeadMessages =>
         field ?? throw RemoteBuild.Refused(_library, RuntimeDeadMessages.Entrypoints);
 
-    /// <summary>Section 16: Retry and Dismiss on a Message that failed, sent
+    /// <summary>Section 16: the Messages that failed, whose Journeys take
+    /// Resume and Dismiss (section 30), sent
     /// by a node running in this process (runtime-model.md section 13;
     /// ADR-0013).</summary>
     public RuntimeMessages Messages =>
@@ -118,4 +119,9 @@ public sealed partial class RuntimeRules
     /// <summary>Section 28.3: what a surface says and how it orders a list
     /// (ADR-0052, amendment 2026-11-18).</summary>
     public RuntimeWords Sentences { get; }
+
+    /// <summary>Section 30: what the type of an object does — every type and
+    /// its actions, and the preview before an operator confirms one (ADR-0052,
+    /// amendment 2026-12-09).</summary>
+    public RuntimeActions Actions { get; }
 }

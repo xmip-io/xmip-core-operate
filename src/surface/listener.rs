@@ -15,9 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use observe::topology::from_to::FromTo;
-use observe::{Act, Count, Counted, DeadMessage, EventSubscription, HealthRecord, Noun};
-use observe::{Subscription, Unheard, WorkProcessInstances};
+use action::ActionId;
+use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
+use observe::{Subscription, Unheard, WorkProcessInstances, topology::from_to::FromTo};
 use runtime::plane::Remote;
 use runtime::plane::remote::{Clustered, Follows};
 use xcore::Clock;
@@ -29,7 +29,7 @@ use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::publication_reading::PublicationReading;
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
-use crate::surface::{OperatorSurface, SurfaceChange};
+use crate::surface::{Asked, OperatorSurface, SurfaceChange};
 use crate::surface::{figures::Figures, pressure_figures::PressureFigures};
 
 /// How long a question waits for the follow's first telling, which says
@@ -330,12 +330,8 @@ impl OperatorSurface for ListenerSurface {
         self.read().failed_messages.within(scope).paged(from, most)
     }
 
-    fn act(&self, node: &str, noun: Noun, target: &str, act: Act, _who: &str) -> Acted {
-        self.act_as(0, node, noun, target, act)
-    }
-
-    fn act_message(&self, scope: &str, journey: &str, act: Act, _who: &str) -> (String, Acted) {
-        self.act_message_as(0, scope, journey, act)
+    fn act(&self, action: ActionId, objects: &[Asked], _who: &str) -> Vec<Acted> {
+        self.act_as(0, action, objects)
     }
 
     fn control(&self, scope: &str, action: ScopeAction, _who: &str) -> ScopeOperation {

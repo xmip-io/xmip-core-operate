@@ -42,11 +42,11 @@ public sealed class OperatorCertificateTest
             authority, RemoteOperatorTest.Fixture("snapshot.xmip"));
         using RemoteOperator phone = new(
             served.Address, SecureSurface.Load(chain, requested.Key, authority.Anchor));
-        MessageOperation refused = phone.Act(node, "j1", MessageAct.Retry, "a name", caller: null);
+        ObjectActed refused = TestActions.Resume(phone, node, "j1", "a name");
 
         Assert.False(refused.Applied);
         Assert.StartsWith(
-            $"REFUSED. CN={Person} may not act", refused.Result, StringComparison.Ordinal);
+            $"REFUSED. CN={Person} may not act", refused.Said, StringComparison.Ordinal);
     }
 
     [Fact]

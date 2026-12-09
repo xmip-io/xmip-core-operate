@@ -57,16 +57,16 @@ public sealed partial class SurfaceNode : IDisposable
         }
     }
 
-    /// <summary>How it stands, nothing asked of a node: whether its node
-    /// answered when last asked — a snapshot, whether its file is there — why
-    /// not, and whether it follows the cluster's view its node gathers.</summary>
-    public (bool Connected, string Reason, bool Gathers) Standing()
+    /// <summary>How it stands, nothing asked of a node
+    /// (<see cref="SurfaceStanding"/>).</summary>
+    public SurfaceStanding Standing()
     {
-        JsonElement said = Asked(() => Taken(calls.Standing(handle, out string text), text));
-        return (
-            said.GetProperty("connected").GetBoolean(),
-            Text(said, "reason"),
-            said.GetProperty("gathers").GetBoolean());
+        JsonElement said = Asked(() => calls.Standing(handle, out string text) == 0
+            ? text
+            : throw Refused(text));
+        return new SurfaceStanding(
+            said.GetProperty("connected").GetBoolean(), Text(said, "reason"),
+            said.GetProperty("gathers").GetBoolean(), Text(said, "declines"));
     }
 
     /// <summary>Whether it answers now: a node that answers, a snapshot whose

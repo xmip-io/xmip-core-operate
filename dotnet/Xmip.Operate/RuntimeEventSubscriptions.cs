@@ -8,7 +8,7 @@ namespace Xmip.Operate;
 /// <summary>
 /// Section 11 of <c>include/xmip_operate.h</c>, what an operator lists and
 /// does, crossed by P/Invoke (ADR-0065, amendment 2026-09-29): the Event
-/// subscriptions this process's hub holds, and pause, resume and remove on
+/// subscriptions this process's hub holds, and the Event subscription type's actions on
 /// one of them. The standing, the acts and their audit are
 /// <c>xmip-core-event</c>'s; this binds each call once and decides none of
 /// it.
@@ -22,13 +22,13 @@ public sealed class RuntimeEventSubscriptions
 
     private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> _standing;
     private readonly delegate* unmanaged[Cdecl]<
-        ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _act;
+        ulong, uint, XmipStr, byte*, nuint, nuint*, int> _act;
 
     internal RuntimeEventSubscriptions(nint library)
     {
         _standing = (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)
             NativeLibrary.GetExport(library, OperateAbi.EventSubscriptionsEntrypoint);
-        _act = (delegate* unmanaged[Cdecl]<ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int>)
+        _act = (delegate* unmanaged[Cdecl]<ulong, uint, XmipStr, byte*, nuint, nuint*, int>)
             NativeLibrary.GetExport(library, OperateAbi.EventSubscriptionActEntrypoint);
     }
 
@@ -64,18 +64,18 @@ public sealed class RuntimeEventSubscriptions
     }
 
     /// <summary>
-    /// Apply <paramref name="act"/> — pause, resume or remove — to
+    /// Take <paramref name="action"/> — one of the Event subscription type's
+    /// by its typed identifier (section 30): Pause, Resume or Remove — on
     /// subscription <paramref name="id"/> in this process's hub, by
     /// <paramref name="who"/>. <see cref="XmipStatus.Ok"/> with what came of
     /// it in <paramref name="said"/>; <see cref="XmipStatus.NotFound"/> or
     /// <see cref="XmipStatus.Invalid"/> with the refusal.
     /// </summary>
-    public XmipStatus Act(ulong id, string act, string who, out string said)
+    public XmipStatus Act(ulong id, uint action, string who, out string said)
     {
-        ArgumentNullException.ThrowIfNull(act);
         ArgumentNullException.ThrowIfNull(who);
 
-        Utf8Pack pack = new([act, who]);
+        Utf8Pack pack = new([who]);
         byte[] text = new byte[Room];
         nuint length = 0;
         int status;
@@ -86,8 +86,7 @@ public sealed class RuntimeEventSubscriptions
             unsafe
             {
                 status = _act(
-                    id, pack.Borrow(data, 0), pack.Borrow(data, 1), written, (nuint)text.Length,
-                    &length);
+                    id, action, pack.Borrow(data, 0), written, (nuint)text.Length, &length);
             }
         }
 

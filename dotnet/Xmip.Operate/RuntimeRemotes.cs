@@ -10,7 +10,7 @@ namespace Xmip.Operate;
 /// (ADR-0014, amendments 2026-10-12 and 2026-10-13): a node reached at its
 /// operate listener over gRPC — at its address inside Xmip's mutual TLS, or
 /// on this machine at its local endpoint — its publication or the cluster's
-/// view it gathers read and followed, an act asked of it — and this
+/// view it gathers read and followed, an action asked of it on objects of its own — and this
 /// process's node served on an operate listener of its own. The
 /// connection, the follow and its recovery loop, the gate and every word
 /// are the runtime's; this binds each call once and decides none of it.
@@ -63,7 +63,7 @@ public sealed class RuntimeRemotes
             nint, uint, ulong, uint, ulong*, ulong*, byte*, uint*, byte*, nuint, nuint*, int>)
             NativeLibrary.GetExport(library, OperateAbi.RemoteWaitEntrypoint);
         Act = (delegate* unmanaged[Cdecl]<
-            nint, ulong, XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int>)
+            nint, ulong, XmipStr, uint, XmipStr, byte*, nuint, nuint*, int>)
             NativeLibrary.GetExport(library, OperateAbi.RemoteActEntrypoint);
         SetSecret = (delegate* unmanaged[Cdecl]<
             nint, ulong, XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int>)
@@ -138,7 +138,7 @@ public sealed class RuntimeRemotes
         nint, uint, ulong, uint, ulong*, ulong*, byte*, uint*, byte*, nuint, nuint*, int> Wait;
 
     internal readonly delegate* unmanaged[Cdecl]<
-        nint, ulong, XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int> Act;
+        nint, ulong, XmipStr, uint, XmipStr, byte*, nuint, nuint*, int> Act;
 
     internal readonly delegate* unmanaged[Cdecl]<
         nint, ulong, XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int> SetSecret;

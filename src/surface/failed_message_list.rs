@@ -5,10 +5,8 @@
 //! three it is: listed, not listed — whether any wait is not known — or not
 //! answered, with why.
 
-use observe::{Act, FailedMessages, Noun};
+use observe::FailedMessages;
 
-use crate::surface::OperatorSurface;
-use crate::surface::acted::Acted;
 use crate::surface::scope_tree;
 
 /// One Port's failed Messages: how many wait, a page of them, and where the
@@ -172,61 +170,6 @@ pub fn port_at(scope: &str) -> (String, String) {
     (node, port)
 }
 
-/// The node an act on the failed Message of `journey` at `scope` is asked
-/// of: the node's own scope `scope` is on.
-///
-/// # Errors
-///
-/// No Journey named, or a scope on no node: the REFUSED sentence.
-pub fn on_node(scope: &str, journey: &str, act: &str) -> Result<String, String> {
-    if journey.is_empty() {
-        return Err(format!("REFUSED: to {act} a Message, name its Journey"));
-    }
-
-    let node = scope_tree::node_scope(scope);
-
-    if node.is_empty() {
-        Err(format!(
-            "REFUSED: {scope} is on no node; name the node that sends the Message's Send Port or \
-             runs its Work Process, \
-             or the Send Port's scope beneath it"
-        ))
-    } else {
-        Ok(node)
-    }
-}
-
-/// An act on the failed Message of `journey` at `scope`, asked of the node
-/// `scope` is on ([`on_node`]) through `surface`, or refused before any
-/// node is asked: the node it names, and what came of it.
-pub fn acted_on_node(
-    surface: &(impl OperatorSurface + ?Sized),
-    scope: &str,
-    journey: &str,
-    (act, who): (Act, &str),
-) -> (String, Acted) {
-    asked_on_node(scope, journey, act, |node| {
-        surface.act(node, Noun::Message, journey, act, who)
-    })
-}
-
-/// The same, `ask` asking the node it names: for a surface that asks as a
-/// caller of its own (`ffi::surface`).
-pub fn asked_on_node(
-    scope: &str,
-    journey: &str,
-    act: Act,
-    ask: impl FnOnce(&str) -> Acted,
-) -> (String, Acted) {
-    match on_node(scope, journey, act.word()) {
-        Ok(node) => {
-            let acted = ask(&node);
-            (node, acted)
-        }
-        Err(refused) => (scope.to_string(), Acted::declined(refused)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,8 +195,6 @@ mod tests {
         assert_eq!(list.within(&a).ports.len(), 2);
         assert_eq!(list.within(&format!("{a}/send/q")).ports.len(), 1);
         assert_eq!(port_at(&format!("{a}/send/q/x")), (a.clone(), "q".into()));
-        assert!(on_node(&cluster, "j", "retry").is_err());
-        assert!(on_node(&a, "", "retry").is_err());
         assert!(
             FailedMessageList::unlisted()
                 .unlisted_said("s", "src")

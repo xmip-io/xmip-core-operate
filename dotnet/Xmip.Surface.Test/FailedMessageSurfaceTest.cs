@@ -126,7 +126,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     {
         string port = $"{Sending}/send/invoices";
 
-        FailedMessageList failed = MessageOperation.Read(
+        FailedMessageList failed = FailedMessageReader.Read(
             port, () => throw new InvalidOperationException("Xmip Storage is not open"));
 
         Assert.False(failed.Listed);
@@ -140,16 +140,16 @@ public sealed class FailedMessageSurfaceTest : IDisposable
 
         SnapshotOperator surface = Published();
         FailedMessageList answered =
-            MessageOperation.Read(port, () => surface.FailedMessages(port));
+            FailedMessageReader.Read(port, () => surface.FailedMessages(port));
         Assert.True(answered.Listed);
         Assert.Empty(answered.Failure);
 
         // Said in one sentence on every surface: none for an answer.
-        Assert.Empty(MessageOperation.Unlisted(answered, port, surface.Source));
-        Assert.Equal(failed.Failure, MessageOperation.Unlisted(failed, port, "here"));
+        Assert.Empty(FailedMessageReader.Unlisted(answered, port, surface.Source));
+        Assert.Equal(failed.Failure, FailedMessageReader.Unlisted(failed, port, "here"));
         Assert.StartsWith(
             "NOT LISTED: here cannot list",
-            MessageOperation.Unlisted(FailedMessageList.Unlisted, port, "here"),
+            FailedMessageReader.Unlisted(FailedMessageList.Unlisted, port, "here"),
             StringComparison.Ordinal);
     }
 
@@ -158,23 +158,23 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     {
         Assert.Equal(
             2ul,
-            MessageOperation.FailingIn(
+            FailedMessageReader.FailingIn(
                 "sent 4, failed 3, waiting 0, failed in its queue 2; the Message of the "
                 + "Journey j-1 failed: x"));
         Assert.Equal(
             0ul,
-            MessageOperation.FailingIn(
+            FailedMessageReader.FailingIn(
                 "sent 4, failed 3, waiting 0, failed in its queue 0; the Message of the "
                 + "Journey j-1 failed: x"));
-        Assert.Null(MessageOperation.FailingIn("sent 4, failed 3, waiting 0"));
-        Assert.Null(MessageOperation.FailingIn(null));
+        Assert.Null(FailedMessageReader.FailingIn("sent 4, failed 3, waiting 0"));
+        Assert.Null(FailedMessageReader.FailingIn(null));
     }
 
     [Fact]
     public void AScopeNamesItsNodeAndItsSendPort()
     {
-        Assert.Equal((Sending, "invoices"), MessageOperation.PortAt($"{Sending}/send/invoices"));
-        Assert.Equal((Sending, string.Empty), MessageOperation.PortAt(Sending));
-        Assert.Equal((string.Empty, string.Empty), MessageOperation.PortAt(Cluster.Scope));
+        Assert.Equal((Sending, "invoices"), FailedMessageReader.PortAt($"{Sending}/send/invoices"));
+        Assert.Equal((Sending, string.Empty), FailedMessageReader.PortAt(Sending));
+        Assert.Equal((string.Empty, string.Empty), FailedMessageReader.PortAt(Cluster.Scope));
     }
 }

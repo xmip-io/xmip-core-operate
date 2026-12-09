@@ -70,6 +70,10 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
         holding = true;
     }
 
+    /// <summary>Why the runtime's surface declines every act, empty where an
+    /// act is asked at a node's door (<see cref="SurfaceStanding"/>).</summary>
+    public string Declines => Node.Standing().Declines;
+
     /// <summary>What the surface answers from now, read again only where the
     /// runtime says another reading is there.</summary>
     public PublicationReading Read()
@@ -151,28 +155,33 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
         }
     }
 
-    /// <summary>An act on the <paramref name="noun"/> called
-    /// <paramref name="target"/> of the node at <paramref name="at"/>, in the
-    /// runtime's words, as <paramref name="caller"/>: what came of it.</summary>
-    public (ActOutcome Outcome, string Said) Act(
-        HeldCaller? caller, string at, string noun, string target, string act)
+    /// <summary>The action <paramref name="action"/> on
+    /// <paramref name="objects"/>, as <paramref name="caller"/>, each node
+    /// asked once with every object of its own: what came of each, in their
+    /// order (ADR-0052, amendment 2026-12-09). Where the surface refuses
+    /// the call whole — no action Xmip declares, input that does not read —
+    /// every object is refused in its words: said, not thrown, one per
+    /// object as ever.</summary>
+    public IReadOnlyList<ObjectActed> Act(
+        HeldCaller? caller, uint action, IReadOnlyList<IActionable> objects)
     {
-        (int outcome, string said) = Node.Act(caller, at, noun, target, act);
-        return (Outcome(outcome), said);
-    }
+        ArgumentNullException.ThrowIfNull(objects);
 
-    /// <summary>An act on the failed Message of <paramref name="journey"/> at
-    /// <paramref name="scope"/>, asked of the node it is on.</summary>
-    public MessageOperation ActOnMessage(
-        HeldCaller? caller, string scope, string journey, MessageAct act)
-    {
-        (string at, int outcome, string said) =
-            Node.ActMessage(caller, scope, journey, MessageOperation.Word(act));
-        ActOutcome came = Outcome(outcome);
-        return new MessageOperation(at, journey, act, came == ActOutcome.Taken, said)
+        (ObjectType Type, ActionDeclared Action)? declared =
+            RuntimeLibrary.Rules.Actions.Declared(action);
+        string type = declared?.Type.Name ?? string.Empty;
+        string name = declared?.Action.Name ?? string.Empty;
+
+        try
         {
-            Outcome = came,
-        };
+            return [.. Node.Act(caller, action, objects).Select(one => new ObjectActed(
+                one.Node, one.Target, type, name, Outcome(one.Outcome), one.Said))];
+        }
+        catch (InvalidOperationException refused)
+        {
+            return [.. objects.Select(one => new ObjectActed(
+                one.Node, one.Target, type, name, ActOutcome.Refused, refused.Message))];
+        }
     }
 
     /// <summary>Pause or resume <paramref name="scope"/>, asked as

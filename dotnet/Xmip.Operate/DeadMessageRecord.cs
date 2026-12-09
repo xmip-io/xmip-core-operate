@@ -34,7 +34,17 @@ public sealed record DeadMessageRecord(
     DateTimeOffset Received,
     IReadOnlyList<KeyValuePair<string, string>> Validation,
     IReadOnlyList<KeyValuePair<string, string>> Promoted,
-    IReadOnlyList<KeyValuePair<string, string>> Declines);
+    IReadOnlyList<KeyValuePair<string, string>> Declines) : IActionable
+{
+    /// <summary>A Message: <see cref="ObjectTypeNumber.Message"/>.</summary>
+    public ushort TypeNumber => ObjectTypeNumber.Message;
+
+    /// <summary>Its identifier: what a Replay names.</summary>
+    public string Target => Message;
+
+    /// <summary>No Journey: what keeps it in the queue.</summary>
+    public string State => ObjectState.NoJourney;
+}
 
 /// <summary>
 /// The Dead Message Queue entries a node or a publication carries.

@@ -40,6 +40,9 @@ declaration = { workspace = true, optional = true }
 abi = { workspace = true }
 xcore = { workspace = true }
 node = { workspace = true }
+# What an operator can do to an object, each type's actions and the act
+# asked of a node (ADR-0052, amendment 2026-12-09).
+action = { workspace = true }
 observe = { workspace = true }
 # Section 9: a program's audit record, forwarded to the capability that owns
 # it (ADR-0062). xaudit, as xcore, because the export's own file is ffi/audit.rs.

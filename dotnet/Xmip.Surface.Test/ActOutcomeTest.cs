@@ -29,19 +29,16 @@ public sealed class ActOutcomeTest
     }
 
     [Fact]
-    public void ARecordSaysTakenOrRefusedByWhetherItWasAppliedUnlessTheDoorSaidAsked()
+    public void AnObjectActedIsAppliedOnlyWhereTaken()
     {
-        string Node = TestCluster.Read().NodeScope(0);
-        SubscriptionOperation paused =
-            new(Node, "Orders", SubscriptionAct.Pause, true, "paused");
-        Assert.Equal(ActOutcome.Taken, paused.Outcome);
-        Assert.Equal(
-            ActOutcome.Refused,
-            new MessageOperation(Node, "j-1", MessageAct.Retry, false, "REFUSED: gone").Outcome);
-        DeadMessageOperation asked = new(Node, "m-1", DeadMessageAct.Replay, false, "asked of it")
-        {
-            Outcome = ActOutcome.Asked,
-        };
+        string node = TestCluster.Read().NodeScope(0);
+        ObjectActed paused =
+            new(node, "Orders", "Subscription", "Pause", ActOutcome.Taken, "paused");
+        Assert.True(paused.Applied);
+        Assert.False(
+            new ObjectActed(node, "j-1", "Journey", "Resume", ActOutcome.Refused, "REFUSED: gone")
+                .Applied);
+        ObjectActed asked = new(node, "m-1", "Message", "Replay", ActOutcome.Asked, "asked of it");
         Assert.False(asked.Applied, "asked is not taken");
         Assert.Equal(ActOutcome.Asked, asked.Outcome);
     }

@@ -206,4 +206,24 @@ public sealed class SnapshotOperatorTest
         Assert.False(control.Applied);
         Assert.Equal(ActOutcome.Refused, control.Outcome);
     }
+
+    [Fact]
+    public void ASnapshotSaysItDeclinesEveryActBeforeOneIsAsked()
+    {
+        // The capability a surface reads to offer no act it would only
+        // decline (ADR-0052, amendment 2026-12-09): the runtime's standing,
+        // never the surface's kind or name — through the gate as well.
+        using TestFolder folder = new("snapshot-declines");
+        using SnapshotOperator surface = new(Fixture);
+        using RoleContext operating = new(Role.Operator, RoleAssignment.ProcessCaller());
+        GatedOperator gated = new(
+            surface, operating, new ProgramAudit("Xmip.Surface.Test", folder.Inside("audit")));
+
+        Assert.Equal(SnapshotOperator.NotActed, surface.Declines);
+        Assert.Equal(SnapshotOperator.NotActed, gated.Declines);
+        Assert.False(string.IsNullOrEmpty(surface.Declines));
+
+        // Read here, from a file on this machine: nowhere else.
+        Assert.Equal(string.Empty, gated.Elsewhere);
+    }
 }

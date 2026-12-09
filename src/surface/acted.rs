@@ -4,7 +4,7 @@
 //! refused (ADR-0014, amendment 2026-11-13); what came of a pause or a
 //! resume of a scope; and what came of setting a secret.
 
-use observe::Act;
+use action::{Act, ActionId};
 use runtime::plane::remote::Outcome;
 
 /// What came of an act.
@@ -28,7 +28,7 @@ impl ActOutcome {
     }
 
     /// The outcome of the status an act's export answered with
-    /// (`xmip_remote_act_v1`): `XMIP_OK` taken, `XMIP_E_AGAIN` asked, and
+    /// (`xmip_remote_act_v1`, per object): `XMIP_OK` taken, `XMIP_E_AGAIN` asked, and
     /// refused for every other.
     #[must_use]
     pub const fn of_status(code: i32) -> Self {
@@ -111,14 +111,22 @@ impl ScopeAction {
         }
     }
 
-    /// The act on a node's noun it is: a scope is paused and resumed as a
-    /// Subscription is ([`observe::Noun::Scope`]).
+    /// Its action on `scope`, as the type its place says that scope is
+    /// (`observe::held`; ADR-0052, amendment 2026-12-09): a node's, a
+    /// stage's, a Receive Location's, a Work Process's or a Send Port's own
+    /// Pause or Resume, taken at its node's door as a Subscription's is;
+    /// none for a scope that is none of them.
     #[must_use]
-    pub const fn act(self) -> Act {
-        match self {
+    pub fn on(self, scope: &str) -> Option<ActionId> {
+        let act = match self {
             Self::Pause => Act::Pause,
             Self::Resume => Act::Resume,
-        }
+        };
+        observe::held(scope)?
+            .actions
+            .iter()
+            .find(|action| action.act == Some(act))
+            .map(|action| action.id)
     }
 }
 

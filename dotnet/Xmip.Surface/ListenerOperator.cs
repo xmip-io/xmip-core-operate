@@ -73,6 +73,16 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// how many it reached, the runtime's words and never this one's.</remarks>
     public string Source => held.Source;
 
+    /// <inheritdoc />
+    /// <remarks>Empty: an act is asked at the node's door, which decides,
+    /// and is refused in words where the node is not reached.</remarks>
+    public string Declines => held.Declines;
+
+    /// <inheritdoc />
+    /// <remarks>Empty: a node at its local endpoint runs on this machine;
+    /// <see cref="RemoteOperator"/> says where its node runs.</remarks>
+    public virtual string Elsewhere => string.Empty;
+
     /// <summary>Ask the node for its publication: whether it answered, why
     /// not in <see cref="Reason"/>.</summary>
     public bool Connect()
@@ -144,46 +154,9 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     }
 
     /// <inheritdoc />
-    public EventSubscriptionOperation Act(
-        EventSubscriptionRecord subscription, EventSubscriptionAct act, string who,
-        HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(subscription);
-
-        (ActOutcome outcome, string said) = held.Act(
-            caller,
-            subscription.Node, "event-subscription",
-            subscription.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            EventSubscriptionOperation.Word(act));
-
-        return new EventSubscriptionOperation(
-            subscription.Node, subscription.Id, act, outcome == ActOutcome.Taken, said)
-        {
-            Outcome = outcome,
-        };
-    }
-
-    /// <inheritdoc />
     public SubscriptionList Subscriptions()
     {
         return held.Read().Subscriptions;
-    }
-
-    /// <inheritdoc />
-    public SubscriptionOperation Act(
-        SubscriptionRecord subscription, SubscriptionAct act, string who, HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(subscription);
-
-        (ActOutcome outcome, string said) = held.Act(
-            caller, subscription.Node, "subscription", subscription.Name,
-            SubscriptionOperation.Word(act));
-
-        return new SubscriptionOperation(
-            subscription.Node, subscription.Name, act, outcome == ActOutcome.Taken, said)
-        {
-            Outcome = outcome,
-        };
     }
 
     /// <inheritdoc />
@@ -199,23 +172,6 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     }
 
     /// <inheritdoc />
-    public DeadMessageOperation Act(
-        DeadMessageRecord message, DeadMessageAct act, string who, HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-
-        (ActOutcome outcome, string said) = held.Act(
-            caller, message.Node, DeadMessageOperation.Noun, message.Message,
-            DeadMessageOperation.Word(act));
-
-        return new DeadMessageOperation(
-            message.Node, message.Message, act, outcome == ActOutcome.Taken, said)
-        {
-            Outcome = outcome,
-        };
-    }
-
-    /// <inheritdoc />
     /// <remarks>What the node's publication carries: each Port's count and
     /// its window of the oldest, <paramref name="from"/> a place in the
     /// Port's queue and no next (<see cref="IOperatorSurface.FailedMessages"/>
@@ -226,10 +182,13 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     }
 
     /// <inheritdoc />
-    public MessageOperation Act(
-        string scope, string journey, MessageAct act, string who, HeldCaller? caller)
+    /// <remarks>Each node is asked once at its door with every object of its
+    /// own, each carrying the state it was found in; the node that owns it
+    /// decides.</remarks>
+    public IReadOnlyList<ObjectActed> Act(
+        uint action, IReadOnlyList<IActionable> objects, string who, HeldCaller? caller)
     {
-        return held.ActOnMessage(caller, scope, journey, act);
+        return held.Act(caller, action, objects);
     }
 
     /// <inheritdoc />

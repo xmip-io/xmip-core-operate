@@ -51,9 +51,18 @@ public sealed class RuntimeRemotesTest
         Assert.Equal(
             2ul, remote.Wait(RemoteFollows.Node, reached.Told, TimeSpan.FromSeconds(5)).Revision);
 
+        // The Subscription type's Pause, by the identifier the runtime
+        // declares: answered, each object refused by role in its own words.
+        uint pause = Rules.Actions.Named(ObjectTypeNumber.Subscription, "pause")!.Id;
         Assert.Equal(
-            XmipStatus.Auth,
-            remote.Act(null, Node, "subscription", "orders", "pause", out string said));
+            XmipStatus.Ok,
+            remote.Act(
+                null, Node, pause, [("orders", "active")],
+                out IReadOnlyList<(string Target, XmipStatus Status, string Said)> results,
+                out string reason));
+        Assert.Empty(reason);
+        (string target, XmipStatus status, string said) = Assert.Single(results);
+        Assert.Equal(("orders", XmipStatus.Auth), (target, status));
         Assert.StartsWith("REFUSED. CN=surface may not act", said, StringComparison.Ordinal);
 
         // Disposed while a wait is in flight on another thread: the wait

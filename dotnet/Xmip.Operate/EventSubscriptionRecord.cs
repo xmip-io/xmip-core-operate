@@ -35,7 +35,15 @@ public sealed record EventSubscriptionRecord(
     ulong Capacity,
     ulong Delivered,
     ulong Missed,
-    DateTimeOffset Since);
+    DateTimeOffset Since) : IActionable
+{
+    /// <summary>An Event subscription:
+    /// <see cref="ObjectTypeNumber.EventSubscription"/>.</summary>
+    public ushort TypeNumber => ObjectTypeNumber.EventSubscription;
+
+    /// <summary>Its number on its node, as text.</summary>
+    public string Target => Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
 
 /// <summary>
 /// The subscriptions a hub or a publication carries, and the members of the

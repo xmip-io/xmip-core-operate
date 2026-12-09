@@ -3,45 +3,45 @@ using System.Text.Json.Nodes;
 
 namespace Xmip.Operate;
 
-// What a surface asks of a node as a caller — an act on a noun or a failed
-// Message, a scope's pause or resume, the failed Messages, the secrets kept
-// and one set — each answered in the runtime's JSON or refused in its words.
+// What a surface asks of a node as a caller — an action on objects of its
+// type, a scope's pause or resume, the failed Messages, the secrets kept and
+// one set — each answered in the runtime's JSON or refused in its words.
 public sealed partial class SurfaceNode
 {
-    /// <summary>An act on the <paramref name="noun"/> called
-    /// <paramref name="target"/> of the node at <paramref name="node"/>, in
-    /// the runtime's words, as <paramref name="caller"/>: what came of it,
-    /// XMIP_ACTED_*, and the node's sentence.</summary>
-    public (int Outcome, string Said) Act(
-        HeldCaller? caller, string node, string noun, string target, string act)
+    /// <summary>The action <paramref name="action"/>, by its typed
+    /// identifier (section 30), on <paramref name="objects"/>, each at its
+    /// node and carrying the state it was found in, as
+    /// <paramref name="caller"/>: each node is asked once with every object
+    /// of its own (<c>xmip_surface_act_v1</c>), and what came of each,
+    /// XMIP_ACTED_*, and the node's sentence are answered in the objects'
+    /// order.</summary>
+    public IReadOnlyList<(string Node, string Target, int Outcome, string Said)> Act(
+        HeldCaller? caller, uint action, IReadOnlyList<IActionable> objects)
     {
-        string asked = new JsonObject
-        {
-            ["node"] = node,
-            ["noun"] = noun,
-            ["target"] = target,
-            ["act"] = act,
-        }.ToJsonString();
-        JsonElement said = Asked(() => Taken(
-            calls.Act(handle, caller?.Handle ?? 0, asked, out string text), text));
-        return (said.GetProperty("outcome").GetInt32(), Text(said, "said"));
-    }
+        ArgumentNullException.ThrowIfNull(objects);
 
-    /// <summary>An act on the failed Message of <paramref name="journey"/> at
-    /// <paramref name="scope"/>, asked of the node the scope is on, as
-    /// <paramref name="caller"/>: the node, the outcome and the sentence.</summary>
-    public (string Node, int Outcome, string Said) ActMessage(
-        HeldCaller? caller, string scope, string journey, string act)
-    {
-        string asked = new JsonObject
+        JsonArray asked = [];
+
+        foreach (IActionable one in objects)
         {
-            ["scope"] = scope,
-            ["journey"] = journey,
-            ["act"] = act,
+            asked.Add((JsonNode)new JsonObject
+            {
+                ["node"] = one.Node,
+                ["target"] = one.Target,
+                ["expected"] = one.State,
+            });
+        }
+
+        string input = new JsonObject
+        {
+            ["action"] = action,
+            ["objects"] = asked,
         }.ToJsonString();
         JsonElement said = Asked(() => Taken(
-            calls.ActMessage(handle, caller?.Handle ?? 0, asked, out string text), text));
-        return (Text(said, "node"), said.GetProperty("outcome").GetInt32(), Text(said, "said"));
+            calls.Act(handle, caller?.Handle ?? 0, input, out string text), text));
+        return [.. said.GetProperty("results").EnumerateArray().Select(one => (
+            Text(one, "node"), Text(one, "target"), one.GetProperty("outcome").GetInt32(),
+            Text(one, "said")))];
     }
 
     /// <summary>Pause or resume <paramref name="scope"/>, the action

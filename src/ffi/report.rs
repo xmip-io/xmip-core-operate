@@ -253,4 +253,43 @@ mod tests {
             assert!(said.starts_with("FAILED: "), "{said}");
         }
     }
+
+    /// The Reports reading a cluster's file whole (ADR-0072, amendment
+    /// 2026-12-09) open through the export on the test cluster's file, for
+    /// one of its nodes, each with a row at least.
+    #[test]
+    fn the_reports_reading_a_cluster_s_file_whole_open_through_the_export() {
+        let folder = file::temporary::Folder::new("operate-report-whole");
+        let cluster = configure::fixture::test_cluster();
+        for name in ["Security", "Resilience", "Dependency"] {
+            let arguments = serde_json::json!({
+                "report": name, "configuration": cluster.path.display().to_string(),
+                "node": cluster.node(0).name, "program": "xmip",
+                "directory": folder.display().to_string(),
+            })
+            .to_string();
+            let mut room = vec![0u8; 1 << 20];
+            let mut length = 0usize;
+            // SAFETY: both strings are borrowed for the call and the room is
+            // ours.
+            let code = unsafe {
+                xmip_report_v1(
+                    borrow("open"),
+                    borrow(&arguments),
+                    room.as_mut_ptr(),
+                    room.len(),
+                    &raw mut length,
+                )
+            };
+            let said = String::from_utf8_lossy(&room[..length]).to_string();
+            assert_eq!(code, status::OK, "{name}: {said}");
+            let opened: serde_json::Value = serde_json::from_str(&said).expect("JSON");
+            assert!(
+                opened["rows"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty()),
+                "{name}: {said}"
+            );
+        }
+    }
 }

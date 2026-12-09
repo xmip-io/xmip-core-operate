@@ -78,12 +78,16 @@ pub fn said(hop: &InstanceHop) -> String {
 
 #[cfg(test)]
 mod tests {
+    use configure::fixture::test_cluster;
+
     use super::*;
 
-    fn hop(step: &str, node: &str, definition: &str) -> InstanceHop {
+    /// The step `step` of the Definition `definition` on the test cluster's
+    /// node at `place`; a send for the Send Port Billing.
+    fn hop(step: &str, place: usize, definition: &str) -> InstanceHop {
         InstanceHop {
             step: step.to_string(),
-            node: format!("xmip:///cluster/node/{node}"),
+            node: test_cluster().node_scope(place),
             definition: definition.to_string(),
             port: if step == "sent" {
                 "Billing".to_string()
@@ -96,16 +100,20 @@ mod tests {
 
     #[test]
     fn a_path_shows_each_steps_node_and_says_each_step_in_words() {
-        let path = InstancePath::of(&[
-            hop("received", "RX1", "OrdersIn"),
-            hop("work-processed", "WP1", "Order in parts"),
-            hop("sent", "TX3", "BillingHttps"),
-        ]);
-        assert_eq!(path.shown, "RX1 › WP1 › TX3");
+        let hops = [
+            hop("received", 0, "OrdersIn"),
+            hop("work-processed", 1, "Order in parts"),
+            hop("sent", 2, "BillingHttps"),
+        ];
+        let [received, processed, sent] = hops.each_ref().map(node_name);
+        let path = InstancePath::of(&hops);
+        assert_eq!(path.shown, format!("{received} › {processed} › {sent}"));
         assert_eq!(
             path.title,
-            "received at OrdersIn on RX1 › work-processed by Order in parts on WP1 › sent by \
-             Billing through BillingHttps on TX3"
+            format!(
+                "received at OrdersIn on {received} › work-processed by Order in parts on \
+                 {processed} › sent by Billing through BillingHttps on {sent}"
+            )
         );
     }
 

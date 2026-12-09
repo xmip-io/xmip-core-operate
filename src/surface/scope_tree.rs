@@ -6,7 +6,7 @@
 //! surface.
 
 use node::{Scope, Stage};
-use observe::{Counted, Health, HealthRecord, Standing};
+use observe::{Health, HealthRecord, Standing};
 
 /// The root of the tree, which contains every scope.
 pub const ROOT: &str = "xmip:///";
@@ -81,13 +81,6 @@ pub fn node_scope(scope: &str) -> String {
 #[must_use]
 pub fn stage(scope: &str) -> &'static str {
     Scope::new(scope).stage().map_or("", Stage::name)
-}
-
-/// What the stage `stage` names counts, or `None` for a word that is no
-/// stage.
-#[must_use]
-pub fn counted_at(stage: &str) -> Option<Counted> {
-    Stage::named(stage).map(Counted::at)
 }
 
 /// Whether `scope` is on a stage an operator may pause.

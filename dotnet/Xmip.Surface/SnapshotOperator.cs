@@ -148,19 +148,19 @@ public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposabl
     /// <inheritdoc />
     public string PauseScope(string scope, string who, HeldCaller? caller)
     {
-        return held.Control(scope, ScopeAction.Pause, who).Result;
+        return held.Control(caller, scope, ScopeAction.Pause, who).Result;
     }
 
     /// <inheritdoc />
     public string ResumeScope(string scope, HeldCaller? caller)
     {
-        return held.Control(scope, ScopeAction.Resume, string.Empty).Result;
+        return held.Control(caller, scope, ScopeAction.Resume, string.Empty).Result;
     }
 
     /// <inheritdoc />
     public ScopeOperation Control(string scope, ScopeAction action, string who, HeldCaller? caller)
     {
-        return held.Control(scope, action, who);
+        return held.Control(caller, scope, action, who);
     }
 
     /// <summary>Release the surface and end its follow.</summary>

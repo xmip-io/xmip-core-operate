@@ -84,6 +84,44 @@ public sealed class FromToTest
     }
 
     [Fact]
+    public void ANodeSaysItsOwnFromAndToAndWhatCarriesNoTrafficBeneathItSaysNone()
+    {
+        // ADR-0052, amendment 2026-12-09: a node's capability, certificate,
+        // configuration and pressure carry no traffic and say no from or to.
+        using TestFolder folder = new("from-to");
+        string path = Written(folder);
+        File.AppendAllText(path, $$"""
+
+            [[topology.nodes]]
+            id = "node/{{Processor}}"
+            kind = "node"
+            scope = "{{Node}}"
+
+            [[topology.nodes]]
+            id = "party/sending/node/{{Processor}}"
+            kind = "party"
+            label = "TX-Party 1"
+
+            [[topology.links]]
+            id = "party"
+            from = "party/sending/node/{{Processor}}"
+            to = "node/{{Processor}}/receive"
+            protocol = "file"
+            """);
+        IOperatorSurface surface = new SnapshotOperator(path);
+
+        FromTo node = surface.FromTo(Node);
+        Assert.Equal("TX-Party 1 over file", node.From);
+        Assert.False(node.Beneath);
+        Assert.Equal(FromTo.None, surface.FromTo($"{Node}/capability/receive"));
+        Assert.Equal(FromTo.None, surface.FromTo($"{Node}/pressure/carries/small"));
+        // A stage's box carries none of its own; a Receive Location's
+        // leaves carry its traffic (ADR-0027, amendment 2026-12-09).
+        Assert.Equal(FromTo.None, surface.FromTo($"{Node}/ReceivePort"));
+        Assert.True(surface.FromTo($"{In}/delivery").Beneath);
+    }
+
+    [Fact]
     public void AKindReadsAsItsTitleAndANameAsConfiguredOnEverySurfaceThatShowsIt()
     {
         using TestFolder folder = new("from-to");

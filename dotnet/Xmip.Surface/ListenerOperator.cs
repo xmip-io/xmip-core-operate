@@ -90,6 +90,15 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
         return held.Node.Answers();
     }
 
+    /// <summary>Answer every question from one reading of what this follows,
+    /// read again only where a follow tells of another: a surface opened for
+    /// one answer, as a cmdlet's is, asks the node once and not once for
+    /// each record it answers about.</summary>
+    public void Hold()
+    {
+        held.Hold();
+    }
+
     /// <inheritdoc />
     public ScopeIndex Index()
     {
@@ -195,13 +204,13 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     }
 
     /// <inheritdoc />
-    /// <remarks>A node's operate listener takes the acts on what it
-    /// publishes, not a pause of a scope: declined in the runtime's
-    /// words.</remarks>
+    /// <remarks>Asked as <paramref name="caller"/> at the door of the node
+    /// the scope is on, as a Subscription's pause is, and decided by that
+    /// node (ADR-0014, amendment 2026-12-09).</remarks>
     public ScopeOperation Control(
         string scope, ScopeAction action, string who, HeldCaller? caller)
     {
-        return held.Control(scope, action, who);
+        return held.Control(caller, scope, action, who);
     }
 
     /// <inheritdoc />

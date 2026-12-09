@@ -35,6 +35,10 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     private int watching;
     private long readAt = -1;
 
+    // Whether every question is answered from what was read, read again only
+    // where a follow told of another reading since (Hold).
+    private volatile bool holding;
+
     // The watches, each told through a queue of its own that keeps the
     // latest change; the one thread that waits on the runtime's follow for
     // them while any is told, and the tellings it heard; and the follow's
@@ -50,6 +54,22 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
 
     public string Source => Node.Source();
 
+    /// <summary>
+    /// Answer every question from what was read, asking the runtime again
+    /// only where a follow told of another reading since: a surface opened
+    /// for one answer, as a cmdlet's is. A node's listener nothing follows is
+    /// otherwise read on every question, the whole publication fetched across
+    /// its endpoint each time, and an answer that asks a question of each of
+    /// its records fetched it once a record: <c>Get-XmipHealth -Local</c>
+    /// took 3 to 7 seconds for 264 records where <c>xmip health</c>, which
+    /// reads once, took 0.3 (2026-12-08). What could not be read is never
+    /// held: the next question asks again.
+    /// </summary>
+    public void Hold()
+    {
+        holding = true;
+    }
+
     /// <summary>Why the runtime's surface declines every act, empty where an
     /// act is asked at a node's door (<see cref="SurfaceStanding"/>).</summary>
     public string Declines => Node.Standing().Declines;
@@ -58,8 +78,7 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     /// runtime says another reading is there.</summary>
     public PublicationReading Read()
     {
-        if (readsAhead
-            && Volatile.Read(ref watching) > 0
+        if ((holding || (readsAhead && Volatile.Read(ref watching) > 0))
             && Volatile.Read(ref readAt) == Volatile.Read(ref told)
             && Volatile.Read(ref held) is { } followed)
         {
@@ -165,13 +184,19 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
         }
     }
 
-    /// <summary>Pause or resume <paramref name="scope"/> as
-    /// <paramref name="who"/>.</summary>
-    public ScopeOperation Control(string scope, ScopeAction action, string who)
+    /// <summary>Pause or resume <paramref name="scope"/>, asked as
+    /// <paramref name="caller"/> at the door of the node it is on: taken,
+    /// asked or refused (ADR-0014, amendment 2026-12-09).</summary>
+    public ScopeOperation Control(
+        HeldCaller? caller, string scope, ScopeAction action, string who)
     {
-        (bool applied, string result) = Node.Control(
-            scope, action == ScopeAction.Pause ? "pause" : "resume", who);
-        return new ScopeOperation(scope, action, applied, result);
+        (bool applied, int outcome, string result) = Node.Control(
+            caller, scope, action == ScopeAction.Pause ? "pause" : "resume", who);
+        ActOutcome came = Outcome(outcome);
+        return new ScopeOperation(scope, action, applied, result)
+        {
+            Outcome = came,
+        };
     }
 
     /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,
@@ -276,9 +301,12 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
                 {
                     heard = from == 0 ? 1 : tells;
 
+                    // Every telling counted, so what a held surface answers
+                    // from is read again after it (Hold).
+                    Interlocked.Increment(ref told);
+
                     if (readsAhead)
                     {
-                        Interlocked.Increment(ref told);
                         Read().AskAhead();
                     }
 

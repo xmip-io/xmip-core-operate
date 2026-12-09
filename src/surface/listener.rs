@@ -6,6 +6,7 @@
 //! gathers its cluster's view, that view is what this follows (ADR-0052,
 //! amendment 2026-11-12), as the runtime's follow says.
 
+mod door;
 mod follow;
 mod secret;
 
@@ -22,7 +23,7 @@ use runtime::plane::remote::{Clustered, Follows};
 use xcore::Clock;
 use xcore::lock::Locked;
 
-use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
+use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
 use crate::surface::acted::{SecretOperation, SecretRecord};
 use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::publication_reading::PublicationReading;
@@ -236,45 +237,6 @@ impl ListenerSurface {
         }
     }
 
-    /// `action` on each of `objects`, as the caller this process holds by
-    /// `caller` (`runtime::plane::held`), 0 for this side itself: what came
-    /// of each, in their order. The listener's node is the door; each node
-    /// that owns objects is asked once, carrying every object of its own
-    /// (ADR-0052, amendment 2026-12-09). A node that did not answer is
-    /// lost, and its objects refused in the surface's words.
-    pub fn act_as(&self, caller: u64, action: ActionId, objects: &[Asked]) -> Vec<Acted> {
-        let mut acted = vec![Acted::declined(self.source()); objects.len()];
-        let Some(node) = &self.node else {
-            return acted;
-        };
-        for (at, places) in crate::surface::by_node(objects) {
-            let asked: Vec<(&str, &str)> = places
-                .iter()
-                .map(|&place| {
-                    (
-                        objects[place].target.as_str(),
-                        objects[place].expected.as_str(),
-                    )
-                })
-                .collect();
-            match node.act(caller, at, action, &asked) {
-                Ok(answers) => {
-                    for (place, (outcome, said)) in places.into_iter().zip(answers) {
-                        acted[place] = Acted {
-                            outcome: ActOutcome::of(outcome),
-                            said,
-                        };
-                    }
-                }
-                Err(said) => {
-                    self.lost(said);
-                    return vec![Acted::declined(self.source()); objects.len()];
-                }
-            }
-        }
-        acted
-    }
-
     fn lost(&self, reason: String) {
         let mut state = self.state.locked();
         state.connected = false;
@@ -373,15 +335,7 @@ impl OperatorSurface for ListenerSurface {
     }
 
     fn control(&self, scope: &str, action: ScopeAction, _who: &str) -> ScopeOperation {
-        ScopeOperation {
-            scope: scope.to_string(),
-            action,
-            applied: false,
-            result: format!(
-                "{} takes no pause or resume of a scope over its operate listener",
-                self.address
-            ),
-        }
+        self.control_as(0, scope, action)
     }
 
     fn secrets(&self, node: &str) -> Result<Vec<SecretRecord>, String> {

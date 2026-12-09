@@ -29,6 +29,9 @@ public sealed class RuntimeActionsTest
     [InlineData(ObjectTypeNumber.Setting, "setting")]
     [InlineData(ObjectTypeNumber.Identity, "identity")]
     [InlineData(ObjectTypeNumber.FirewallCrossing, "firewall-crossing")]
+    [InlineData(ObjectTypeNumber.Node, "node")]
+    [InlineData(ObjectTypeNumber.Stage, "stage")]
+    [InlineData(ObjectTypeNumber.WorkProcess, "work-process")]
     public void EachTypeNumberIsTheRuntimesAndEachActionCarriesIt(ushort number, string word)
     {
         ObjectType type = Rules.Actions.Of(number)
@@ -58,7 +61,13 @@ public sealed class RuntimeActionsTest
     [InlineData(ObjectTypeNumber.EventSubscription, "pause", ActionKind.Act)]
     [InlineData(ObjectTypeNumber.EventSubscription, "resume", ActionKind.Act)]
     [InlineData(ObjectTypeNumber.EventSubscription, "remove", ActionKind.Act)]
-    [InlineData(ObjectTypeNumber.SendPort, "pause", ActionKind.NotYetAvailable)]
+    [InlineData(ObjectTypeNumber.SendPort, "pause", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.ReceiveLocation, "resume", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.Node, "pause", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.Stage, "resume", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.WorkProcess, "pause", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.Setting, "configure", ActionKind.Configure)]
+    [InlineData(ObjectTypeNumber.Identity, "export", ActionKind.NotYetAvailable)]
     public void EachActionIsDeclaredOnItsTypeOfItsKind(ushort type, string word, ActionKind kind)
     {
         ActionDeclared action = Rules.Actions.Named(type, word)

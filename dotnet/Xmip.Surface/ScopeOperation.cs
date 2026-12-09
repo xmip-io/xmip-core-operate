@@ -1,13 +1,18 @@
 namespace Xmip.Surface;
 
 /// <summary>
-/// What came of a <see cref="ScopeAction"/>: whether the runtime applied it,
-/// and what it said. The executable and the PowerShell module emit this one
-/// shape, so an exit code and a pipeline object agree.
+/// What came of a <see cref="ScopeAction"/>: whether the node it is on took
+/// it, and what it said. The executable and the PowerShell module emit this
+/// one shape, so an exit code and a pipeline object agree.
 /// </summary>
 public sealed record ScopeOperation(
     string Scope, ScopeAction Action, bool Applied, string Result)
 {
+    /// <summary>What came of it: taken where it was applied, refused where
+    /// it was not, unless the node's door said asked (<see cref="ActOutcome"/>;
+    /// ADR-0014, amendment 2026-12-09).</summary>
+    public ActOutcome Outcome { get; init; } = Applied ? ActOutcome.Taken : ActOutcome.Refused;
+
     /// <summary>
     /// Who the runtime records as having acted — the evidence of the Paused
     /// mood: the name an operator stated (<c>xmip pause --who</c>,

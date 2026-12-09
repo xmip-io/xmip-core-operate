@@ -100,14 +100,17 @@ pub unsafe extern "C" fn xmip_surface_act_v1(
 }
 
 /// Pause or resume a scope, the input `{"scope","action","who"}`, the
-/// action `pause` or `resume`: `{"applied","result"}`.
+/// action `pause` or `resume`, asked as `caller` at the door of the node
+/// it is on (ADR-0014, amendment 2026-12-09): `{"applied","outcome",
+/// "result"}`, the outcome `XMIP_ACTED_TAKEN`, `_ASKED` or `_REFUSED`
+/// (section 28.3). A snapshot takes no pause and says why.
 ///
 /// # Safety
 /// As `asking`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_control_v1(
     surface: *const Handle,
-    _caller: u64,
+    caller: u64,
     input: Str,
     argument: Str,
     out: *mut u8,
@@ -129,11 +132,21 @@ pub unsafe extern "C" fn xmip_surface_control_v1(
                     "resume" => ScopeAction::Resume,
                     _ => return Err("the action is pause or resume".to_string()),
                 };
-                let done = held
-                    .surface
-                    .surface()
-                    .control(&text("scope"), action, &text("who"));
-                Ok(json!({ "applied": done.applied, "result": done.result }).to_string())
+                let scope = text("scope");
+                let done = match &*held.surface {
+                    Chosen::Listener(node) => node.control_as(caller, &scope, action),
+                    Chosen::Snapshot(snapshot) => crate::surface::OperatorSurface::control(
+                        snapshot,
+                        &scope,
+                        action,
+                        &text("who"),
+                    ),
+                };
+                let outcome = code(done.outcome);
+                Ok(
+                    json!({ "applied": done.applied, "outcome": outcome, "result": done.result })
+                        .to_string(),
+                )
             },
         )
     }
@@ -271,12 +284,16 @@ pub unsafe extern "C" fn xmip_surface_set_secret_v1(
 
 // What came of an act, as JSON.
 fn said(acted: &Acted) -> Value {
-    let outcome = match acted.outcome {
+    json!({ "outcome": code(acted.outcome), "said": acted.said })
+}
+
+// An outcome's code (section 28.3).
+const fn code(outcome: ActOutcome) -> i32 {
+    match outcome {
         ActOutcome::Taken => TAKEN,
         ActOutcome::Asked => ASKED,
         ActOutcome::Refused => REFUSED,
-    };
-    json!({ "outcome": outcome, "said": acted.said })
+    }
 }
 
 /// A list of the Messages that failed as section 16's JSON, with whether it

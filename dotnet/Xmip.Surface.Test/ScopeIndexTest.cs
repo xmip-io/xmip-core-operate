@@ -26,18 +26,18 @@ public sealed class ScopeIndexTest
 
     private static readonly HealthRecord[] Leaves =
     [
-        Leaf($"{Received}/receive/orders", HealthState.Fine),
-        Leaf($"{Received}/receive/party", HealthState.Done, 95, "refused"),
-        Leaf($"{Received}/process/approval", HealthState.Stressed, 55, "waiting"),
-        Leaf($"{Sent}/send/warehouse", HealthState.Paused, 30, "paused by alice"),
-        Leaf($"{Sent}/send/billing", HealthState.Fine),
+        Leaf($"{Received}/ReceiveLocation/orders", HealthState.Fine),
+        Leaf($"{Received}/ReceiveLocation/party", HealthState.Done, 95, "refused"),
+        Leaf($"{Received}/Subscription/approval", HealthState.Stressed, 55, "waiting"),
+        Leaf($"{Sent}/SendPort/warehouse", HealthState.Paused, 30, "paused by alice"),
+        Leaf($"{Sent}/SendPort/billing", HealthState.Fine),
     ];
 
     private static readonly ScopeIndex.Count[] Counts =
     [
-        new($"{Received}/receive", Counted.Streams, 3, Seen),
-        new($"{Sent}/send", Counted.Messages, 7, Seen),
-        new($"{Received}/receive", Counted.Failed, 1, null),
+        new($"{Received}/ReceiveLocation", Counted.Streams, 3, Seen),
+        new($"{Sent}/SendPort", Counted.Messages, 7, Seen),
+        new($"{Received}/ReceiveLocation", Counted.Failed, 1, null),
     ];
 
     [Fact]
@@ -47,8 +47,8 @@ public sealed class ScopeIndexTest
 
         Assert.Equal(ScopeTree.Branches(Leaves, ScopeTree.Root), index.Branches(ScopeTree.Root));
         Assert.Equal(
-            ScopeTree.Branches(Leaves, $"{Received}/receive"),
-            index.Branches($"{Received}/receive"));
+            ScopeTree.Branches(Leaves, $"{Received}/ReceiveLocation"),
+            index.Branches($"{Received}/ReceiveLocation"));
         Assert.Empty(index.Branches(Silent));
     }
 
@@ -59,7 +59,7 @@ public sealed class ScopeIndexTest
 
         Assert.Equal(ScopeTree.WorstFirst(Leaves), index.Health(ScopeTree.Root));
         Assert.Equal(
-            [$"{Sent}/send/warehouse", $"{Sent}/send/billing"],
+            [$"{Sent}/SendPort/warehouse", $"{Sent}/SendPort/billing"],
             index.Health(Sent).Select(record => record.Scope));
         Assert.Equal("refused", index.Worst(ScopeTree.Root)!.Evidence);
         Assert.Equal(5, index.Leaves);
@@ -74,8 +74,8 @@ public sealed class ScopeIndexTest
 
         Assert.Equal(HealthState.Holding, index.Rollup(ScopeTree.Root));
         Assert.Equal(HealthState.Holding, index.Rollup(Received));
-        Assert.Equal(HealthState.Done, index.Rollup($"{Received}/receive/party"));
-        Assert.Equal(HealthState.Fine, index.Rollup($"{Sent}/send/billing"));
+        Assert.Equal(HealthState.Done, index.Rollup($"{Received}/ReceiveLocation/party"));
+        Assert.Equal(HealthState.Fine, index.Rollup($"{Sent}/SendPort/billing"));
         Assert.Null(index.Rollup(Silent));
     }
 
@@ -94,7 +94,7 @@ public sealed class ScopeIndexTest
         Assert.Equal(3UL, index.Figures(Received).Streams);
         Assert.Null(index.Figures(Received).Messages);
         Assert.Null(index.Measure(Sent, Counted.Streams));
-        Assert.Equal(7UL, index.Measure($"{Sent}/send", Counted.Messages)!.Value);
+        Assert.Equal(7UL, index.Measure($"{Sent}/SendPort", Counted.Messages)!.Value);
     }
 
     [Fact]
@@ -106,12 +106,14 @@ public sealed class ScopeIndexTest
 
         for (int node = 0; node < 12; node++)
         {
-            foreach (string stage in ScopeTree.Stages)
+            // The kind each stage configures, where a roll publishes its
+            // verdicts (ADR-0027, amendment 2026-12-09).
+            foreach (string kind in (string[])["ReceiveLocation", "Subscription", "SendPort"])
             {
                 for (int pair = 0; pair < 320; pair++)
                 {
                     many.Add(Leaf(
-                        $"{Cluster.Scope}/node/{Receiver}-{node}/{stage}/transport-{pair % 40}"
+                        $"{Cluster.Scope}/node/{Receiver}-{node}/{kind}/transport-{pair % 40}"
                         + $"/contract-{pair}",
                         pair % 97 == 0 ? HealthState.Stressed : HealthState.Fine,
                         (byte)(pair % 97 == 0 ? 55 : 0)));

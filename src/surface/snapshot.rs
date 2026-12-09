@@ -316,7 +316,7 @@ mod tests {
         let mut snapshot = Snapshot::new();
         for record in 0..records {
             snapshot.record_health(HealthRecord {
-                scope: format!("{}/send/p{record}", cluster.node_scope(0)),
+                scope: format!("{}/SendPort/p{record}", cluster.node_scope(0)),
                 health: Health::Fine,
                 severity: 0,
                 evidence: String::new(),

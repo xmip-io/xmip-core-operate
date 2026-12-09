@@ -11,8 +11,10 @@ namespace Xmip.Surface;
 /// the Instances view's address and <c>Get-XmipInstance</c>'s parameters are
 /// these names, as <c>xmip instances</c>'s are <c>--location</c>,
 /// <c>--kind</c>, its argument and <c>--instance</c>. Where the drill stands
-/// — a cluster or a node, and every Definition run at or beneath it — the
-/// kind, the Definition, one Instance and the order: written once, in the
+/// — any step of an Instance's URI, a cluster, a node, a Port, a Definition
+/// or one Instance, and every Instance at or beneath it (ADR-0066, amendment
+/// 2026-12-09) — the kind, the Definition, one Instance and the order:
+/// written once, in the
 /// runtime
 /// (<c>operate::surface::instance_query</c>), which <c>xmip instances</c>
 /// asks and every .NET surface asks here. Newest started first unless asked
@@ -27,8 +29,9 @@ public sealed record WorkProcessInstanceQuery
     public static IReadOnlyList<string> Columns =>
         RuntimeLibrary.Rules.Sentences.Columns(OperateAbi.List.Instances);
 
-    /// <summary>Where the drill stands: a cluster or a node, and every Work
-    /// Process run at or beneath it.</summary>
+    /// <summary>Where the drill stands: any step of an Instance's URI
+    /// (<see cref="UriStepRecord.Uri"/>), and every Instance at or beneath it;
+    /// without its node, the same on every node.</summary>
     public string? Location { get; init; }
 
     /// <summary>One kind of Instance, by the runtime's word:
@@ -173,6 +176,7 @@ public sealed record WorkProcessInstanceQuery
         writer.WriteString("node", process.Node);
         writer.WriteString("kind", process.Kind);
         writer.WriteString("work_process", process.WorkProcess);
+        writer.WriteString("port", process.Port);
         writer.WriteStartArray("instances");
         foreach (WorkProcessInstanceRecord one in process.Instances)
         {

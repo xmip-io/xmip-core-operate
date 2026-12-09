@@ -1,10 +1,12 @@
 //! What a surface asks of the Work Processes' Instances it lists
 //! (`runtime-model.md` section 22; ADR-0066, amendment 2026-11-25), in the
-//! words every surface uses: where, `--location` — a cluster or a node, and
-//! every Definition run at or beneath it; which kind — a Work Process's, a
-//! Receive Location's or a Send Location's (ADR-0066, amendment 2026-12-09);
-//! which Definition, by its configured name; one Instance, by its
-//! identifier; and the order. Written
+//! words every surface uses: where, `--location` — any step of an
+//! Instance's URI (`super::instance_uri`): a cluster, a node, a Port, a
+//! Definition or one Instance, and every Instance at or beneath it, the
+//! node left out for the same on every node (ADR-0066, amendment
+//! 2026-12-09); which kind — a Work Process's, a Receive Location's or a
+//! Send Location's; which Definition, by its configured name; one Instance,
+//! by its identifier; and the order. Written
 //! once: `xmip instances` asks it here, and every .NET surface through section
 //! 28's list query (`XMIP_LIST_INSTANCES`).
 //!
@@ -16,11 +18,12 @@
 //! tie (ADR-0066, amendment 2026-12-08). A time is greatest first until asked
 //! otherwise, a word from the start of the alphabet.
 
+use node::Scope;
 use observe::work_process_instance::InstanceKind;
 use observe::{WorkProcessInstance, WorkProcessInstances};
 
-use crate::surface::instance_heading::kind_name;
-use crate::surface::list_order::{Key, ListOrder, placed};
+use crate::surface::instance_uri::{InstanceUri, kind_name};
+use crate::surface::list_order::{Key, ListOrder};
 
 /// The columns a list of Instances is ordered by, the first its default:
 /// when each started, newest first.
@@ -140,33 +143,72 @@ impl InstanceQuery {
     }
 
     /// The place in `lists` of each Work Process the query selects, and the
-    /// places of its Instances it selects, as they are listed.
+    /// places of its Instances it selects, as they are listed. A location
+    /// beneath a Definition — an Instance's URI — selects only the
+    /// Instances at or beneath it, and leaves a Definition holding none of
+    /// them out.
     #[must_use]
     pub fn places(&self, lists: &[WorkProcessInstances]) -> Vec<(usize, Vec<usize>)> {
         let named = |word: &Option<String>| word.clone().filter(|word| !word.trim().is_empty());
         let (process, instance) = (named(&self.work_process), named(&self.instance));
+        let location = named(&self.location);
+        let at = location.as_deref().map(Scope::new);
         let kind = self.kind().ok().flatten();
         lists
             .iter()
             .enumerate()
-            .filter(|(_, list)| placed(&list.node, self.location.as_deref()))
             .filter(|(_, list)| kind.is_none_or(|kind| list.kind == kind))
             .filter(|(_, list)| {
                 process
                     .as_ref()
                     .is_none_or(|name| list.work_process == *name)
             })
-            .filter_map(|(at, list)| {
+            .filter_map(|(place, list)| {
+                let reach = at.map_or(Reach::Above, |at| {
+                    Reach::of(at, &InstanceUri::definition(list))
+                });
+                let beneath = |one: &WorkProcessInstance| match (reach, at) {
+                    (Reach::Beneath, Some(at)) => {
+                        Reach::of(at, &InstanceUri::listed(list, one)) == Reach::Above
+                    }
+                    _ => true,
+                };
                 let instances: Vec<usize> = list
                     .instances
                     .iter()
                     .enumerate()
                     .filter(|(_, one)| instance.as_ref().is_none_or(|id| one.instance == *id))
+                    .filter(|(_, one)| beneath(one))
                     .map(|(place, _)| place)
                     .collect();
-                (instance.is_none() || !instances.is_empty()).then_some((at, instances))
+                let whole = instance.is_none() && reach == Reach::Above;
+                (reach != Reach::Apart && (whole || !instances.is_empty()))
+                    .then_some((place, instances))
             })
             .collect()
+    }
+}
+
+/// Where a location stands to a URI: at or above it, beneath it, or apart
+/// from it; compared with the URI and with the same on every node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    Above,
+    Beneath,
+    Apart,
+}
+
+impl Reach {
+    fn of(at: Scope<'_>, uri: &InstanceUri) -> Self {
+        let across = uri.across();
+        let reached = [uri.uri.as_str(), across.as_str()].map(Scope::new);
+        if reached.iter().any(|one| at.contains(*one)) {
+            Self::Above
+        } else if reached.iter().any(|one| one.contains(at)) {
+            Self::Beneath
+        } else {
+            Self::Apart
+        }
     }
 }
 
@@ -250,6 +292,45 @@ mod tests {
             ..InstanceQuery::default()
         };
         assert_eq!(cluster_wide.apply(&lists, 0).expect("chosen").len(), 3);
+    }
+
+    #[test]
+    fn each_step_of_an_instances_uri_chooses_what_lies_at_or_beneath_it() {
+        let cluster = test_cluster();
+        let (first, second) = (cluster.node_scope(0), cluster.node_scope(1));
+        let mut lists = vec![
+            list(&first, "Order in parts", &["a", "b"]),
+            list(&second, "Order in parts", &["d"]),
+            list(&first, "OrdersIn", &["m"]),
+        ];
+        lists[2].kind = InstanceKind::ReceiveLocation;
+        lists[2].port = "Orders".to_string();
+        let at = |location: String| InstanceQuery {
+            location: Some(location),
+            ..InstanceQuery::default()
+        };
+        let process = InstanceUri::definition(&lists[0]);
+        assert_eq!(at(process.uri.clone()).places(&lists), [(0, vec![0, 1])]);
+        let one = InstanceUri::listed(&lists[0], &lists[0].instances[1]);
+        assert_eq!(
+            at(one.uri.clone()).places(&lists),
+            [(0, vec![1])],
+            "an Instance's URI chooses it alone, its Definition holding it"
+        );
+        let port = &InstanceUri::listed(&lists[2], &lists[2].instances[0]).steps[2];
+        assert_eq!(port.kind, "ReceivePort");
+        assert_eq!(at(port.uri.clone()).places(&lists), [(2, vec![0])]);
+        assert_eq!(
+            at(process.across()).places(&lists),
+            [(0, vec![0, 1]), (1, vec![0])],
+            "without its node, the Work Process on every node"
+        );
+        assert!(
+            at(format!("{}/Instance/none", process.uri))
+                .places(&lists)
+                .is_empty(),
+            "an Instance none lists chooses nothing"
+        );
     }
 
     /// Three Instances on two Work Processes: `a` started first and

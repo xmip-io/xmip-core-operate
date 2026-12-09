@@ -85,11 +85,13 @@ impl FailedMessageList {
     }
 
     /// The Ports at or beneath `scope`: every Port of the nodes beneath a
-    /// scope on no node, a node's own Ports, or one Port where `scope` is
-    /// on its node's stage beneath it ([`port_at`]).
+    /// scope on no node, a node's own Ports on it and on its Send stage,
+    /// one Port at or beneath it ([`port_at`]), and none on another stage.
     #[must_use]
     pub fn within(&self, scope: &str) -> Self {
         let (node, port) = port_at(scope);
+        let stage = scope_tree::stage(scope);
+        let sends = stage.is_empty() || stage == node::Stage::Send.name();
 
         Self {
             ports: self
@@ -100,7 +102,11 @@ impl FailedMessageList {
                         scope_tree::beneath(&at.node, scope)
                     } else {
                         at.node == node
-                    }) && (port.is_empty() || at.send_port == port)
+                    }) && (if port.is_empty() {
+                        sends
+                    } else {
+                        at.send_port == port
+                    })
                 })
                 .cloned()
                 .collect(),
@@ -156,18 +162,17 @@ impl FailedMessageList {
     }
 }
 
-/// The node's own scope `scope` is on, and the Send Port where `scope` is
-/// on a stage beneath it — the segment after the stage's — else empty.
+/// The node's own scope `scope` is on, and the Send Port `scope` is at or
+/// beneath, by its name as configured (`SendPort/<Port>`; ADR-0027,
+/// amendment 2026-12-09) — else empty.
 #[must_use]
 pub fn port_at(scope: &str) -> (String, String) {
     let node = scope_tree::node_scope(scope);
-
-    if node.is_empty() || scope_tree::stage(scope).is_empty() {
-        return (node, String::new());
-    }
-
-    let depth = scope_tree::parts(&node).len();
-    let port = scope_tree::segment(scope, depth + 1).to_string();
+    let port = node::artifact::artifacts(scope)
+        .into_iter()
+        .find(|named| named.kind == node::artifact::ArtifactKind::SendPort)
+        .map(|named| named.name())
+        .unwrap_or_default();
 
     (node, port)
 }
@@ -250,8 +255,14 @@ mod tests {
 
         assert_eq!(list.within(&cluster).ports.len(), 3);
         assert_eq!(list.within(&a).ports.len(), 2);
-        assert_eq!(list.within(&format!("{a}/send/q")).ports.len(), 1);
-        assert_eq!(port_at(&format!("{a}/send/q/x")), (a.clone(), "q".into()));
+        assert_eq!(list.within(&format!("{a}/SendPort/q")).ports.len(), 1);
+        assert!(
+            list.within(&format!("{a}/ReceiveLocation/q"))
+                .ports
+                .is_empty()
+        );
+        let beneath = format!("{a}/SendPort/q/SendLocation/x");
+        assert_eq!(port_at(&beneath), (a.clone(), "q".into()));
         assert!(on_node(&cluster, "j", "retry").is_err());
         assert!(on_node(&a, "", "retry").is_err());
         assert!(

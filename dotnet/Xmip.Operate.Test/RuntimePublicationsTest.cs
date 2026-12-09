@@ -29,14 +29,14 @@ public sealed class RuntimePublicationsTest
             node = "{{Cluster.Scope}}"
 
             [[records]]
-            scope = "{{Node}}/receive/tcp"
+            scope = "{{Node}}/ReceiveLocation/tcp"
             state = "done"
             severity = 90
             evidence = "refused"
             observed_unix_nanos = 1000
 
             [[records]]
-            scope = "{{Node}}/send/tcp"
+            scope = "{{Node}}/SendPort/tcp"
             state = "sulking"
 
             [[counts]]

@@ -212,27 +212,34 @@ Send Location (runtime-model.md section 22; ADR-0066, amendments
 2026-11-25 and 2026-12-09) — is `ffi::instance`: `xmip_instances_v1` the
 Instances of each Definition of the nodes running in the process, read from
 the Ledger through `runtime::work_step::WorkStep::instances` and
-`located_instances`, each list with its `kind` and `kind_name`, and
+`located_instances`, each list with its `kind`, `kind_name` and a
+Location's `port`, and
 `xmip_publication_instances_v1` what a read publication carries; every
 surface chooses among them by the one query, `surface::instance_query`
 (`InstanceQuery`: where, the kind, the Definition, one Instance, and the
 order —
-newest started first unless a column, `name`, `state`, `started` or
+where is any step of an Instance's URI; newest started first unless a
+column, `name`, `state`, `started` or
 `duration`, is asked, the identifier breaking a tie; ADR-0066, amendment
 2026-12-08), which the CLI asks
 directly and .NET through section 28's list query, `XMIP_LIST_INSTANCES`;
 `OperatorSurface::work_process_instances` answers a publication's. Every
-surface heads an Instance as `surface::instance_heading` says, its kind, its
-Work Process's name, then its identifier, with the tooltip saying each
-(`InstanceHeading`; ADR-0066, amendment 2026-12-08): the CLI asks it
-directly, and section 29 carries it to .NET as each Instance's `heading` and
-`heading_title`, `WorkProcessInstanceRecord.Heading` and `HeadingTitle`; and
+surface names an Instance as `surface::instance_uri` says, by its complete
+Xmip URI in ADR-0027's layout — the cluster, the node that runs its
+Definition, a Location's Port, the Definition by its kind and name
+(`node::artifact`), then its identifier — every step drillable, with what
+it is as its tooltip (`InstanceUri`, `UriStep`; ADR-0066, amendment
+2026-12-09): the CLI asks it directly, and section 29 carries it to .NET as
+each list's and each Instance's `uri` and `uri_steps`,
+`WorkProcessInstances.Uri` and `UriSteps`, `WorkProcessInstanceRecord.Uri`
+and `UriSteps` (`UriStepRecord`); and
 when each started and stopped and how long it ran, `Started`, `Stopped`,
 `Duration` and `DurationSaid`, the duration said by `english::lasted`. Each
 Instance says its path, every step a Message of it took, oldest first, as
 `surface::instance_path` says it (`InstancePath`; ADR-0066, amendment
-2026-12-09): each hop with its node, Definition, Send Port where it was
-sent, Message, Journey, time and words — `sent by Billing through
+2026-12-09): each hop with its node, Definition, Port — a Receive
+Location's Receive Port, a Send Location's Send Port — Message, Journey,
+time, the URI of its Definition on its node and words — `sent by Billing through
 BillingHttps on TX3` — and the path by its nodes' names, `RX1 › WP1 › TX3`,
 its tooltip each hop's words; section 29 carries them as `path`,
 `path_shown` and `path_title`, `WorkProcessInstanceRecord.Path`
@@ -461,7 +468,11 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
 - **The tree.** `ScopeTree` — the tree, its rollup and the worst leaf beneath
   a scope, over the runtime's containment, parts, stage words and order;
   `ScopeIndex`, a publication read once as that tree with every answer a
-  lookup (ADR-0052, amendment 2026-09-15); `Branch` and `Crumb` for
+  lookup (ADR-0052, amendment 2026-09-15) — each scope read by its label,
+  a kind by its title and a name decoded (`node::artifact::label`), the
+  scopes where a stage begins (`StageScopes`) and every scope of the kind
+  it configures (`Configured`, `XMIP_SCOPE_LIST_CONFIGURED`; ADR-0027,
+  amendment 2026-12-09); `Branch` and `Crumb` for
   the drill-down, and `ScopeItem` for one row of it — its mood, its figures
   and the leaf that explains it (`Worst`), the next scope on the way to the
   cause — whether it `Exists`, and `Selected`, the rows a selection names,

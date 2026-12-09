@@ -29,7 +29,7 @@ public sealed class MessageSurfaceTest : IDisposable
     // The test cluster's sending node, by what it declares, and a Send Port on it.
     private static readonly string Sender = Cluster.WithRole("sending");
     private static readonly string Sending = $"{Cluster.Scope}/node/{Sender}";
-    private static readonly string Port = $"{Sending}/send/invoices";
+    private static readonly string Port = $"{Sending}/SendPort/invoices";
 
     private readonly TestFolder scratch = new("journey");
 

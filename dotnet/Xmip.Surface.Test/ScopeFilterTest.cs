@@ -25,10 +25,10 @@ public sealed class ScopeFilterTest
 
     private static readonly HealthRecord[] Leaves =
     [
-        new($"{Receiving}/receive/tcp", HealthState.Fine, 0, "", Now),
-        new($"{Receiving}/receive/file", HealthState.Stressed, 55, "slow", Now),
-        new($"{Nodes}/{Processor}/process/json", HealthState.Fine, 0, "", Now),
-        new($"{Sending}/send/tcp", HealthState.Done, 90, "refused", Now),
+        new($"{Receiving}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
+        new($"{Receiving}/ReceiveLocation/file", HealthState.Stressed, 55, "slow", Now),
+        new($"{Nodes}/{Processor}/Subscription/json", HealthState.Fine, 0, "", Now),
+        new($"{Sending}/SendPort/tcp", HealthState.Done, 90, "refused", Now),
     ];
 
     private static ScopeIndex Index()
@@ -61,29 +61,29 @@ public sealed class ScopeFilterTest
         Assert.True(filter.Shows(Nodes));
 
         // Beneath it: a node that matched shows what it holds.
-        Assert.True(filter.Shows($"{Receiving}/receive/file"));
+        Assert.True(filter.Shows($"{Receiving}/ReceiveLocation/file"));
 
         // And nothing else.
         Assert.False(filter.Shows(Sending));
-        Assert.False(filter.Shows($"{Sending}/send/tcp"));
+        Assert.False(filter.Shows($"{Sending}/SendPort/tcp"));
 
         // A flat list asks a narrower question: what stands on the way to a
         // match is a row of the tree, and is not itself part of the answer.
         Assert.False(filter.Holds(Nodes));
-        Assert.True(filter.Holds($"{Receiving}/receive/file"));
+        Assert.True(filter.Holds($"{Receiving}/ReceiveLocation/file"));
     }
 
     [Fact]
     public void AWildcardNarrowsToWhatItNames()
     {
-        ScopeFilter filter = ScopeFilter.Over(Index(), "*/send/*");
+        ScopeFilter filter = ScopeFilter.Over(Index(), "*/SendPort/*");
 
         Assert.Equal(1, filter.Matched);
         Assert.Equal(
-            [$"{Sending}/send/tcp"],
+            [$"{Sending}/SendPort/tcp"],
             filter.Only(Leaves).Select(record => record.Scope));
         Assert.Contains("1 of ", filter.Said, StringComparison.Ordinal);
-        Assert.Contains("*/send/*", filter.Said, StringComparison.Ordinal);
+        Assert.Contains("*/SendPort/*", filter.Said, StringComparison.Ordinal);
     }
 
     /// <summary>

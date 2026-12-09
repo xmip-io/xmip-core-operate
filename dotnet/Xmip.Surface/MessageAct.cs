@@ -53,9 +53,10 @@ public sealed record MessageOperation(
 
     /// <summary>
     /// The node and the Send Port a scope names: the node it is on
-    /// (<see cref="ScopeTree.NodeScope"/>) and the segment after its stage,
-    /// where it is that deep — empty for each it does not name. The
-    /// runtime's rule (section 28.2), the one a surface lists by.
+    /// (<see cref="ScopeTree.NodeScope"/>) and the name after its
+    /// <c>SendPort</c> kind, decoded (ADR-0027, amendment 2026-12-09) —
+    /// empty for each it does not name. The runtime's rule (section 28.2),
+    /// the one a surface lists by.
     /// </summary>
     public static (string Node, string Port) PortAt(string scope)
     {

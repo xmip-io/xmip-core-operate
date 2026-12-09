@@ -17,6 +17,23 @@ public sealed record InstanceHandledRecord(
     DateTimeOffset At, string What, string Message, string Journey);
 
 /// <summary>
+/// One step of a complete Xmip URI, as a person drills it (ADR-0066,
+/// amendment 2026-12-09): <c>operate::surface::instance_uri::UriStep</c>,
+/// read from the JSON section 29 writes.
+/// </summary>
+/// <param name="Kind">What it names: <c>cluster</c>, <c>node</c>, or the
+/// artifact's segment word — <c>ReceivePort</c>, <c>ReceiveLocation</c>,
+/// <c>WorkProcess</c>, <c>SendPort</c>, <c>SendLocation</c>,
+/// <c>Instance</c>.</param>
+/// <param name="Shown">Its segments as a person reads them, the name as
+/// configured: <c>WorkProcess/Order in parts</c>.</param>
+/// <param name="Uri">The URI up to and including it: where a drill on it
+/// stands.</param>
+/// <param name="Title">What it is and what lies beneath it: its
+/// tooltip.</param>
+public sealed record UriStepRecord(string Kind, string Shown, string Uri, string Title);
+
+/// <summary>
 /// One step of an Instance's path (ADR-0066, amendment 2026-12-09):
 /// <c>observe::InstanceHop</c>, read from the JSON section 29 writes.
 /// </summary>
@@ -25,14 +42,17 @@ public sealed record InstanceHandledRecord(
 /// <param name="Node">The node that took it.</param>
 /// <param name="Definition">The Receive Location, the Work Process or the
 /// Send Location, by its configured name.</param>
-/// <param name="Port">For a step sent, the Send Port whose Send Location
-/// sent it; empty for any other.</param>
+/// <param name="Port">Its Location's Port: a step received, the Receive
+/// Port; a step sent, the Send Port whose Send Location sent it; empty for
+/// any other.</param>
 /// <param name="Message">The Message, by its identifier.</param>
 /// <param name="Journey">The Journey it took the step on; empty for a
 /// Message received.</param>
 /// <param name="At">When.</param>
 /// <param name="Said">The step in words — <c>received at OrdersIn on
 /// RX1</c> — the runtime's (<c>operate::surface::instance_path</c>).</param>
+/// <param name="Uri">The URI of its Definition on the node that took it:
+/// where a drill on the step goes (<c>operate::surface::instance_uri</c>).</param>
 public sealed record InstanceHopRecord(
     string Step,
     string Node,
@@ -41,16 +61,17 @@ public sealed record InstanceHopRecord(
     string Message,
     string Journey,
     DateTimeOffset At,
-    string Said);
+    string Said,
+    string Uri);
 
 /// <summary>
 /// One Instance of a Work Process, a Receive Location or a Send Location
 /// (runtime-model.md section 22; ADR-0066, amendments 2026-11-25 and
 /// 2026-12-09): <c>observe::WorkProcessInstance</c>, read from the JSON section
-/// 29 writes. <see cref="Node"/>, <see cref="Kind"/>,
-/// <see cref="WorkProcess"/> and <see cref="Instance"/> together name it;
-/// every surface heads it with <see cref="Heading"/>, its tooltip
-/// <see cref="HeadingTitle"/> (ADR-0066, amendment 2026-12-08).
+/// 29 writes. Every surface names it by <see cref="Uri"/>, its complete Xmip
+/// URI, each of <see cref="UriSteps"/> a place to drill to (the owner,
+/// 2026-12-09: <i>A guid does not tell a person what it is. A complete Xmip
+/// Uri does, drillable</i>).
 /// </summary>
 /// <param name="Node">The node that runs its Definition.</param>
 /// <param name="Kind"><c>work-process</c>, <c>receive-location</c> or
@@ -60,11 +81,12 @@ public sealed record InstanceHopRecord(
 /// <param name="Instance">Its identifier: the Journey of the Message that
 /// started it; a Receive Location's, the Message received; a Send
 /// Location's, the Journey it was sent on.</param>
-/// <param name="Heading">What every surface heads it with: its kind, its
-/// Definition's name, then its identifier — <c>Work Process Order in parts
-/// · 0198…</c>. The runtime's (<c>operate::surface::instance_heading</c>).</param>
-/// <param name="HeadingTitle">The tooltip beside the heading, saying what each
-/// part is; a text surface shows it beside the heading.</param>
+/// <param name="Uri">Its complete Xmip URI: the cluster, the node, a
+/// Location's Port, its Definition by kind and name, then
+/// <c>Instance/</c> and its identifier. The runtime's
+/// (<c>operate::surface::instance_uri</c>).</param>
+/// <param name="UriSteps">Each step of it, top first, each a place to drill
+/// to with its tooltip.</param>
 /// <param name="State"><c>running</c>, <c>waiting</c>, <c>failed</c>,
 /// <c>dismissed</c> or <c>completed</c>, the runtime's word.</param>
 /// <param name="WaitsFor"><c>message</c>, <c>time</c>, <c>message or
@@ -101,8 +123,8 @@ public sealed record WorkProcessInstanceRecord(
     string Kind,
     string WorkProcess,
     string Instance,
-    string Heading,
-    string HeadingTitle,
+    string Uri,
+    IReadOnlyList<UriStepRecord> UriSteps,
     string State,
     string WaitsFor,
     DateTimeOffset? Until,
@@ -134,8 +156,14 @@ public sealed record WorkProcessInstanceRecord(
 /// <c>send-location</c>, the runtime's word.</param>
 /// <param name="KindName">That, as a person reads it: <c>Work Process</c>,
 /// <c>Receive Location</c> or <c>Send Location</c>. The runtime's
-/// (<c>operate::surface::instance_heading::kind_name</c>).</param>
+/// (<c>operate::surface::instance_uri::kind_name</c>).</param>
 /// <param name="WorkProcess">The Definition, by its configured name.</param>
+/// <param name="Port">The Port a Location belongs to — a Receive Location's
+/// Receive Port, a Send Location's Send Port — empty for a Work
+/// Process.</param>
+/// <param name="Uri">The Definition's complete Xmip URI on its node.</param>
+/// <param name="UriSteps">Each step of it, top first, each a place to drill
+/// to with its tooltip.</param>
 /// <param name="FailedCount">How many Messages that failed wait in its queue
 /// now.</param>
 /// <param name="Failed">The oldest of them, oldest first.</param>
@@ -146,6 +174,9 @@ public sealed record WorkProcessInstances(
     string Kind,
     string KindName,
     string WorkProcess,
+    string Port,
+    string Uri,
+    IReadOnlyList<UriStepRecord> UriSteps,
     ulong FailedCount,
     IReadOnlyList<FailedMessageRecord> Failed,
     IReadOnlyList<WorkProcessInstanceRecord> Instances);
@@ -189,6 +220,9 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
             kind,
             Text(process, "kind_name"),
             name,
+            Text(process, "port"),
+            Text(process, "uri"),
+            Steps(process),
             process.GetProperty("failed_count").GetUInt64(),
             [
                 .. process.GetProperty("failed").EnumerateArray().Select(failed =>
@@ -214,8 +248,8 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
             of.Kind,
             of.Name,
             Text(one, "instance"),
-            Text(one, "heading"),
-            Text(one, "heading_title"),
+            Text(one, "uri"),
+            Steps(one),
             Text(one, "state"),
             Text(one, "waits_for"),
             until.ValueKind == JsonValueKind.Number ? Operator.FromNanos(until.GetInt64()) : null,
@@ -243,7 +277,8 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
                         Text(hop, "message"),
                         Optional(hop, "journey"),
                         Operator.FromNanos(hop.GetProperty("at_unix_nanos").GetInt64()),
-                        Text(hop, "said"))),
+                        Text(hop, "said"),
+                        Text(hop, "uri"))),
             ],
             Text(one, "path_shown"),
             Text(one, "path_title"),
@@ -254,6 +289,20 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
                 : null,
             TimeSpan.FromTicks((long)(one.GetProperty("duration_nanos").GetUInt64() / 100)),
             Text(one, "duration"));
+    }
+
+    // A URI's steps, top first: what a list and an Instance carry.
+    private static UriStepRecord[] Steps(JsonElement element)
+    {
+        return
+        [
+            .. element.GetProperty("uri_steps").EnumerateArray().Select(step =>
+                new UriStepRecord(
+                    Text(step, "kind"),
+                    Text(step, "shown"),
+                    Text(step, "uri"),
+                    Text(step, "title"))),
+        ];
     }
 
     private static string Text(JsonElement element, string name)

@@ -446,7 +446,7 @@ mod tests {
         );
 
         assert_eq!(
-            published(&format!("{at}/receive"), &evidence).0,
+            published(&format!("{at}/ReceiveLocation"), &evidence).0,
             status::NOT_FOUND
         );
     }
@@ -456,12 +456,12 @@ mod tests {
         let cluster = configure::fixture::test_cluster();
         let (name, scope) = (&cluster.name, cluster.scope());
         for (scope, candidate) in [
-            (scope.clone(), format!("{scope}/receive/a")),
+            (scope.clone(), format!("{scope}/ReceiveLocation/a")),
             (scope.clone(), format!("{scope}x")),
             (String::new(), scope.clone()),
             (
                 format!("xmip://localhost/{name}"),
-                format!("{scope}/receive"),
+                format!("{scope}/ReceiveLocation"),
             ),
             (format!("XMIP:///{name}"), scope.clone()),
         ] {
@@ -476,10 +476,12 @@ mod tests {
     #[test]
     fn the_parts_are_node_scope_segments_borrowed_from_the_input() {
         let node = configure::fixture::test_cluster().node(0).name.clone();
-        let (code, read) = parts(&format!("xmip://localhost:9000/{node}/receive/orders/"));
+        let (code, read) = parts(&format!(
+            "xmip://localhost:9000/{node}/ReceiveLocation/orders/"
+        ));
 
         assert_eq!(code, status::OK);
-        assert_eq!(read, [node.as_str(), "receive", "orders"]);
+        assert_eq!(read, [node.as_str(), "ReceiveLocation", "orders"]);
         assert_eq!(parts("xmip:///").1, [] as [String; 0]);
     }
 
@@ -495,11 +497,11 @@ mod tests {
 
         let cluster = configure::fixture::test_cluster();
         let (at, first) = (cluster.scope(), cluster.node_scope(0));
-        let received = format!("{first}/receive/tcp");
+        let received = format!("{first}/ReceivePort/tcp/ReceiveLocation/tcp");
         for scope in [
             received.clone(),
-            format!("{}/process/x", cluster.node_scope(1)),
-            format!("{at}/round-trip/send/tcp/json"),
+            format!("{}/Subscription/x", cluster.node_scope(1)),
+            format!("{at}/round-trip/SendPort/tcp/json"),
             format!("{at}/node"),
             "xmip:///".to_string(),
         ] {

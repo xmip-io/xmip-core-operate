@@ -72,7 +72,7 @@ fn node() -> String {
 fn published(folder: &Path, name: &str, evidence: &str) -> PathBuf {
     let mut snapshot = Snapshot::new();
     snapshot.record_health(HealthRecord {
-        scope: format!("{}/send/p", node()),
+        scope: format!("{}/SendPort/p", node()),
         health: Health::Exhausted,
         severity: 40,
         evidence: evidence.into(),
@@ -366,7 +366,11 @@ fn a_line_over_a_document_is_decided_in_the_table_s_own_words() {
     );
     assert!(unlisted.starts_with("NOT LISTED: src"), "{unlisted}");
     let at = node();
-    let (_, port) = said(xmip_surface_port_at_v1, &format!("{at}/send/p/x"), "");
+    let (_, port) = said(
+        xmip_surface_port_at_v1,
+        &format!("{at}/SendPort/p/SendLocation/x"),
+        "",
+    );
     assert_eq!(
         serde_json::from_str::<Value>(&port).expect("JSON"),
         serde_json::json!({ "node": at.as_str(), "port": "p" })

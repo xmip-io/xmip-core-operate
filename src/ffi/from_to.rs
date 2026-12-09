@@ -81,7 +81,7 @@ mod tests {
         let (receiving, sending) = (cluster.node(0).name.clone(), cluster.node(2).name.clone());
         let text = format!(
             "node = \"{root}\"\n\
-             [[records]]\nscope = \"{s}/send/Out\"\nstate = \"fine\"\n\
+             [[records]]\nscope = \"{s}/SendPort/Out\"\nstate = \"fine\"\n\
              [[subscriptions]]\nnode = \"{r}\"\nname = \"onward\"\nsend_ports = [\"Out\"]\n\
              [topology]\nsource = \"a roll\"\nobserved_unix_nanos = 1\n\
              [[topology.links]]\nid = \"in\"\nfrom = \"node/{receiving}/receive/In\"\n\
@@ -113,7 +113,7 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&buffer[..length])
         );
-        let scope = format!("{}/send/Out", cluster.node_scope(2));
+        let scope = format!("{}/SendPort/Out", cluster.node_scope(2));
         // SAFETY: as above.
         let code = unsafe {
             xmip_publication_from_to_v1(

@@ -5,15 +5,18 @@ namespace Xmip.Surface;
 
 /// <summary>
 /// The scope tree, once. A scope is an Xmip URI (ADR-0027 clause 3) and the
-/// tree beneath the cluster is <c>node / stage / name</c>; every surface asks
+/// tree beneath a node names each artifact by kind and name,
+/// <c>ReceivePort/&lt;name&gt;/ReceiveLocation/&lt;name&gt;</c> (ADR-0027,
+/// amendment 2026-12-09); every surface asks
 /// here what is beneath what, how a parent rolls up, and which leaf beneath a
 /// scope is worst, so the board and the cmdlet cannot answer differently
 /// (ADR-0052 clause 1).
 /// </summary>
 /// <remarks>
 /// <para>The rules underneath are not written here. Containment, a scope's
-/// parts and the node and stage it is on are <c>node::Scope</c>'s, the
-/// stage words and whether a stage pauses <c>node::Stage</c>'s, what a stage
+/// parts and the node and stage it is on are <c>node::Scope</c>'s — a
+/// scope's stage its first kind's, <c>node::artifact</c> — the stage words
+/// and whether a stage pauses <c>node::Stage</c>'s, what a stage
 /// counts <c>observe::Counted</c>'s, and the rollup and the worst-first order
 /// <c>observe::Health</c>'s and <c>observe::Standing</c>'s, and this calls
 /// each in the runtime's library (<see cref="RuntimeLibrary.Rules"/>,
@@ -30,8 +33,9 @@ public static class ScopeTree
     public const string Root = "xmip:///";
 
     /// <summary>
-    /// The path segments of a scope: <c>xmip:///&lt;cluster&gt;/receive/orders</c>
-    /// is <c>&lt;cluster&gt;</c>, <c>receive</c>, <c>orders</c>. The scheme and the
+    /// The path segments of a scope:
+    /// <c>xmip:///&lt;cluster&gt;/ReceiveLocation/orders</c> is
+    /// <c>&lt;cluster&gt;</c>, <c>ReceiveLocation</c>, <c>orders</c>. The scheme and the
     /// authority go; an omitted host means estate-wide and the tree is the
     /// path. The root has no segments, so everything is beneath it.
     /// <c>node::Scope::segments</c>, called in the runtime.
@@ -66,9 +70,9 @@ public static class ScopeTree
 
     /// <summary>The node a thing runs on: the segment after the node marker
     /// beneath the cluster, <c>&lt;node&gt;</c> in
-    /// <c>xmip:///&lt;cluster&gt;/node/&lt;node&gt;/receive/tcp</c>, or empty for a scope on no
-    /// node — the cluster is never one. <c>node::Scope::node</c>, called in
-    /// the runtime.</summary>
+    /// <c>xmip:///&lt;cluster&gt;/node/&lt;node&gt;/ReceiveLocation/tcp</c>, or
+    /// empty for a scope on no node — the cluster is never one.
+    /// <c>node::Scope::node</c>, called in the runtime.</summary>
     public static string Node(string scope)
     {
         return RuntimeLibrary.Rules.Node(scope).Node;
@@ -77,7 +81,7 @@ public static class ScopeTree
     /// <summary>The scope of the node a thing runs on: <paramref name="scope"/>
     /// or the highest scope above it on the same node —
     /// <c>xmip:///&lt;cluster&gt;/node/&lt;node&gt;</c> for
-    /// <c>xmip:///&lt;cluster&gt;/node/&lt;node&gt;/send/&lt;Port&gt;</c> — by
+    /// <c>xmip:///&lt;cluster&gt;/node/&lt;node&gt;/SendPort/&lt;Port&gt;</c> — by
     /// <see cref="Node"/> and <see cref="Parent"/>; empty for a scope on no
     /// node — <c>operate::surface::scope_tree::node_scope</c>, called in the
     /// runtime.</summary>
@@ -92,11 +96,14 @@ public static class ScopeTree
     public static IReadOnlyList<string> Stages => RuntimeLibrary.Rules.StageWords;
 
     /// <summary>The stage of the message path a scope sits in — <c>receive</c>,
-    /// <c>process</c> or <c>send</c> — beneath its node
-    /// (<c>&lt;cluster&gt;/node/&lt;node&gt;/receive/orders</c>) or, on no node,
-    /// beneath its cluster, where the System Tests nest a test between
-    /// (<c>&lt;cluster&gt;/round-trip/receive/tcp/json</c>); a cluster's or a node's name
-    /// is never one. Empty for a scope on no stage.
+    /// <c>process</c> or <c>send</c> — the stage of the first artifact kind
+    /// beneath its node
+    /// (<c>&lt;cluster&gt;/node/&lt;node&gt;/ReceivePort/Orders/ReceiveLocation/orders</c>
+    /// is on receive) or, on no node, beneath its cluster, where the System
+    /// Tests nest a test between
+    /// (<c>&lt;cluster&gt;/round-trip/ReceiveLocation/tcp/json</c>); a cluster's
+    /// or a node's name is never one (ADR-0027, amendment 2026-12-09). Empty
+    /// for a scope on no stage.
     /// <c>node::Scope::stage</c>, called in the runtime.</summary>
     public static string Stage(string scope)
     {
@@ -126,8 +133,8 @@ public static class ScopeTree
         return stage.Length > 0 && RuntimeLibrary.Rules.Pausable(stage) == true;
     }
 
-    /// <summary>What a thing configured at a stage is called — a Receive
-    /// Location, a Subscription, a Send Location: <c>node::Stage::location</c>,
+    /// <summary>What the kind configured at a stage is called — a Receive
+    /// Location, a Subscription, a Send Port: <c>node::Stage::location</c>,
     /// called in the runtime. Null for a word that is no stage.</summary>
     public static string? Location(string stage)
     {
@@ -143,7 +150,7 @@ public static class ScopeTree
 
     /// <summary>What a thing is called within its cluster: every segment
     /// beneath the first, which is the cluster (<c>node::Scope</c>: segment
-    /// 0 is the cluster and never the node) — <c>node/&lt;node&gt;/receive/http/json</c>,
+    /// 0 is the cluster and never the node) — <c>node/&lt;node&gt;/ReceiveLocation/http/json</c>,
     /// <c>filing/aws-s3/xml</c> — or the scope itself when it is the cluster or
     /// the root. Until 2026-09-26 the first two segments were dropped, which
     /// read a scope as node, stage, name: a System Tests scope lost its test
@@ -237,7 +244,7 @@ public static class ScopeTree
             string at = Join(accumulated);
 
             // Read as a person reads it where the publication is indexed: a
-            // stage by its title, Work Process (ScopeIndex.Label).
+            // kind by its title, Receive Port, a name decoded (ScopeIndex.Label).
             trail.Add(new Crumb(index?.Label(at) ?? segment, at));
         }
 

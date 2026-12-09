@@ -5,8 +5,9 @@ namespace Xmip.Surface.Test;
 /// <summary>
 /// What the owner asked of every observation on 2026-11-10, read once in
 /// <see cref="IOperatorSurface"/> for every view, command and cmdlet: from and
-/// to on every row, as the runtime says them; the Work Process, never a bare
-/// process, wherever a stage segment is read; and the Work Process card that
+/// to on every row, as the runtime says them; each kind by its title — the
+/// Work Process, never a bare process — and each name decoded, wherever a
+/// segment is read (ADR-0027, amendment 2026-12-09); and the Work Process card that
 /// says none is placed while the process stage holds Subscriptions alone
 /// (ADR-0052, amendment 2026-11-11).
 /// </summary>
@@ -17,6 +18,9 @@ public sealed class FromToTest
     private static readonly string Processor = Test.WithRole("work-processing");
     private static readonly string Node = $"{Cluster}/node/{Processor}";
 
+    // The Receive Location In beneath its Receive Port, by kind and name.
+    private static readonly string In = $"{Node}/ReceivePort/Orders/ReceiveLocation/In";
+
     // A node that receives at In, routes by onward to the Send Port Out, and
     // draws both, as a running node publishes itself.
     private static string Written(TestFolder folder)
@@ -26,17 +30,17 @@ public sealed class FromToTest
             node = "{{Cluster}}"
 
             [[records]]
-            scope = "{{Node}}/receive/In"
+            scope = "{{In}}"
             state = "fine"
 
             [[records]]
-            scope = "{{Node}}/receive/In/delivery"
+            scope = "{{In}}/delivery"
             state = "stressed"
             severity = 60
             evidence = "a document no Subscription takes was dropped"
 
             [[records]]
-            scope = "{{Node}}/process/onward"
+            scope = "{{Node}}/Subscription/onward"
             state = "fine"
 
             [[subscriptions]]
@@ -50,7 +54,7 @@ public sealed class FromToTest
             [[topology.nodes]]
             id = "node/{{Processor}}/receive/In"
             kind = "endpoint"
-            scope = "{{Node}}/receive/In"
+            scope = "{{In}}"
 
             [[topology.links]]
             id = "in"
@@ -66,13 +70,13 @@ public sealed class FromToTest
         using TestFolder folder = new("from-to");
         IOperatorSurface surface = new SnapshotOperator(Written(folder));
 
-        FromTo location = surface.FromTo($"{Node}/receive/In");
+        FromTo location = surface.FromTo(In);
         Assert.Equal($"In [{Processor}]", location.From);
         Assert.Equal("Out", location.To);
-        Assert.Equal(location, surface.FromTo($"{Node}/receive/In/delivery"));
+        Assert.Equal(location, surface.FromTo($"{In}/delivery"));
         Assert.Equal(FromTo.None, surface.FromTo(Cluster));
 
-        ScopeItem row = surface.Describe($"{Node}/receive/In");
+        ScopeItem row = surface.Describe(In);
         Assert.Equal(($"In [{Processor}]", "Out"), (row.CameFrom, row.WentTo));
         Assert.Equal(
             ["Out"],
@@ -80,18 +84,28 @@ public sealed class FromToTest
     }
 
     [Fact]
-    public void AStageSegmentReadsAsItsTitleOnEverySurfaceThatShowsIt()
+    public void AKindReadsAsItsTitleAndANameAsConfiguredOnEverySurfaceThatShowsIt()
     {
         using TestFolder folder = new("from-to");
-        IOperatorSurface surface = new SnapshotOperator(Written(folder));
+        string path = Written(folder);
+        File.AppendAllText(path, $$"""
+
+            [[records]]
+            scope = "{{Node}}/WorkProcess/Order%20in%20parts"
+            state = "fine"
+            """);
+        IOperatorSurface surface = new SnapshotOperator(path);
         ScopeIndex index = surface.Index();
 
-        Assert.Equal("Work Process", index.Label($"{Node}/process"));
-        Assert.Equal("onward", index.Label($"{Node}/process/onward"));
+        Assert.Equal("Subscription", index.Label($"{Node}/Subscription"));
+        Assert.Equal("onward", index.Label($"{Node}/Subscription/onward"));
+        Assert.Equal("Receive Port", index.Label($"{Node}/ReceivePort"));
+        Assert.Equal("Work Process", index.Label($"{Node}/WorkProcess"));
+        Assert.Equal("Order in parts", index.Label($"{Node}/WorkProcess/Order%20in%20parts"));
         Assert.Equal(Processor, index.Label(Node));
         Assert.Equal(
-            ["Work Process", "onward"],
-            ScopeTree.Trail($"{Node}/process/onward", Cluster, index)
+            ["Receive Port", "Orders", "Receive Location", "In"],
+            ScopeTree.Trail(In, Cluster, index)
                 .Skip(3)
                 .Select(crumb => crumb.Label));
     }
@@ -109,12 +123,12 @@ public sealed class FromToTest
         File.AppendAllText(path, $$"""
 
             [[records]]
-            scope = "{{Node}}/process/Sales order handling"
+            scope = "{{Node}}/WorkProcess/Sales%20order%20handling"
             state = "fine"
             """);
         IOperatorSurface again = new SnapshotOperator(path);
         Assert.False(
             again.NoWorkProcessPlaced("process"),
-            "something beneath the stage that no Subscription is: a Work Process");
+            "a Work Process placed on the stage beside the Subscriptions");
     }
 }

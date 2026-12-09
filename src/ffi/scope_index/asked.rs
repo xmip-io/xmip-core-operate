@@ -14,8 +14,8 @@ use crate::surface::scope_selection::ScopeSelection;
 use crate::wire::{from_wire_counted, wire_counted};
 
 /// A list of the index's scopes or names, borrowed, in the fill shape:
-/// where a stage begins, the names beneath the root, or what a pattern
-/// matches.
+/// where a stage begins, the names beneath the root, what a pattern
+/// matches, or every scope of the kind a stage configures.
 ///
 /// # Safety
 /// `index` is a live handle; `argument` points at its stated length; `out`
@@ -42,6 +42,7 @@ pub unsafe extern "C" fn xmip_scope_index_list_v1(
             list::STAGE_SCOPES => index.stage_scopes_borrowed(argument),
             list::NODES => index.nodes_borrowed(),
             list::MATCHING => index.matching_borrowed(argument),
+            list::CONFIGURED => index.configured_borrowed(argument),
             _ => return status::INVALID,
         };
         // SAFETY: `out` has room for `cap` entries; `out_len` is writable.

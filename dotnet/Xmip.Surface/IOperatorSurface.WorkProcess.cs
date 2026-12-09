@@ -15,17 +15,21 @@ public partial interface IOperatorSurface
     /// then says so, beside the Subscriptions it counts, rather than teach
     /// that a Subscription is a Work Process. A Subscription is known by its
     /// node and name in the Subscriptions the publication lists, never by
-    /// its name's words.
+    /// its name's words, at the scope of the kind configured at the stage
+    /// (ADR-0027, amendment 2026-12-09).
     /// </summary>
     public bool NoWorkProcessPlaced(string stage)
     {
-        IReadOnlyList<SubscriptionRecord> listed = Subscriptions().Subscriptions;
+        ScopeIndex index = Index();
+        HashSet<(string Node, string Name)> listed =
+        [
+            .. Subscriptions().Subscriptions.Select(one => (one.Node, one.Name)),
+        ];
         HashSet<string> subscriptions =
         [
-            .. listed.Select(one =>
-                ScopeTree.Join([.. ScopeTree.Parts(one.Node), stage, one.Name])),
+            .. index.Configured(stage).Where(scope =>
+                listed.Contains((ScopeTree.NodeScope(scope), index.Label(scope)))),
         ];
-        ScopeIndex index = Index();
         IReadOnlyList<string> configured =
         [
             .. index.StageScopes(stage)

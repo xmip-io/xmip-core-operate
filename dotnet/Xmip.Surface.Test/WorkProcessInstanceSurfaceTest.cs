@@ -38,9 +38,11 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
             process.WorkProcess == "Order in parts");
         Assert.Equal((Processing, 1ul), (order.Node, order.FailedCount));
         Assert.Equal(["i-1", "i-2"], order.Instances.Select(one => one.Instance));
+        string orderUri = $"{Processing}/WorkProcess/Order%20in%20parts";
+        Assert.Equal(orderUri, order.Uri);
         Assert.Equal(
-            ["Work Process Order in parts · i-1", "Work Process Order in parts · i-2"],
-            order.Instances.Select(one => one.Heading));
+            [$"{orderUri}/Instance/i-1", $"{orderUri}/Instance/i-2"],
+            order.Instances.Select(one => one.Uri));
         WorkProcessInstanceRecord waiting = order.Instances[0];
         Assert.Equal(("waiting", "message or time"), (waiting.State, waiting.WaitsFor));
         Assert.Equal([new("Order", "A-1001")], waiting.Correlations);
@@ -110,7 +112,7 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     {
         string sent =
             $"[[work_process_instances]]\nnode = \"{Processing}\"\nkind = \"send-location\"\n"
-            + "work_process = \"BillingHttps\"\n"
+            + "work_process = \"BillingHttps\"\nport = \"Billing\"\n"
             + Instance("j-9", "state = \"completed\"\nstarted_unix_nanos = 500000000\n"
                 + "stopped_unix_nanos = 600000000\n")
             + "[[work_process_instances.instances.path]]\nstep = \"sent\"\n"
@@ -130,12 +132,17 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
         Assert.Equal(("send-location", "Send Location"), (billing.Kind, billing.KindName));
         WorkProcessInstanceRecord one = Assert.Single(billing.Instances);
         string name = Processing[(Processing.LastIndexOf('/') + 1)..];
-        Assert.Equal(
-            ("Send Location BillingHttps · j-9", name),
-            (one.Heading, one.PathShown));
+        string billingUri = $"{Processing}/SendPort/Billing/SendLocation/BillingHttps";
+        Assert.Equal(($"{billingUri}/Instance/j-9", name), (one.Uri, one.PathShown));
         Assert.Equal($"sent by Billing through BillingHttps on {name}", one.PathTitle);
-        Assert.Equal("Billing", Assert.Single(one.Path).Port);
-        Assert.Contains("for the Send Port Billing", one.HeadingTitle, StringComparison.Ordinal);
+        InstanceHopRecord hop = Assert.Single(one.Path);
+        Assert.Equal(("Billing", billingUri), (hop.Port, hop.Uri));
+        UriStepRecord port = one.UriSteps[2];
+        Assert.Equal(("SendPort", $"{Processing}/SendPort/Billing"), (port.Kind, port.Uri));
+        Assert.StartsWith("The Send Port Billing", port.Title, StringComparison.Ordinal);
+        Assert.Equal(
+            [Cluster.Scope, Processing, port.Uri, billingUri, one.Uri],
+            one.UriSteps.Select(step => step.Uri));
     }
 
     [Fact]

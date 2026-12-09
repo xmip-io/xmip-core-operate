@@ -81,22 +81,18 @@ public partial interface IOperatorSurface
     /// <summary>
     /// What is configured at a stage across the cluster — each Receive
     /// Location, Subscription or Send Port, one scope each and each name
-    /// once, its first scope in ordinal order: what is directly beneath every
-    /// scope where the stage begins. Until 2026-09-26 a stage card called
-    /// every leaf beneath its stage, each contract and identity step, a thing
+    /// once, its first scope in ordinal order: every scope of the kind
+    /// configured at the stage (<see cref="ScopeIndex.Configured"/>; ADR-0027,
+    /// amendment 2026-12-09). Until 2026-09-26 a stage card called every leaf
+    /// beneath its stage, each contract and identity step, a thing
     /// configured; until 2026-11-11 a Subscription every node holds was
     /// counted once per node (ADR-0052, amendment 2026-11-11).
     /// </summary>
     public IReadOnlyList<string> Locations(string stage)
     {
-        ScopeIndex index = Index();
-
         return
         [
-            .. index.StageScopes(stage)
-                .SelectMany(index.Branches)
-                .Select(branch => branch.Scope)
-                .Order(StringComparer.Ordinal)
+            .. Index().Configured(stage)
                 .DistinctBy(scope => ScopeTree.Parts(scope)[^1], StringComparer.Ordinal),
         ];
     }

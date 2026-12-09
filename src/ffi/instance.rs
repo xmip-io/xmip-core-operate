@@ -23,17 +23,32 @@ use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
 use crate::ffi::text::scope_text;
 use crate::surface::english;
-use crate::surface::instance_heading::{InstanceHeading, kind_name};
 use crate::surface::instance_path::{InstancePath, said};
 use crate::surface::instance_query::duration_nanos;
+use crate::surface::instance_uri::{self, InstanceUri, kind_name};
 #[cfg(feature = "node")]
 use runtime::work_step::WorkStep;
 
-/// One Instance of `list` as the header writes it, headed and its path said
-/// as every surface heads and says them, how long it ran counted to `now`
-/// where it still runs.
+/// A URI's steps as the header writes them, top first.
+fn steps(uri: &InstanceUri) -> Vec<Value> {
+    uri.steps
+        .iter()
+        .map(|step| {
+            json!({
+                "kind": step.kind,
+                "shown": step.shown,
+                "uri": step.uri,
+                "title": step.title,
+            })
+        })
+        .collect()
+}
+
+/// One Instance of `list` as the header writes it, named by its URI and
+/// its path said as every surface names and says them, how long it ran
+/// counted to `now` where it still runs.
 fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) -> Value {
-    let heading = InstanceHeading::listed(list, one);
+    let uri = InstanceUri::listed(list, one);
     let path = InstancePath::of(&one.path);
     let ran = duration_nanos(one, now);
     let history: Vec<Value> = one
@@ -50,8 +65,8 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
         .collect();
     json!({
         "instance": one.instance,
-        "heading": heading.shown,
-        "heading_title": heading.title,
+        "uri": uri.uri,
+        "uri_steps": steps(&uri),
         "state": one.state,
         "waits_for": one.waits_for,
         "until_unix_nanos": one.until_unix_nanos,
@@ -71,6 +86,7 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
             "journey": hop.journey,
             "at_unix_nanos": hop.at_unix_nanos,
             "said": said(hop),
+            "uri": instance_uri::hop(hop),
         })).collect::<Vec<_>>(),
         "path_shown": path.shown,
         "path_title": path.title,
@@ -98,11 +114,15 @@ pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) 
                     })
                 })
                 .collect();
+            let uri = InstanceUri::definition(list);
             json!({
                 "node": list.node,
                 "kind": list.kind,
                 "kind_name": kind_name(list.kind),
                 "work_process": list.work_process,
+                "port": list.port,
+                "uri": uri.uri,
+                "uri_steps": steps(&uri),
                 "failed_count": list.failed_count,
                 "failed": failed,
                 "instances": list
@@ -190,7 +210,7 @@ fn instances(
         for name in names {
             lists.push(step.instances(&name, most)?);
         }
-        for (kind, name) in step.located() {
+        for (kind, name, _) in step.located() {
             if work_process.is_empty() || name == work_process {
                 lists.push(step.located_instances(*kind, name, most)?);
             }
@@ -278,6 +298,7 @@ mod tests {
             node,
             kind: InstanceKind::WorkProcess,
             work_process: "Order in parts".to_string(),
+            port: String::new(),
             instances: vec![WorkProcessInstance {
                 instance: "i".to_string(),
                 state: "waiting".to_string(),
@@ -312,10 +333,26 @@ mod tests {
         assert_eq!(first["kind_name"], "Work Process");
         assert_eq!(first["failed_count"], 1);
         assert_eq!(first["failed"][0]["journey"], "j");
+        let process = InstanceUri::definition(&list);
+        assert_eq!(first["uri"], process.uri.as_str());
+        assert_eq!(first["uri_steps"].as_array().map(Vec::len), Some(3));
         let one = &first["instances"][0];
-        let heading = InstanceHeading::listed(&list, &list.instances[0]);
-        assert_eq!(one["heading"], "Work Process Order in parts · i");
-        assert_eq!(one["heading_title"], heading.title.as_str());
+        let uri = InstanceUri::listed(&list, &list.instances[0]);
+        assert_eq!(one["uri"], format!("{}/Instance/i", process.uri));
+        let named: Vec<&Value> = one["uri_steps"].as_array().into_iter().flatten().collect();
+        assert_eq!(named.len(), uri.steps.len(), "every step of it");
+        for (step, said) in uri.steps.iter().zip(named) {
+            assert_eq!(said["kind"], step.kind.as_str());
+            assert_eq!(said["shown"], step.shown.as_str());
+            assert_eq!(said["uri"], step.uri.as_str());
+            assert_eq!(said["title"], step.title.as_str());
+        }
+        assert_eq!(one.get("heading"), None, "the URI replaces the heading");
+        assert_eq!(
+            one["path"][0]["uri"],
+            process.uri.as_str(),
+            "its hop's Definition"
+        );
         assert_eq!(one["state"], "waiting");
         assert_eq!(one["until_unix_nanos"], 9);
         assert_eq!(one["correlations"][0], json!(["Order", "A-1001"]));

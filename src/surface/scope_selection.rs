@@ -181,15 +181,20 @@ mod tests {
         let test = configure::fixture::test_cluster();
         let (a, b) = (test.node_scope(0), test.node_scope(1));
         let beside = format!("{a}-x");
-        let scopes = [format!("{a}/receive"), a.clone(), beside.clone(), a.clone()];
+        let scopes = [
+            format!("{a}/ReceiveLocation"),
+            a.clone(),
+            beside.clone(),
+            a.clone(),
+        ];
 
         assert_eq!(topmost(scopes), [a.clone(), beside]);
         // What is beneath another goes, whatever order it came in; the root
         // swallows everything beneath it.
         let beneath = [
-            format!("{a}/receive"),
+            format!("{a}/ReceiveLocation"),
             a.clone(),
-            format!("{a}/receive/tcp"),
+            format!("{a}/ReceiveLocation/tcp"),
             b.clone(),
         ];
         let mut both = [a.clone(), b];
@@ -203,7 +208,7 @@ mod tests {
     fn a_pattern_s_literal_part_is_before_its_wild_segment() {
         let cluster = configure::fixture::test_cluster().scope();
         assert_eq!(
-            literal(&format!("{cluster}/node/*/send")),
+            literal(&format!("{cluster}/node/*/SendPort")),
             format!("{cluster}/node")
         );
         assert_eq!(normal(literal(&format!("{cluster}*"))), ROOT);

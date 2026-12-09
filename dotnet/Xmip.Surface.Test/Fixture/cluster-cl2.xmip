@@ -16,14 +16,14 @@ evidence = "declares receiving; Node capabilities online"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE-other/node/RX1/receive/tcp/json"
+scope = "xmip:///CRE-other/node/RX1/ReceiveLocation/tcp/json"
 state = "fine"
 severity = 0
 evidence = "3/3 rounds passed"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE-other/node/TX1/send/tcp/json"
+scope = "xmip:///CRE-other/node/TX1/SendPort/tcp/json"
 state = "done"
 severity = 95
 evidence = "connection refused by billing-x (10.0.9.7:5671)"

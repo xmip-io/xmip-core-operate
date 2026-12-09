@@ -44,15 +44,15 @@ public sealed class RuntimeInstancesTest
             + "[[work_process_instances.instances.history]]\nat_unix_nanos = 1000000000\n"
             + "what = \"started\"\nmessage = \"m-1\"\njourney = \"j-0\"\n"
             + "[[work_process_instances.instances.path]]\nstep = \"received\"\n"
-            + $"node = \"{Node}\"\ndefinition = \"OrdersIn\"\nmessage = \"m-1\"\n"
-            + "at_unix_nanos = 900000000\n"
+            + $"node = \"{Node}\"\ndefinition = \"OrdersIn\"\nport = \"Orders\"\n"
+            + "message = \"m-1\"\nat_unix_nanos = 900000000\n"
             + "[[work_process_instances.instances.path]]\nstep = \"work-processed\"\n"
             + $"node = \"{Node}\"\ndefinition = \"Order in parts\"\nmessage = \"m-1\"\n"
             + "journey = \"j-0\"\nat_unix_nanos = 1000000000\n"
             + "[[work_process_instances.failed]]\njourney = \"j-1\"\nsequence = 7\n"
             + "reason = \"Order in parts threw offline\"\n"
             + $"[[work_process_instances]]\nnode = \"{Node}\"\nkind = \"receive-location\"\n"
-            + "work_process = \"OrdersIn\"\n"
+            + "work_process = \"OrdersIn\"\nport = \"Orders\"\n"
             + "[[work_process_instances.instances]]\ninstance = \"m-1\"\nstate = \"completed\"\n"
             + "started_unix_nanos = 900000000\nstopped_unix_nanos = 900000000\n";
 
@@ -69,11 +69,21 @@ public sealed class RuntimeInstancesTest
         Assert.Equal(("work-process", "Work Process"), (process.Kind, process.KindName));
         Assert.Equal(("i-1", "waiting", "message or time"), (one.Instance, one.State,
             one.WaitsFor));
-        // Headed by the runtime: its kind, its Work Process, its identifier;
-        // the tooltip says each (ADR-0066, amendment 2026-12-08).
-        Assert.Equal("Work Process Order in parts · i-1", one.Heading);
-        Assert.Equal(3, one.HeadingTitle.Split(" · ").Length);
-        Assert.StartsWith("Work Process: ", one.HeadingTitle, StringComparison.Ordinal);
+        // Named by the runtime: its complete Xmip URI, each step a place to
+        // drill to with its tooltip (ADR-0066, amendment 2026-12-09).
+        string processUri = $"{Node}/WorkProcess/Order%20in%20parts";
+        Assert.Equal((processUri, string.Empty), (process.Uri, process.Port));
+        Assert.Equal($"{processUri}/Instance/i-1", one.Uri);
+        Assert.Equal(
+            ["cluster", "node", "WorkProcess", "Instance"],
+            one.UriSteps.Select(step => step.Kind));
+        Assert.Equal(
+            [Cluster.Scope, Node, processUri, one.Uri],
+            one.UriSteps.Select(step => step.Uri));
+        Assert.Equal("WorkProcess/Order in parts", one.UriSteps[2].Shown);
+        Assert.StartsWith(
+            "The Work Process Order in parts", one.UriSteps[2].Title, StringComparison.Ordinal);
+        Assert.Equal(process.UriSteps, one.UriSteps.Take(3));
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(9), one.Until);
         Assert.Equal([new("Order", "A-1001")], one.Correlations);
         Assert.Equal([new("Ordered", "3"), new("Delivered", "1")], one.Values);
@@ -100,7 +110,10 @@ public sealed class RuntimeInstancesTest
             failed.SendPort));
         WorkProcessInstanceRecord received = Assert.Single(lists[1].Instances);
         Assert.Equal(("receive-location", "Receive Location"), (lists[1].Kind, lists[1].KindName));
-        Assert.Equal("Receive Location OrdersIn · m-1", received.Heading);
+        string ordersIn = $"{Node}/ReceivePort/Orders/ReceiveLocation/OrdersIn";
+        Assert.Equal($"{ordersIn}/Instance/m-1", received.Uri);
+        Assert.Equal(ordersIn, one.Path[0].Uri);
+        Assert.Equal(processUri, one.Path[1].Uri);
         Assert.Equal(
             (string.Empty, "No step of its Messages is kept yet."),
             (received.PathShown, received.PathTitle));

@@ -270,24 +270,11 @@ impl ScopeIndex {
             .collect()
     }
 
-    /// The scopes where the stage `stage` begins, in ordinal order.
-    #[must_use]
-    pub fn stage_scopes(&self, stage: &str) -> Vec<String> {
-        owned(self.stage_scopes_borrowed(stage))
-    }
-
     /// What a person reads `scope` as: a stage by its title, else its
     /// segment.
     #[must_use]
     pub fn label(&self, scope: &str) -> String {
         self.label_borrowed(scope).to_string()
-    }
-
-    /// The worst record on the stage `stage`.
-    #[must_use]
-    pub fn worst_at_stage(&self, stage: &str) -> Option<HealthRecord> {
-        let at = self.worst_at_stage_placed(stage)?;
-        Some(self.records[at as usize].clone())
     }
 
     /// The names directly beneath the root, in ordinal order.

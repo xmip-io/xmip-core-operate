@@ -5,7 +5,8 @@ namespace Xmip.Surface;
 
 // What the topology says, as every surface writes it: what a kind, an
 // origin, a pattern and a relation are called — each the runtime's word and
-// name (observe::topology, xmip_operate.h section 8) — what passes over a
+// name (observe::topology, xmip_operate.h section 8) — what a pattern's or a
+// relation's line means, what passes over a
 // link, and what a node is for (node::NodeRole::purpose, section 7).
 public static partial class English
 {
@@ -53,6 +54,24 @@ public static partial class English
     public static string Name(TopologyRelation relation)
     {
         return RuntimeLibrary.Rules.Publications.Words(relation)?.Name ?? "unknown";
+    }
+
+    /// <summary>What a line of a communication pattern means, one sentence —
+    /// <c>observe::Pattern::meaning</c>, called in the runtime: what the
+    /// Topology's legend says on hover, Web and Desktop alike (ADR-0052,
+    /// amendment 2026-12-08). Empty for a value the runtime does not
+    /// define.</summary>
+    public static string Meaning(CommunicationPattern pattern)
+    {
+        return RuntimeLibrary.Rules.Publications.Meaning(pattern) ?? string.Empty;
+    }
+
+    /// <summary>What a line of a relation means, one sentence —
+    /// <c>observe::Relation::meaning</c>, called in the runtime. Empty for a
+    /// value the runtime does not define.</summary>
+    public static string Meaning(TopologyRelation relation)
+    {
+        return RuntimeLibrary.Rules.Publications.Meaning(relation) ?? string.Empty;
     }
 
     /// <summary>The word a publication writes a topology kind as —

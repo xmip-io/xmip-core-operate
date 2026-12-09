@@ -8,9 +8,10 @@ namespace Xmip.Surface.Test;
 /// lists what its publication carries — each Instance's state, keys, values
 /// and history, and the Messages that failed in its queue — the gate passes
 /// the list through, the one query narrows it by where, Work Process and
-/// Instance, and a Message that failed there takes the act every failed
-/// Message takes, which a snapshot declines (ADR-0014, amendment
-/// 2026-11-13).
+/// Instance and orders it, newest started first unless a column sorts it
+/// (ADR-0066, amendment 2026-12-08), and a Message that failed there takes
+/// the act every failed Message takes, which a snapshot declines (ADR-0014,
+/// amendment 2026-11-13).
 /// </summary>
 public sealed class WorkProcessInstanceSurfaceTest : IDisposable
 {
@@ -35,6 +36,9 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
             process.WorkProcess == "Order in parts");
         Assert.Equal((Processing, 1ul), (order.Node, order.FailedCount));
         Assert.Equal(["i-1", "i-2"], order.Instances.Select(one => one.Instance));
+        Assert.Equal(
+            ["Work Process Order in parts · i-1", "Work Process Order in parts · i-2"],
+            order.Instances.Select(one => one.Heading));
         WorkProcessInstanceRecord waiting = order.Instances[0];
         Assert.Equal(("waiting", "message or time"), (waiting.State, waiting.WaitsFor));
         Assert.Equal([new("Order", "A-1001")], waiting.Correlations);
@@ -74,6 +78,32 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     }
 
     [Fact]
+    public void InstancesAreNewestStartedFirstOrAsAColumnSortsThemTheIdentifierLast()
+    {
+        WorkProcessInstanceList listed = Over().WorkProcessInstances();
+        string[] Ids(WorkProcessInstanceQuery query) =>
+            [.. query.Ordered(listed).Select(one => one.Instance.Instance)];
+
+        WorkProcessInstanceQuery newest = new();
+        Assert.Equal(["i-2", "i-3", "i-1"], Ids(newest));
+        Assert.Equal(("started", true), newest.SortedAs(listed));
+        WorkProcessInstanceQuery byName = new() { Sort = "name" };
+        Assert.Equal(["i-1", "i-2", "i-3"], Ids(byName));
+        Assert.Equal(("name", false), byName.SortedAs(listed));
+        Assert.Equal(
+            ["i-1", "i-3", "i-2"],
+            Ids(new WorkProcessInstanceQuery { Sort = "duration" }));
+        WorkProcessInstanceQuery oldest = new() { Sort = "started", Order = "ascending" };
+        Assert.Equal(
+            ["i-1", "i-2"],
+            oldest.Apply(listed)[0].Instances.Select(one => one.Instance));
+        WorkProcessInstanceRecord failed = listed.Instances.Single(one => one.Instance == "i-2");
+        Assert.Equal((TimeSpan.FromSeconds(1), "1s"), (failed.Duration, failed.DurationSaid));
+        Assert.Throws<ArgumentException>(() =>
+            new WorkProcessInstanceQuery { Sort = "turns" }.Ordered(listed));
+    }
+
+    [Fact]
     public void TheGatePassesTheListAndAFailedMessageTakesTheMessageAct()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
@@ -108,15 +138,17 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
             + "work_process = \"Order in parts\"\nfailed_count = 1\n"
             + Instance("i-1", "state = \"waiting\"\nwaits_for = \"message or time\"\n"
                 + "until_unix_nanos = 9000000000\ncorrelations = [[\"Order\", \"A-1001\"]]\n"
-                + "values = [[\"Delivered\", \"1\"]]\n")
+                + "values = [[\"Delivered\", \"1\"]]\nstarted_unix_nanos = 1000000000\n")
             + "[[work_process_instances.instances.history]]\nat_unix_nanos = 1000000000\n"
             + "what = \"started\"\nmessage = \"m-1\"\njourney = \"j-0\"\n"
             + Instance("i-2", "state = \"failed\"\ncode = \"offline\"\n"
-                + "reason = \"the unit cannot reach its stock\"\nfailed_by = \"j-1\"\n")
+                + "reason = \"the unit cannot reach its stock\"\nfailed_by = \"j-1\"\n"
+                + "started_unix_nanos = 3000000000\nstopped_unix_nanos = 4000000000\n")
             + "[[work_process_instances.failed]]\njourney = \"j-1\"\nsequence = 7\n"
             + "reason = \"Order in parts threw offline\"\n"
             + $"[[work_process_instances]]\nnode = \"{Receiving}\"\nwork_process = \"Returns\"\n"
-            + Instance("i-3", "state = \"completed\"\n"));
+            + Instance("i-3", "state = \"completed\"\nstarted_unix_nanos = 2000000000\n"
+                + "stopped_unix_nanos = 5000000000\n"));
 
         return new SnapshotOperator(file);
     }

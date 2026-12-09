@@ -33,7 +33,7 @@ pub mod module_probe;
 #[cfg(feature = "node")]
 pub mod operator;
 #[cfg(feature = "node")]
-pub mod report;
+pub mod reports;
 #[cfg(feature = "remote")]
 pub mod surface;
 #[cfg(feature = "remote")]

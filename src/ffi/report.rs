@@ -1,6 +1,6 @@
 //! `xmip_operate.h` section 25: every Report listed, and one opened
 //! (ADR-0072, amendment 2026-11-10). The export only — what it answers is
-//! `runtime::report`'s, asked through [`crate::report::act`], which carries
+//! `runtime::report`'s, asked through [`crate::reports::act`], which carries
 //! the Reports reading a cluster's file whole into its list first, and the
 //! list and its answers are `xmip-core-report`'s. A node's build only, as
 //! section 23.
@@ -14,10 +14,10 @@ use abi::ffi::{Str, status};
 
 use crate::ffi::rule::refuse;
 use crate::ffi::text::scope_text;
-use crate::report;
+use crate::reports;
 use runtime::report::Unanswered;
 
-/// `xmip_report_v1`: [`report::act`].
+/// `xmip_report_v1`: [`reports::act`].
 ///
 /// # Safety
 /// As the header states: `act` and `arguments` readable for their lengths,
@@ -48,7 +48,7 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
     // An open too long for `cap` is answered for its length and not
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
-    let (code, text) = match report::act(act, arguments, room, &crate::ffi::audit::program) {
+    let (code, text) = match reports::act(act, arguments, room, &crate::ffi::audit::program) {
         Ok(answer) => (status::OK, answer),
         Err(Unanswered::Refused(refusal)) => (status::INVALID, refusal),
         Err(Unanswered::Failed(failure)) => (status::IO, failure),

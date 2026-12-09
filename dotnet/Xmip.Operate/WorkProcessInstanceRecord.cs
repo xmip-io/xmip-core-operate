@@ -20,12 +20,19 @@ public sealed record InstanceHandledRecord(
 /// One Instance of a Work Process (runtime-model.md section 22; ADR-0066,
 /// amendment 2026-11-25): <c>observe::WorkProcessInstance</c>, read from the
 /// JSON section 29 writes. <see cref="Node"/>, <see cref="WorkProcess"/> and
-/// <see cref="Instance"/> together name it.
+/// <see cref="Instance"/> together name it; every surface heads it with
+/// <see cref="Heading"/>, its tooltip <see cref="HeadingTitle"/> (ADR-0066,
+/// amendment 2026-12-08).
 /// </summary>
 /// <param name="Node">The node that runs its Work Process.</param>
 /// <param name="WorkProcess">The Work Process, by its configured name.</param>
 /// <param name="Instance">Its identifier: the Journey of the Message that
 /// started it.</param>
+/// <param name="Heading">What every surface heads it with: its kind, its
+/// Work Process's name, then its identifier — <c>Work Process Order in parts
+/// · 0198…</c>. The runtime's (<c>operate::surface::instance_heading</c>).</param>
+/// <param name="HeadingTitle">The tooltip beside the heading, saying what each
+/// part is; a text surface shows it beside the heading.</param>
 /// <param name="State"><c>running</c>, <c>waiting</c>, <c>failed</c>,
 /// <c>dismissed</c> or <c>completed</c>, the runtime's word.</param>
 /// <param name="WaitsFor"><c>message</c>, <c>time</c>, <c>message or
@@ -44,10 +51,20 @@ public sealed record InstanceHandledRecord(
 /// kept.</param>
 /// <param name="Turns">How many turns it has taken.</param>
 /// <param name="Updated">When Xmip Storage last wrote it.</param>
+/// <param name="Started">When it started: what every surface lists it by,
+/// newest first (ADR-0066, amendment 2026-12-08).</param>
+/// <param name="Stopped">When it stopped running — completed, failed or
+/// dismissed — or null while it runs or waits.</param>
+/// <param name="Duration">How long it ran, to when it stopped or to when the
+/// list was read.</param>
+/// <param name="DurationSaid">That, as a person reads it: the runtime's words
+/// (<c>operate::surface::english::lasted</c>).</param>
 public sealed record WorkProcessInstanceRecord(
     string Node,
     string WorkProcess,
     string Instance,
+    string Heading,
+    string HeadingTitle,
     string State,
     string WaitsFor,
     DateTimeOffset? Until,
@@ -59,7 +76,11 @@ public sealed record WorkProcessInstanceRecord(
     IReadOnlyList<InstanceHandledRecord> History,
     ulong Earlier,
     ulong Turns,
-    DateTimeOffset Updated);
+    DateTimeOffset Updated,
+    DateTimeOffset Started,
+    DateTimeOffset? Stopped,
+    TimeSpan Duration,
+    string DurationSaid);
 
 /// <summary>
 /// One Work Process's Instances on one node, and the Messages that failed in
@@ -72,7 +93,8 @@ public sealed record WorkProcessInstanceRecord(
 /// <param name="FailedCount">How many Messages that failed wait in its queue
 /// now.</param>
 /// <param name="Failed">The oldest of them, oldest first.</param>
-/// <param name="Instances">Its Instances, newest written first.</param>
+/// <param name="Instances">Its Instances, as its node published them; a
+/// surface orders them by the one query, newest started first.</param>
 public sealed record WorkProcessInstances(
     string Node,
     string WorkProcess,
@@ -132,11 +154,14 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
     private static WorkProcessInstanceRecord Instance(string node, string name, JsonElement one)
     {
         JsonElement until = one.GetProperty("until_unix_nanos");
+        JsonElement stopped = one.GetProperty("stopped_unix_nanos");
 
         return new WorkProcessInstanceRecord(
             node,
             name,
             Text(one, "instance"),
+            Text(one, "heading"),
+            Text(one, "heading_title"),
             Text(one, "state"),
             Text(one, "waits_for"),
             until.ValueKind == JsonValueKind.Number ? Operator.FromNanos(until.GetInt64()) : null,
@@ -155,7 +180,13 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
             ],
             one.GetProperty("earlier").GetUInt64(),
             one.GetProperty("turns").GetUInt64(),
-            Operator.FromNanos(one.GetProperty("updated_unix_nanos").GetInt64()));
+            Operator.FromNanos(one.GetProperty("updated_unix_nanos").GetInt64()),
+            Operator.FromNanos(one.GetProperty("started_unix_nanos").GetInt64()),
+            stopped.ValueKind == JsonValueKind.Number
+                ? Operator.FromNanos(stopped.GetInt64())
+                : null,
+            TimeSpan.FromTicks((long)(one.GetProperty("duration_nanos").GetUInt64() / 100)),
+            Text(one, "duration"));
     }
 
     private static string Text(JsonElement element, string name)

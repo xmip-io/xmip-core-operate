@@ -22,6 +22,7 @@ pub mod english;
 pub mod event_subscription_query;
 pub mod failed_message_list;
 pub mod figures;
+pub mod instance_heading;
 pub mod instance_query;
 pub mod list_order;
 pub mod listener;

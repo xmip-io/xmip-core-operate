@@ -139,6 +139,20 @@ public sealed class RuntimePublicationsTest
         Assert.Equal(
             new TopologyWord("copies-to", "copies to"), reader.Words(TopologyRelation.CopiesTo));
         Assert.Null(reader.Words((TopologyRelation)7));
+
+        // What a line means, the legend's hover: one sentence each, the
+        // runtime's (ADR-0052, amendment 2026-12-08).
+        Assert.All(
+            Enum.GetValues<CommunicationPattern>(),
+            pattern => Assert.EndsWith(".", reader.Meaning(pattern), StringComparison.Ordinal));
+        Assert.All(
+            Enum.GetValues<TopologyRelation>(),
+            relation => Assert.EndsWith(".", reader.Meaning(relation), StringComparison.Ordinal));
+        Assert.Equal(
+            "A delivery that failed, followed by one or more attempts.",
+            reader.Meaning(CommunicationPattern.Retry));
+        Assert.Null(reader.Meaning((CommunicationPattern)7));
+        Assert.Null(reader.Meaning((TopologyRelation)(-1)));
     }
 
     /// <summary>

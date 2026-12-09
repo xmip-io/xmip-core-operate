@@ -41,6 +41,8 @@ public sealed partial class PublicationReader
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _originWords;
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _patternWords;
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _relationWords;
+    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _patternMeaning;
+    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _relationMeaning;
     private readonly delegate* unmanaged[Cdecl]<
         nint, XmipStr, XmipStr*, nuint, XmipTopologyPlace*, nuint, nuint*, int> _layout;
     private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> _subscriptions;
@@ -84,7 +86,11 @@ public sealed partial class PublicationReader
             NativeLibrary.GetExport(library, OperateAbi.TopologyPatternWordsEntrypoint);
         _relationWords = (delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int>)
             NativeLibrary.GetExport(library, OperateAbi.TopologyRelationWordsEntrypoint);
-        _layout = (delegate* unmanaged[Cdecl]<
+        _patternMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
+            NativeLibrary.GetExport(library, OperateAbi.TopologyPatternMeaningEntrypoint);
+        _relationMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
+            NativeLibrary.GetExport(library, OperateAbi.TopologyRelationMeaningEntrypoint);
+        _layout =(delegate* unmanaged[Cdecl]<
             nint, XmipStr, XmipStr*, nuint, XmipTopologyPlace*, nuint, nuint*, int>)
             NativeLibrary.GetExport(library, OperateAbi.PublicationLayoutEntrypoint);
         _subscriptions = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
@@ -119,6 +125,8 @@ public sealed partial class PublicationReader
         OperateAbi.TopologyOriginWordsEntrypoint,
         OperateAbi.TopologyPatternWordsEntrypoint,
         OperateAbi.TopologyRelationWordsEntrypoint,
+        OperateAbi.TopologyPatternMeaningEntrypoint,
+        OperateAbi.TopologyRelationMeaningEntrypoint,
         OperateAbi.PublicationLayoutEntrypoint,
         OperateAbi.PublicationSubscriptionsEntrypoint,
         OperateAbi.PublicationEventSubscriptionsEntrypoint,
@@ -233,6 +241,34 @@ public sealed partial class PublicationReader
     public TopologyWord? Words(TopologyRelation relation)
     {
         return Said(_relationWords, (int)relation);
+    }
+
+    /// <summary>What a line of a communication pattern means, one sentence —
+    /// <c>observe::Pattern::meaning</c>: what the Topology's legend says on
+    /// hover (ADR-0052, amendment 2026-12-08). Null for a value the runtime
+    /// does not define.</summary>
+    public string? Meaning(CommunicationPattern pattern)
+    {
+        return Meant(_patternMeaning, (int)pattern);
+    }
+
+    /// <summary>What a line of a relation means, one sentence —
+    /// <c>observe::Relation::meaning</c>. Null for a value the runtime does
+    /// not define.</summary>
+    public string? Meaning(TopologyRelation relation)
+    {
+        return Meant(_relationMeaning, (int)relation);
+    }
+
+    private static string? Meant(delegate* unmanaged[Cdecl]<int, XmipStr*, int> meaning, int value)
+    {
+        XmipStr said;
+
+        // A static sentence: it outlives the call.
+        unsafe
+        {
+            return meaning(value, &said) == 0 ? said.Read() : null;
+        }
     }
 
     private static TopologyWord? Said(

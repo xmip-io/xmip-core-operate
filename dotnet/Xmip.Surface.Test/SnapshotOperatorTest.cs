@@ -72,6 +72,24 @@ public sealed class SnapshotOperatorTest
     }
 
     [Fact]
+    public void ItsPublicationIsAnsweredAsItsPublisherWritesItAndNothingWhereNoneIs()
+    {
+        using TestFolder folder = new("snapshot");
+        string again = folder.Inside("again.xmip");
+        using SnapshotOperator surface = new(Fixture);
+        File.WriteAllText(again, surface.Published());
+        using SnapshotOperator written = new(again);
+
+        Assert.Equal(
+            surface.Health(ScopeTree.Root).Select(record => record.ToString()),
+            written.Health(ScopeTree.Root).Select(record => record.ToString()));
+        Assert.NotEmpty(written.Health(ScopeTree.Root));
+
+        using SnapshotOperator none = new(folder.Inside("none.xmip"));
+        Assert.Empty(none.Published());
+    }
+
+    [Fact]
     public void ReadsEveryRecordWorstFirst()
     {
         SnapshotOperator surface = new(Fixture);

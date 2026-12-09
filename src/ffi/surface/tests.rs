@@ -16,7 +16,7 @@ use super::chosen::{xmip_surface_local_refusal_v1, xmip_surface_not_acted_v1};
 use super::chosen::{xmip_surface_port_at_v1, xmip_surface_remote_refusal_v1};
 use super::opened::{xmip_surface_answers_v1, xmip_surface_local_v1, xmip_surface_snapshot_v1};
 use super::opened::{xmip_surface_remote_kept_v1, xmip_surface_remote_v1, xmip_surface_source_v1};
-use super::read::xmip_surface_read_v1;
+use super::read::{xmip_surface_published_v1, xmip_surface_read_v1};
 use super::{xmip_surface_free_v1, xmip_surface_wait_v1};
 use crate::ffi::publication::xmip_publication_free_v1;
 use crate::ffi::scope_index::xmip_scope_index_free_v1;
@@ -42,6 +42,7 @@ fn every_export_has_the_shape_the_binding_declares() {
         xmip_surface_secrets_v1,
         xmip_surface_set_secret_v1,
         super::asked::xmip_surface_standing_v1,
+        xmip_surface_published_v1,
     ] {
         let _ = asking;
     }
@@ -214,6 +215,30 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
 
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
+}
+
+#[test]
+fn a_surface_answers_its_publication_as_its_publisher_wrote_it_and_nothing_where_none() {
+    let folder = Folder::new("operate-surface-published");
+    let path = published(&folder, "published", "whole");
+    let surface = snapshot_over(&path);
+    let (code, text) = asked(xmip_surface_published_v1, surface, "", "");
+    let written = std::fs::read_to_string(&path).expect("the file");
+    assert_eq!(code, status::OK);
+    assert_eq!(
+        Publication::read(&text).ok(),
+        Publication::read(&written).ok()
+    );
+    // SAFETY: a handle this section handed out, freed once.
+    unsafe { xmip_surface_free_v1(surface) };
+
+    let none = snapshot_over(&folder.join("none.xmip"));
+    assert_eq!(
+        asked(xmip_surface_published_v1, none, "", ""),
+        (status::OK, String::new())
+    );
+    // SAFETY: as above.
+    unsafe { xmip_surface_free_v1(none) };
 }
 
 #[test]

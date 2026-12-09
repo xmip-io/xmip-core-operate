@@ -2,20 +2,59 @@
 //! which reading it is, where a drill starts and who published — and the
 //! publication itself, lent as section 8 lends one, with its scope tree as
 //! section 28.1 holds one, each the caller's to free. Nothing is read a
-//! second time: the publication handed is the one the surface read.
+//! second time: the publication handed is the one the surface read; asked
+//! as TOML, it is written as its publisher writes it, only when asked.
 
 use std::sync::Arc;
 
-use abi::ffi::status;
+use abi::ffi::{Str, status};
 use abi::operate::publication::Publication as PublicationHandle;
 use abi::operate::scope_index::ScopeIndex as IndexHandle;
 use abi::operate::surface::Surface as Handle;
+use observe::Publication;
 use serde_json::json;
 use xcore::lock::Locked;
 
+use super::asked::asking;
 use super::held;
 use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
+
+/// The publication the surface answers from now as TOML, as its publisher
+/// writes it (`observe::Publication::to_toml`), empty where nothing was
+/// published; `input` and `argument` unused, nothing asked of a node. What
+/// a surface opens the Firewall Report with (section 25): written here when
+/// asked, never on a tick.
+///
+/// # Safety
+/// As `asking`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_surface_published_v1(
+    surface: *const Handle,
+    _caller: u64,
+    input: Str,
+    argument: Str,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: the caller's contract is this export's, passed on whole.
+    unsafe {
+        asking(
+            surface,
+            (input, argument),
+            (out, cap, out_len),
+            |held, _, _| {
+                let reading = held.surface.reading();
+                Ok(if *reading.publication == Publication::default() {
+                    String::new()
+                } else {
+                    reading.publication.to_toml()
+                })
+            },
+        )
+    }
+}
 
 /// The surface's reading, where it is another than `seen` names: its head as
 /// JSON in `out` — `reading`, a number naming this reading among those the

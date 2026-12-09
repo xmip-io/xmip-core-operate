@@ -72,6 +72,26 @@ public sealed class SurfaceNode : IDisposable
             said.GetProperty("gathers").GetBoolean());
     }
 
+    /// <summary>The publication it answers from now as TOML, as its publisher
+    /// writes it, asked only here and never on a tick; empty where nothing
+    /// was published or it was released.</summary>
+    public string Published()
+    {
+        if (!Enter())
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return calls.Published(handle, out string text) == 0 ? text : string.Empty;
+        }
+        finally
+        {
+            Exit();
+        }
+    }
+
     /// <summary>Whether it answers now: a node that answers, a snapshot whose
     /// file is there.</summary>
     public bool Answers()

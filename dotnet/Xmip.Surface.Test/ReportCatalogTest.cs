@@ -15,6 +15,10 @@ public sealed class ReportCatalogTest : IDisposable
 {
     private static readonly TestCluster Cluster = TestCluster.Read();
 
+    // A publication, as a surface holds one: the fixture a snapshot reads.
+    private static readonly string Published =
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip"));
+
     private readonly TestFolder _directory = new("surface-report");
 
     private ProgramAudit Audit => new("Xmip.Surface.Test", _directory.Path);
@@ -184,6 +188,37 @@ public sealed class ReportCatalogTest : IDisposable
         InvalidOperationException refused = Assert.Throws<InvalidOperationException>(
             () => ReportCatalog.Open(probe with { Row = "the first" }, Audit));
         Assert.StartsWith("REFUSED:", refused.Message, StringComparison.Ordinal);
+
+        // Given the publication a surface holds, it counts from it: the same
+        // columns, every row in the tally, the rows in the tally's order.
+        ReportProbed counted = ReportCatalog.Open(probe with { Publication = Published }, Audit);
+        string[] order = [.. counted.Tally.Select(count => count.State)];
+        int[] at = [.. counted.Rows.Select(row => Array.IndexOf(order, row.State))];
+        Assert.Equal(probed.Columns, counted.Columns);
+        Assert.Equal(counted.Rows.Count, counted.Tally.Sum(count => count.Count));
+        Assert.DoesNotContain(-1, at);
+        Assert.Equal(at.Order(), at);
+    }
+
+    [Fact]
+    public void AQuestTakingAParameterIgnoresThePublicationItIsGiven()
+    {
+        ReportEntry quest = ReportCatalog.List(Audit).Entries.First(entry => entry is
+        {
+            Kind: ReportKind.Quest, Available: true, Parameter: not null,
+        });
+        ReportProbe probe = new(quest.Name, Cluster.Path)
+        {
+            Parameter = quest.Parameter?.Choices[0],
+            Node = Cluster.WithRole("storage"),
+        };
+
+        ReportProbed alone = ReportCatalog.Open(probe, Audit);
+        ReportProbed given = ReportCatalog.Open(probe with { Publication = Published }, Audit);
+
+        Assert.Equal(
+            alone.Rows.Select(row => $"{row.State} {row}"),
+            given.Rows.Select(row => $"{row.State} {row}"));
     }
 
     [Fact]
@@ -196,19 +231,27 @@ public sealed class ReportCatalogTest : IDisposable
             {"report":"Q","node":"n","row":"crossing","took_ms":1,"title":"T",
              "columns":[{"key":"peer","heading":"Peer","means":"who"},
                         {"key":"place","heading":"Port or path","means":"where"},
-                        {"key":"state","heading":"Result","means":"what"}],
-             "rows":[{"place":7401,"peer":"{{peer}}","state":"open","says":"{{peer}} operates n"},
-                     {"peer":"{{other}}","state":"refused"}]}
+                        {"key":"state","heading":"Result","means":"what"},
+                        {"key":"attempts","heading":"Attempts","means":"how often"}],
+             "rows":[{"place":7401,"peer":"{{peer}}","state":"used","attempts":3,
+                      "says":"{{peer}} operates n"},
+                     {"peer":"{{other}}","state":"not counted","attempts":null},
+                     {"place":true,"state":"used"}]}
             """);
 
-        Assert.Equal(["Peer", "Port or path", "Result"], probed.Columns.Select(c => c.Heading));
         Assert.Equal(
-            $"Peer: {peer}; Port or path: 7401; Result: open", probed.Rows[0].ToString());
+            ["Peer", "Port or path", "Result", "Attempts"], probed.Columns.Select(c => c.Heading));
+        Assert.Equal(
+            $"Peer: {peer}; Port or path: 7401; Result: used; Attempts: 3",
+            probed.Rows[0].ToString());
         ReportRow first = probed.Rows[0];
         Assert.Equal(
             ("7401", $"{peer} operates n", ""), (first.Cell("place"), first.Says, first.Name));
-        Assert.Empty(probed.Rows[1].Cell("place"));
-        Assert.Equal("refused", probed.Rows[1].State);
+        // A member absent and one null are each said as nothing, any other
+        // kind as its JSON, as the command line says it.
+        Assert.Equal(("", ""), (probed.Rows[1].Cell("place"), probed.Rows[1].Cell("attempts")));
+        Assert.Equal("not counted", probed.Rows[1].State);
+        Assert.Equal("true", probed.Rows[2].Cell("place"));
     }
 
     // The first Quest's entry that is built: the one a probe opens.

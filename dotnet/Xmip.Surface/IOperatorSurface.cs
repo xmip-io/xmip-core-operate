@@ -215,6 +215,18 @@ public partial interface IOperatorSurface
     }
 
     /// <summary>
+    /// The publication this surface answers from now as TOML, as its
+    /// publisher writes it — a node's own or its cluster's gathered one — what
+    /// a Report is opened with (<see cref="ReportProbe.Publication"/>): asked
+    /// when one is opened, never on a tick. Empty where nothing was published
+    /// or this surface holds no publication.
+    /// </summary>
+    public string Published()
+    {
+        return string.Empty;
+    }
+
+    /// <summary>
     /// What one node declares (ADR-0056) — its roles and its Node
     /// capabilities — by name. What the node
     /// itself published wins; a node the publication holds no capability

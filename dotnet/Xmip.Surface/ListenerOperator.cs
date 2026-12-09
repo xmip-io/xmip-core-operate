@@ -123,6 +123,12 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     }
 
     /// <inheritdoc />
+    public string Published()
+    {
+        return held.Node.Published();
+    }
+
+    /// <inheritdoc />
     public string Root()
     {
         return held.Read().Root;

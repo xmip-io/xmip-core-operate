@@ -136,6 +136,12 @@ public sealed class GatedOperator(
     }
 
     /// <inheritdoc />
+    public string Published()
+    {
+        return inner.Published();
+    }
+
+    /// <inheritdoc />
     public NodeCapability Capability(string node)
     {
         return inner.Capability(node);

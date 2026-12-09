@@ -23,7 +23,7 @@ use crate::surface::failed_message_list::FailedMessageList;
 /// # Safety
 /// `surface` is a live handle; `input` and `argument` point at their stated
 /// lengths; `out` has room for `cap` bytes; `out_len` is writable.
-unsafe fn asking(
+pub(super) unsafe fn asking(
     surface: *const Handle,
     (input, argument): (Str, Str),
     (out, cap, out_len): (*mut u8, usize, *mut usize),

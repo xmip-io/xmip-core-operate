@@ -18,6 +18,8 @@ internal sealed class SurfaceCalls
     private readonly delegate* unmanaged[Cdecl]<
         nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _standing;
     private readonly delegate* unmanaged[Cdecl]<
+        nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _published;
+    private readonly delegate* unmanaged[Cdecl]<
         nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _act;
     private readonly delegate* unmanaged[Cdecl]<
         nint, ulong, XmipStr, XmipStr, byte*, nuint, nuint*, int> _actMessage;
@@ -44,6 +46,7 @@ internal sealed class SurfaceCalls
             NativeLibrary.GetExport(library, OperateAbi.SurfaceWaitEntrypoint);
         _source = Asking(library, OperateAbi.SurfaceSourceEntrypoint);
         _standing = Asking(library, OperateAbi.SurfaceStandingEntrypoint);
+        _published = Asking(library, OperateAbi.SurfacePublishedEntrypoint);
         _act = Asking(library, OperateAbi.SurfaceActEntrypoint);
         _actMessage = Asking(library, OperateAbi.SurfaceActMessageEntrypoint);
         _control = Asking(library, OperateAbi.SurfaceControlEntrypoint);
@@ -78,6 +81,11 @@ internal sealed class SurfaceCalls
     internal int Standing(nint surface, out string said)
     {
         return Asked(_standing, surface, 0, string.Empty, string.Empty, again: true, out said);
+    }
+
+    internal int Published(nint surface, out string said)
+    {
+        return Asked(_published, surface, 0, string.Empty, string.Empty, again: true, out said);
     }
 
     internal int Act(nint surface, ulong caller, string asked, out string said)

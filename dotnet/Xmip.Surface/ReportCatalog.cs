@@ -94,6 +94,7 @@ public static class ReportCatalog
         Given(arguments, "parameter", probe.Parameter);
         Given(arguments, "row", probe.Row);
         Given(arguments, "node", probe.Node);
+        Given(arguments, "publication", probe.Publication);
 
         return Probed(reports.Ask("open", arguments.ToJsonString()));
     }
@@ -140,7 +141,8 @@ public static class ReportCatalog
     }
 
     // A row, a cell for each column in order, each the member the column's
-    // key names, said as text whatever its kind.
+    // key names, said as text whatever its kind, as the command line says
+    // it: a string as it is, null as nothing, anything else as its JSON.
     private static ReportRow Row(JsonElement row, IReadOnlyList<ReportColumn> columns)
     {
         ReportCell[] cells = All(columns.Select(column => new ReportCell(
@@ -156,9 +158,11 @@ public static class ReportCatalog
 
     private static string Said(JsonElement value)
     {
+        bool none = value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
+
         return value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? string.Empty
-            : value.ToString();
+            : none ? string.Empty : value.GetRawText();
     }
 
     private static ReportEntry Entry(JsonElement entry, IReadOnlyList<ReportKindWords> kinds)
@@ -274,4 +278,10 @@ public sealed record ReportProbe(string Report, string Configuration)
     /// <summary>The node a cluster's <c>cluster.xmip</c> is sliced
     /// for.</summary>
     public string? Node { get; init; }
+
+    /// <summary>The publication a surface holds, as its TOML text — a
+    /// node's own or its cluster's gathered one: what the Firewall Report
+    /// counts each crossing's attempts from, every other Report ignoring it;
+    /// without one, nothing is counted.</summary>
+    public string? Publication { get; init; }
 }

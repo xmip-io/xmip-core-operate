@@ -67,6 +67,7 @@ public sealed class RuntimeSurfaces
         OperateAbi.SurfaceSourceEntrypoint,
         OperateAbi.SurfaceAnswersEntrypoint,
         OperateAbi.SurfaceStandingEntrypoint,
+        OperateAbi.SurfacePublishedEntrypoint,
         OperateAbi.SurfaceReadEntrypoint,
         OperateAbi.SurfaceWaitEntrypoint,
         OperateAbi.SurfaceActEntrypoint,

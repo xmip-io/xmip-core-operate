@@ -74,7 +74,8 @@ public sealed record ReportFull(
     IReadOnlyList<ReportAction> Actions);
 
 /// <summary>One thing behind a finding: its <paramref name="Kind"/> —
-/// <c>location</c>, <c>stream</c>, <c>setting</c>, <c>record</c> — and what the
+/// <c>location</c>, <c>stream</c>, <c>setting</c>, <c>record</c>,
+/// <c>figure</c> — and what the
 /// runtime said of it, member by member, in its order.</summary>
 public sealed record ReportBehind(
     string Kind, IReadOnlyList<KeyValuePair<string, string>> Fields)

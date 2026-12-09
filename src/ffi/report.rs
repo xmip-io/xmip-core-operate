@@ -1,7 +1,9 @@
 //! `xmip_operate.h` section 25: every Report listed, and one opened
 //! (ADR-0072, amendment 2026-11-10). The export only — what it answers is
-//! `runtime::report`'s, and the list and its answers are `xmip-core-report`'s.
-//! A node's build only, as section 23.
+//! `runtime::report`'s, and the list and its answers are `xmip-core-report`'s,
+//! every regulation in a module of its own carried first
+//! (`crate::reports`; ADR-0072, amendment 2026-12-09). A node's build
+//! only, as section 23.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the act and the arguments a
@@ -45,6 +47,7 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
     // An open too long for `cap` is answered for its length and not
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
+    crate::reports::regulated();
     let (code, text) = match report::act(act, arguments, room, &crate::ffi::audit::program) {
         Ok(answer) => (status::OK, answer),
         Err(Unanswered::Refused(refusal)) => (status::INVALID, refusal),
@@ -112,18 +115,36 @@ mod tests {
         assert_eq!(
             regulation["parameter"]["choices"],
             serde_json::json!(REGULATIONS),
-            "every regulation of Xmip's own a surface offers"
+            "every regulation a surface offers, each a module's, once"
         );
     }
 
-    /// Xmip's own regulations, in the order every surface offers them.
-    const REGULATIONS: [&str; 6] = [
+    /// Every regulation, in the order every surface offers them, each in a
+    /// module of its own (ADR-0072, amendment 2026-12-09).
+    const REGULATIONS: [&str; 23] = [
         "GDPR",
         "PDL",
         "CLOUD Act",
         "e-Evidence",
         "Data Act",
         "AI Act",
+        "FISA 702",
+        "FISA",
+        "Executive Order 12333",
+        "National Security Letters",
+        "Investigatory Powers Act",
+        "National Intelligence Law",
+        "Yarovaya Law",
+        "Assistance and Access Act",
+        "IT Act",
+        "NIS2",
+        "DORA",
+        "eIDAS",
+        "EHDS",
+        "EUCI",
+        "Säkerhetsskyddslagen",
+        "KSF",
+        "Bokföringslagen",
     ];
 
     #[test]

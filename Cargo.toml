@@ -37,6 +37,16 @@ runtime = { workspace = true, default-features = false }
 # settings by them. A platform service depends on no technology, so the
 # runtime cannot gather them (`catalogue`).
 declaration = { workspace = true, optional = true }
+# Xmip's own Reports, composed above them and carried into the runtime's
+# list before section 25 acts (`reports`; ADR-0072, amendment 2026-12-09):
+# the list's seam and the Regulation Report are the capability's, and each
+# Report section 25 reads itself is a module of its own beneath it, a
+# technology the runtime, a platform service, cannot depend on.
+report = { workspace = true, optional = true }
+report-parties = { workspace = true, optional = true }
+report-expiring = { workspace = true, optional = true }
+report-throughput = { workspace = true, optional = true }
+report-capacity = { workspace = true, optional = true }
 abi = { workspace = true }
 xcore = { workspace = true }
 node = { workspace = true }
@@ -156,6 +166,11 @@ node = [
     "runtime/node",
     "runtime/loader",
     "dep:declaration",
+    "dep:report",
+    "dep:report-parties",
+    "dep:report-expiring",
+    "dep:report-throughput",
+    "dep:report-capacity",
     "dep:serde",
     "dep:xevent",
     "xcluster/delivery",

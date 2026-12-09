@@ -1,3 +1,9 @@
+//! Section 28.2's surface exports: their shapes, a snapshot read and asked,
+//! its publication answered, a local surface naming no node, and the table's
+//! words; a snapshot's follow, in `follow`.
+
+mod follow;
+
 use std::path::{Path, PathBuf};
 
 use abi::ffi::status;
@@ -239,98 +245,6 @@ fn a_surface_answers_its_publication_as_its_publisher_wrote_it_and_nothing_where
     );
     // SAFETY: as above.
     unsafe { xmip_surface_free_v1(none) };
-}
-
-#[test]
-fn a_follow_tells_at_once_then_each_replacement() {
-    let folder = Folder::new("operate-surface-follow");
-    let path = published(&folder, "follow", "first");
-    let surface = snapshot_over(&path);
-    let (mut told, mut revision) = (0_u64, 0_u64);
-    // SAFETY: a live surface and writable answers.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
-    assert_eq!(told, 1, "told once at once");
-
-    let next = folder.join("next.xmip");
-    std::fs::copy(published(&folder, "follow-next", "second"), &next).expect("copied");
-    std::fs::rename(&next, &path).expect("replaced");
-    // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 1, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
-    assert!(told >= 2, "the replacement is told: {told}");
-
-    // SAFETY: a handle this section handed out, freed once.
-    unsafe { xmip_surface_free_v1(surface) };
-}
-
-#[test]
-fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
-    // The publications copied in are written apart, outside the folder
-    // followed.
-    let sources = Folder::new("operate-surface-sources");
-    let place = Folder::new("operate-surface-arrival");
-    let directory = place.join("not").join("made");
-    let path = directory.join("snapshot.xmip");
-    let surface = snapshot_over(&path);
-    let (mut told, mut revision) = (0_u64, 0_u64);
-    // SAFETY: a live surface and writable answers.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
-    assert_eq!(told, 1, "told at once that nothing is there");
-
-    std::fs::create_dir_all(&directory).expect("made");
-    std::fs::copy(published(&sources, "arrival", "first"), &path).expect("landed");
-    let mut seen = told;
-    // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
-    assert!(told > seen, "the arrival is told: {told}");
-
-    // A replacement after it is told as any follow tells one; the arrival
-    // may have been told twice, the folder's and the file's.
-    // SAFETY: as above.
-    unsafe { xmip_surface_wait_v1(surface, told, 300, &raw mut told, &raw mut revision) };
-    seen = told;
-    let next = directory.join("snapshot.xmip.next");
-    let second = published(&sources, "arrival-next", "second");
-    std::fs::copy(&second, &next).expect("copied");
-    std::fs::rename(&next, &path).expect("replaced");
-    // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
-    assert!(told > seen, "the replacement is told: {told}");
-
-    // A publication again, byte for byte the last: the copy keeps its
-    // write time and length, and Windows gives the name's creation time
-    // back to it, yet it is another file, and a node's build tells it. A
-    // remote build watches no directory and tells files apart by their
-    // stamp alone.
-    #[cfg(feature = "node")]
-    {
-        seen = told;
-        std::fs::copy(&second, &next).expect("copied");
-        std::fs::rename(&next, &path).expect("replaced");
-        // SAFETY: as above.
-        assert_eq!(
-            unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-            status::OK
-        );
-        assert!(told > seen, "the same publication again is told: {told}");
-    }
-
-    // SAFETY: a handle this section handed out, freed once.
-    unsafe { xmip_surface_free_v1(surface) };
 }
 
 #[test]

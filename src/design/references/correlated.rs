@@ -1,5 +1,5 @@
 //! A point's `correlation`: a Receive Location, Receive Port, Work
-//! Process, Send Port Group or Send Port of an Xmip Application, or a Send Location — the
+//! Process, Send Port Group or Send Port of a Xmip Application, or a Send Location — the
 //! cluster's own or a binding's — names a Correlation of the cluster's
 //! `[[correlations]]` (`configure::correlation`).
 

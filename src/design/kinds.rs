@@ -64,7 +64,7 @@ pub(crate) const KINDS: [(&str, &str, Reads); 17] = [
     ("correlation", "Correlation", Reads::List("correlations")),
 ];
 
-/// The tables that hold lists: a node's document, a binding, and an Xmip
+/// The tables that hold lists: a node's document, a binding, and a Xmip
 /// Application.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Holder {

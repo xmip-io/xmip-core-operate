@@ -4,7 +4,7 @@ using Xmip.Operate;
 namespace Xmip.Surface;
 
 /// <summary>
-/// The scope tree, once. A scope is an Xmip URI (ADR-0027 clause 3) and the
+/// The scope tree, once. A scope is a Xmip URI (ADR-0027 clause 3) and the
 /// tree beneath the cluster is <c>node / stage / name</c>; every surface asks
 /// here what is beneath what, how a parent rolls up, and which leaf beneath a
 /// scope is worst, so the board and the cmdlet cannot answer differently

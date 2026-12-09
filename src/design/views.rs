@@ -9,8 +9,8 @@
 //! Transformation, Work Process, Correlation — each with the entries the file holds of
 //! it: where each is ([`Entry::section`], the path an edit names it by,
 //! [`crate::design::view_edit`]), whose it is (the cluster's, a node's, a binding's
-//! or an Xmip Application's), and its values as the file writes them. A
-//! Route entry is an Xmip Application held as a section ([`configure::section`])
+//! or a Xmip Application's), and its values as the file writes them. A
+//! Route entry is a Xmip Application held as a section ([`configure::section`])
 //! with its routes as a graph ([`Routes`]). Beside the views, every compiled
 //! unit the file's modules declare ([`Unit`]): what a call to one may name
 //! and give.
@@ -107,7 +107,7 @@ pub struct Entry {
     /// handed in what it owns ([`Views::offering`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub offered: Vec<crate::design::offered::Offered>,
-    /// An Xmip Application's routes, on a Route entry that reads.
+    /// A Xmip Application's routes, on a Route entry that reads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub routes: Option<Routes>,
     /// Why a Route entry does not read as an Application.
@@ -374,7 +374,7 @@ pub(crate) mod tests {
 
     /// A cluster's file written from the test cluster's names, and its
     /// first two nodes: a shared Receive Location, the first node's own
-    /// tuning, an Xmip Application held as a section and its binding.
+    /// tuning, a Xmip Application held as a section and its binding.
     pub(crate) fn written() -> (String, String, String) {
         let cluster = test_cluster();
         let (first, second) = (cluster.node(0).name.clone(), cluster.node(1).name.clone());

@@ -4,7 +4,7 @@
 //! The history file a publisher writes beside its publication had its shape
 //! written by the System Tests and walked again by the estate's
 //! `Get-XmipHistory` until 2026-09-24 (open problem 25). This parses the text
-//! by [`Curve::read`] and lays each point out as an `XmipMeasurement`,
+//! by [`Curve::read`] and lays each point out as a `XmipMeasurement`,
 //! borrowing every string from the curve it holds; the cmdlet reads it
 //! through `Xmip.Operate`'s `PublicationReader` and walks no TOML.
 //!

@@ -8,7 +8,7 @@ namespace Xmip.Operate.Test;
 /// path, history and the Messages that failed in each one's queue, a
 /// Receive Location's beside a Work Process's (ADR-0066, amendment
 /// 2026-12-09). What a turn
-/// keeps and how a failed Instance is retried is the runtime's and tested
+/// keeps and how a failed Instance is resumed is the runtime's and tested
 /// there; these prove the crossing.
 /// </summary>
 public sealed class RuntimeInstancesTest

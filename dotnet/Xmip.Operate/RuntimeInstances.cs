@@ -11,7 +11,7 @@ namespace Xmip.Operate;
 /// Instances of each Work Process of the nodes running in this process, read
 /// from the Ledger, and the Messages that failed in its queue. The Instance
 /// is the runtime's; this binds the call once and decides none of it. A
-/// Message that failed there is retried or dismissed as every failed Message
+/// Message that failed there is resumed or dismissed as every failed Message
 /// is, at a node's door through <see cref="RemoteNode.Act"/> and Xmip
 /// Storage.
 /// </summary>

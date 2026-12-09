@@ -129,7 +129,7 @@ unsafe fn publication_subscriptions(
 mod tests {
     use std::sync::Arc;
 
-    use observe::Act;
+    use action::Act;
 
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};

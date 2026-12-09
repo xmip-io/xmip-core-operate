@@ -70,7 +70,6 @@ public sealed class RuntimeSurfaces
         OperateAbi.SurfaceReadEntrypoint,
         OperateAbi.SurfaceWaitEntrypoint,
         OperateAbi.SurfaceActEntrypoint,
-        OperateAbi.SurfaceActMessageEntrypoint,
         OperateAbi.SurfaceControlEntrypoint,
         OperateAbi.SurfaceFailedEntrypoint,
         OperateAbi.SurfaceSecretsEntrypoint,

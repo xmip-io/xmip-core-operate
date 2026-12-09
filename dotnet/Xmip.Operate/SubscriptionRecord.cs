@@ -41,10 +41,22 @@ public sealed record SubscriptionRecord(
     ulong PickedUp,
     ulong Held,
     DateTimeOffset Since,
-    IReadOnlyList<string>? SendPorts = null)
+    IReadOnlyList<string>? SendPorts = null) : IActionable
 {
     /// <summary>The Send Ports it reaches; none for a Work Process.</summary>
     public IReadOnlyList<string> Reaches => SendPorts ?? [];
+
+    /// <summary>A Subscription: <see cref="ObjectTypeNumber.Subscription"/>.</summary>
+    public ushort TypeNumber => ObjectTypeNumber.Subscription;
+
+    /// <summary>Its configured name on its node.</summary>
+    public string Target => Name;
+
+    /// <summary>What a surface says where a Subscription would be removed:
+    /// it is not removed by an action.</summary>
+    public const string Configured =
+        "A Subscription is added and removed in the TOML configuration of the Xmip " +
+        "Application that draws it; an operator pauses and resumes it.";
 }
 
 /// <summary>

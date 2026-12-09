@@ -1,7 +1,7 @@
 //! `xmip_operate.h` section 29, the Instances of a Work Process, a Receive
 //! Location and a Send Location: listed from the Ledger or as a read
 //! publication carries them, forwarded (ADR-0066, amendments 2026-11-25 and
-//! 2026-12-09). A Retry or a Dismiss of a Message that failed at a Work
+//! 2026-12-09). A Resume or a Dismiss of a Message that failed at a Work
 //! Process reaches a node through its operate listener's door and Xmip
 //! Storage, as section 16's acts do, never here.
 //!

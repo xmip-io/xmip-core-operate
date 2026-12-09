@@ -9,9 +9,10 @@ namespace Xmip.Surface;
 /// act passes from a browser or the desktop, over the runtime's gate
 /// (<c>xmip_act_admitted_v1</c>) a node's operate listener asks too. It reads
 /// as <paramref name="inner"/> reads; each act — pause and resume a scope,
-/// pause and resume a Subscription, pause, resume and remove an Event
-/// subscription, replay a Message from a Dead Message Queue,
-/// retry or dismiss a Message that failed — is refused in words, and nothing
+/// and every action of an object's type on each object (ADR-0052, amendment
+/// 2026-12-09): a Message's Replay, a Journey's Resume and Dismiss, a
+/// Subscription's Pause and Resume, an Event subscription's Pause, Resume
+/// and Remove — is refused in words, and nothing
 /// reaches <paramref name="inner"/>, unless <paramref name="context"/>'s caller was
 /// proven and the role <see cref="RoleAssignment"/> granted them may operate.
 /// Every act, taken or refused, is audited as that caller (ADR-0062).
@@ -44,6 +45,12 @@ public sealed class GatedOperator(
 
     /// <inheritdoc />
     public string Source => inner.Source;
+
+    /// <inheritdoc />
+    public string Declines => inner.Declines;
+
+    /// <inheritdoc />
+    public string Elsewhere => inner.Elsewhere;
 
     /// <inheritdoc />
     public IReadOnlyList<HealthRecord> Health(string scope)
@@ -160,35 +167,6 @@ public sealed class GatedOperator(
     }
 
     /// <inheritdoc />
-    public EventSubscriptionOperation Act(
-        EventSubscriptionRecord subscription, EventSubscriptionAct act, string who,
-        HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(subscription);
-
-        string target = $"Event subscription {subscription.Id} on {subscription.Node}";
-
-        return Admits(
-                EventSubscriptionOperation.Word(act), target, out string proven, out string refused)
-            ? inner.Act(subscription, act, proven, Holding)
-            : EventSubscriptionOperation.Declined(subscription, act, refused);
-    }
-
-    /// <inheritdoc />
-    public SubscriptionOperation Act(
-        SubscriptionRecord subscription, SubscriptionAct act, string who, HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(subscription);
-
-        string target = $"Subscription '{subscription.Name}' on {subscription.Node}";
-
-        return Admits(
-                SubscriptionOperation.Word(act), target, out string proven, out string refused)
-            ? inner.Act(subscription, act, proven, Holding)
-            : SubscriptionOperation.Declined(subscription, act, refused);
-    }
-
-    /// <inheritdoc />
     public DeadMessageList DeadMessages()
     {
         return inner.DeadMessages();
@@ -201,36 +179,59 @@ public sealed class GatedOperator(
     }
 
     /// <inheritdoc />
-    public DeadMessageOperation Act(
-        DeadMessageRecord message, DeadMessageAct act, string who, HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-
-        string target = $"Message {message.Message} in the Dead Message Queue of {message.Node}";
-
-        return Admits(DeadMessageOperation.Word(act), target, out string proven, out string refused)
-            ? inner.Act(message, act, proven, Holding)
-            : DeadMessageOperation.Declined(message, act, refused);
-    }
-
-    /// <inheritdoc />
     public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
         return inner.FailedMessages(scope, from, most);
     }
 
     /// <inheritdoc />
-    public MessageOperation Act(
-        string scope, string journey, MessageAct act, string who, HeldCaller? caller)
+    /// <remarks>Only a role that may operate acts; every role sees the
+    /// actions. Each object passes the runtime's gate and is audited on its
+    /// own, taken or refused; those admitted are handed on in one call, each
+    /// node asked once, and the node that owns each decides again.</remarks>
+    public IReadOnlyList<ObjectActed> Act(
+        uint action, IReadOnlyList<IActionable> objects, string who, HeldCaller? caller)
     {
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(journey);
+        ArgumentNullException.ThrowIfNull(objects);
 
-        string target = $"the Message of the Journey {journey} sent at {scope}";
+        (ObjectType Type, ActionDeclared Action)? declared =
+            RuntimeLibrary.Rules.Actions.Declared(action);
+        string type = declared?.Type.Name ?? string.Empty;
+        string name = declared?.Action.Name ?? string.Empty;
+        string word = declared?.Action.Word ?? string.Empty;
+        ObjectActed?[] answered = new ObjectActed?[objects.Count];
+        List<IActionable> admitted = [];
+        List<int> places = [];
+        string proven = string.Empty;
 
-        return Admits(MessageOperation.Word(act), target, out string proven, out string refused)
-            ? inner.Act(scope, journey, act, proven, Holding)
-            : MessageOperation.Declined(scope, journey, act, refused);
+        for (int at = 0; at < objects.Count; at++)
+        {
+            IActionable one = objects[at];
+            string target = $"{type} '{one.Target}' on {one.Node}";
+
+            if (Admits(word, target, out proven, out string refused))
+            {
+                admitted.Add(one);
+                places.Add(at);
+            }
+            else
+            {
+                answered[at] = new ObjectActed(
+                    one.Node, one.Target, type, name, ActOutcome.Refused, refused);
+            }
+        }
+
+        if (admitted.Count > 0)
+        {
+            IReadOnlyList<ObjectActed> taken = inner.Act(action, admitted, proven, Holding);
+
+            for (int at = 0; at < places.Count; at++)
+            {
+                answered[places[at]] = taken[at];
+            }
+        }
+
+        return [.. answered.Select(one => one!)];
     }
 
     /// <inheritdoc />

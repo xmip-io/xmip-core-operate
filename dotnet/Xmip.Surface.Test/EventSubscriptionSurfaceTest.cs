@@ -6,8 +6,8 @@ namespace Xmip.Surface.Test;
 /// <summary>
 /// The Event subscriptions as every surface lists and acts on them (ADR-0065,
 /// amendment 2026-09-29): a snapshot lists what its publication carries and
-/// declines every act (ADR-0014, amendment 2026-11-13); the one query
-/// drills, filters and sorts; every act the runtime knows is a word it takes.
+/// declines every action (ADR-0014, amendment 2026-11-13); the one query
+/// drills, filters and sorts; every action of the type is one the hub takes.
 /// </summary>
 public sealed class EventSubscriptionSurfaceTest
 {
@@ -66,11 +66,13 @@ public sealed class EventSubscriptionSurfaceTest
         EventSubscriptionRecord held = listed.EventSubscriptions.Single(entry => entry.Id == 2);
         Assert.True(held.Paused);
 
-        foreach (EventSubscriptionAct act in Enum.GetValues<EventSubscriptionAct>())
+        foreach (ActionDeclared action in Declared().Actions)
         {
-            EventSubscriptionOperation declined = surface.Act(held, act, "alice", caller: null);
+            ObjectActed declined = Assert.Single(
+                surface.Act(action.Id, [held], "alice", caller: null));
             Assert.False(declined.Applied);
-            Assert.Equal(SnapshotOperator.NotActed, declined.Result);
+            Assert.Equal(("2", action.Name), (declined.Target, declined.Action));
+            Assert.Equal(SnapshotOperator.NotActed, declined.Said);
         }
     }
 
@@ -115,14 +117,25 @@ public sealed class EventSubscriptionSurfaceTest
     }
 
     [Fact]
-    public void EveryActIsAWordTheRuntimeTakes()
+    public void EveryActionOfTheTypeIsOneTheHubTakes()
     {
-        foreach (EventSubscriptionAct act in Enum.GetValues<EventSubscriptionAct>())
-        {
-            XmipStatus status = RuntimeLibrary.Rules.EventSubscriptions.Act(
-                ulong.MaxValue, EventSubscriptionOperation.Word(act), "alice", out string said);
+        ObjectType type = Declared();
+        Assert.Equal(["pause", "resume", "remove"], type.Actions.Select(action => action.Word));
 
-            Assert.True(status == XmipStatus.NotFound, $"{act}: {status} {said}");
+        foreach (ActionDeclared action in type.Actions)
+        {
+            Assert.Equal(ActionKind.Act, action.Kind);
+            XmipStatus status = RuntimeLibrary.Rules.EventSubscriptions.Act(
+                ulong.MaxValue, action.Id, "alice", out string said);
+
+            Assert.True(status == XmipStatus.NotFound, $"{action.Name}: {status} {said}");
         }
+    }
+
+    // The Event subscription type as the runtime declares it.
+    private static ObjectType Declared()
+    {
+        return RuntimeLibrary.Rules.Actions.Of(ObjectTypeNumber.EventSubscription)
+            ?? throw new InvalidOperationException("the runtime declares no Event subscription");
     }
 }

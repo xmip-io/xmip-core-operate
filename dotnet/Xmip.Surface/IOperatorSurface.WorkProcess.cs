@@ -44,7 +44,7 @@ public partial interface IOperatorSurface
     /// The Instances of each Work Process the nodes this surface reads run —
     /// the newest of each its node knows, running, waiting, failed, dismissed
     /// or completed, with their values and history — and the Messages that
-    /// failed in each one's queue, each retried or dismissed as every failed
+    /// failed in each one's queue, each resumed or dismissed as every failed
     /// Message is (runtime-model.md section 22; ADR-0066, amendment
     /// 2026-11-25). None where this surface cannot list them.
     /// </summary>

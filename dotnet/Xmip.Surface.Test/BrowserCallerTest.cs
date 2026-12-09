@@ -117,11 +117,11 @@ public sealed class BrowserCallerTest : IDisposable
         Assert.Null(caller.Who);
         Assert.Equal(Role.Observer, caller.Role);
 
-        SubscriptionOperation done = Pause(caller);
+        ObjectActed done = Pause(caller);
 
         Assert.False(done.Applied);
         Assert.StartsWith(
-            "REFUSED. Nothing proved who asks", done.Result, StringComparison.Ordinal);
+            "REFUSED. Nothing proved who asks", done.Said, StringComparison.Ordinal);
         Assert.Contains("phase = \"Failure\"", Audited(), StringComparison.Ordinal);
     }
 
@@ -135,11 +135,11 @@ public sealed class BrowserCallerTest : IDisposable
 
         Assert.Equal(certificate.Subject, caller.Who);
 
-        SubscriptionOperation done = Pause(caller);
+        ObjectActed done = Pause(caller);
 
         Assert.False(done.Applied);
         Assert.StartsWith(
-            $"REFUSED. {certificate.Subject} may not", done.Result, StringComparison.Ordinal);
+            $"REFUSED. {certificate.Subject} may not", done.Said, StringComparison.Ordinal);
         Assert.Contains(
             $"\"who\" = \"{certificate.Subject}\"", Audited(), StringComparison.Ordinal);
     }
@@ -152,11 +152,11 @@ public sealed class BrowserCallerTest : IDisposable
             Configured((RoleAssignment.ConfigurationKey, "operator")),
             Request(Elsewhere, certificate));
 
-        SubscriptionOperation done = Pause(caller);
+        ObjectActed done = Pause(caller);
 
         // Admitted, it reaches the surface beneath the gate - a snapshot,
         // which declines it in its own words - as that operator.
-        Assert.Equal(SnapshotOperator.NotActed, done.Result);
+        Assert.Equal(SnapshotOperator.NotActed, done.Said);
         string audited = Audited();
         Assert.Contains($"{certificate.Subject} asked to pause", audited, StringComparison.Ordinal);
         Assert.DoesNotContain(Claimed, audited, StringComparison.Ordinal);
@@ -334,17 +334,19 @@ public sealed class BrowserCallerTest : IDisposable
     }
 
     // The caller asks to pause the test cluster's Subscription, through the
-    // gate, claiming a name of their own.
-    private SubscriptionOperation Pause(RoleContext caller)
+    // gate, claiming a name of their own: the Subscription type's Pause, by
+    // the identifier the runtime declares.
+    private ObjectActed Pause(RoleContext caller)
     {
         SnapshotOperator inner = TestHost.Acting(cluster, scratch.Path);
         GatedOperator gated = new(inner, caller, new ProgramAudit("Xmip.Surface.Test", Audit));
+        uint pause = RuntimeLibrary.Rules.Actions.Named(ObjectTypeNumber.Subscription, "pause")!.Id;
 
-        return gated.Act(
-            Assert.Single(gated.Subscriptions().Subscriptions),
-            SubscriptionAct.Pause,
+        return Assert.Single(gated.Act(
+            pause,
+            [Assert.Single(gated.Subscriptions().Subscriptions)],
             Claimed,
-            caller: null);
+            caller: null));
     }
 
     // Whether the gate lets the caller's pause through to the surface
@@ -352,7 +354,7 @@ public sealed class BrowserCallerTest : IDisposable
     // own words; the gate's refusal is its own.
     private bool Passes(RoleContext caller)
     {
-        return Pause(caller).Result == SnapshotOperator.NotActed;
+        return Pause(caller).Said == SnapshotOperator.NotActed;
     }
 
     private string Audited()

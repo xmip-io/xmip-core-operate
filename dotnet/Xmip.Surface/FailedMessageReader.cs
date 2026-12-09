@@ -1,56 +1,19 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xmip.Abi.Operate;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
 
 /// <summary>
-/// What an Operator does to a Message that failed (runtime-model.md section
-/// 13; ADR-0013): <c>observe::Act</c> as <c>observe::Noun::Message</c> takes
-/// it, whose word — the name, lower case — is what crosses to the runtime.
+/// The one reader of the Messages that failed (runtime-model.md section 13):
+/// where a scope's Send Port is, a list read without throwing, what a list
+/// that is no answer says, and what a Send Port's evidence says of its
+/// failed Messages. Acting on one is not here: a failed Message is a
+/// Journey, and its Resume and Dismiss are that type's actions
+/// (<see cref="IOperatorSurface.Act"/>).
 /// </summary>
-public enum MessageAct
+public static class FailedMessageReader
 {
-    /// <summary>Write it Active, its tries begun anew, and send it again from
-    /// the end of its Send Port's queue — or from its place, where it blocks
-    /// its sequence.</summary>
-    Retry,
-
-    /// <summary>Write it Dismissed — terminal, its history, Message and
-    /// Stream kept — and take it out of its Send Port's queue.</summary>
-    Dismiss,
-}
-
-/// <summary>
-/// What came of a <see cref="MessageAct"/> on the Message whose Journey is
-/// <paramref name="Journey"/> sent by the node at <paramref name="Node"/>:
-/// whether it was applied, and what was said. The executable and the
-/// PowerShell module emit this one shape, as they emit a
-/// <see cref="DeadMessageOperation"/>.
-/// </summary>
-public sealed record MessageOperation(
-    string Node, string Journey, MessageAct Act, bool Applied, string Result)
-{
-    /// <summary>What came of it: taken where it was applied, refused where
-    /// it was not, unless the door said asked (<see cref="ActOutcome"/>).</summary>
-    public ActOutcome Outcome { get; init; } = Applied ? ActOutcome.Taken : ActOutcome.Refused;
-
-    /// <summary>The noun an order on a failed Message is left under:
-    /// <c>observe::Noun::Message</c>'s word.</summary>
-    public const string Noun = "message";
-
-    /// <summary>The word the runtime names <paramref name="act"/> by.</summary>
-    public static string Word(MessageAct act)
-    {
-        return RuntimeLibrary.Rules.Sentences.ActWord(act switch
-        {
-            MessageAct.Retry => OperateAbi.Act.Retry,
-            MessageAct.Dismiss => OperateAbi.Act.Dismiss,
-            _ => throw new ArgumentOutOfRangeException(nameof(act), act, null),
-        });
-    }
-
     /// <summary>
     /// The node and the Send Port a scope names: the node it is on
     /// (<see cref="ScopeTree.NodeScope"/>) and the name after its
@@ -111,20 +74,13 @@ public sealed record MessageOperation(
         }.ToJsonString());
     }
 
-    /// <summary>The act not taken, and why.</summary>
-    public static MessageOperation Declined(
-        string node, string journey, MessageAct act, string why)
-    {
-        return new MessageOperation(node, journey, act, false, why);
-    }
-
     /// <summary>
     /// The last Message that failed at a Send Port, read from the evidence
     /// its node publishes at the Port's scope — the clause
     /// <c>; the Message of the Journey &lt;id&gt; failed: &lt;why&gt;</c> the runtime's
     /// <c>send_step::PortFigures::evidence</c> writes — or null where the
     /// evidence names none. The one reader of that clause; every surface
-    /// that offers an act on the Message asks it.
+    /// that offers an action on the Message asks it.
     /// </summary>
     public static string? FailedIn(string? evidence)
     {
@@ -153,7 +109,7 @@ public sealed record MessageOperation(
     /// <c>send_step::PortFigures::evidence</c> writes — or null where the
     /// evidence says none. Unlike <see cref="FailedIn"/>, which names the
     /// last Message that ever failed there, this is the queue as it stands:
-    /// zero once every failed Message was retried or dismissed.
+    /// zero once every failed Message was resumed or dismissed.
     /// </summary>
     public static ulong? FailingIn(string? evidence)
     {

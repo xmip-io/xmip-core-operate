@@ -80,6 +80,15 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
         return held.Node.Answers();
     }
 
+    /// <summary>Answer every question from one reading of what this follows,
+    /// read again only where a follow tells of another: a surface opened for
+    /// one answer, as a cmdlet's is, asks the node once and not once for
+    /// each record it answers about.</summary>
+    public void Hold()
+    {
+        held.Hold();
+    }
+
     /// <inheritdoc />
     public ScopeIndex Index()
     {

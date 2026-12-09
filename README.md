@@ -404,7 +404,14 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   2026-11-13). A `ListenerOperator` tells every watch
   first and reads the publication by the next question: a change reaches a
   .NET watch in about 0.3 ms on the local endpoint (`LocalOperatorTest`
-  holds it under a millisecond). `ConfigurationRuntime` asks the runtime
+  holds it under a millisecond). One that nothing follows asks the node
+  for its publication on every question, unless it is held
+  (`ListenerOperator.Hold`): a surface opened for one answer, as every
+  cmdlet's is, then asks once and answers each question after it from that
+  reading, read again only where a follow tells of another; a question a
+  record, as `Get-XmipHealth` asks, is no longer a fetch a record
+  (`LocalAnswerCostTest` holds it under a tenth of a millisecond).
+  `ConfigurationRuntime` asks the runtime
   what has no node behind it: `Validate`, and `Plan`, which hands a node's
   file to `xmip_start_v1`, which reads, validates and publishes its plan and
   runs nothing; its sentence says *planned … not running*. A node that

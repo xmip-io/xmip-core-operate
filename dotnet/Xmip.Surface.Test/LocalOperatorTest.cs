@@ -248,7 +248,7 @@ public sealed class LocalOperatorTest
     /// this estate built, answering <paramref name="publication"/>, the
     /// account this test runs as listed an Observer, or an Operator where
     /// <paramref name="operating"/>, as the runtime's gate names it.</summary>
-    private static ServedNode Serve(string publication, bool operating = false)
+    internal static ServedNode Serve(string publication, bool operating = false)
     {
         using HeldCaller me = RuntimeLibrary.Rules.SecurityRoles.Process(out string refused)
             ?? throw new InvalidOperationException(refused);

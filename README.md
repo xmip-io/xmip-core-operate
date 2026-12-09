@@ -369,9 +369,9 @@ should know which one it is:
 | Reads | a node's publication on this machine, over gRPC to its operate listener's local endpoint — a named pipe on Windows, a Unix domain socket elsewhere (section 17) | a node's published `snapshot.xmip` | a node's publication on another machine, over gRPC to its operate listener in Xmip's mutual TLS (section 17) |
 | Topology | the node's publication's | the publication's, where it carries one | the node's publication's |
 | Failed Messages | what the node's publication carries: each Port's count and its oldest hundred; Unlisted while the node is unreachable | Listed: each Port's count and its oldest hundred; Unlisted with no file read | as local |
-| A Journey's Resume or Dismiss; a Subscription's Pause and Resume; a Message's Replay | asked at the node's door as the user this process runs as, behind the role its `[operate]` grants (section 18's gate), written to Xmip Storage and taken by the node that owns what it acts on, which audits it: *taken*, *asked* where that node has not taken it yet, or refused in its words (ADR-0014, amendment 2026-11-13) | declined: a snapshot is never acted on | as local, the act the certificate's subject's |
+| A Journey's Resume or Dismiss; a Subscription's Pause and Resume; a Message's Replay; the Pause and Resume of a node, a stage, a Receive Location, a Work Process or a Send Port, each its own type's, which takes no new work while paused (ADR-0014 and ADR-0052, amendments 2026-12-09) | asked at the node's door as the user this process runs as, behind the role its `[operate]` grants (section 18's gate), written to Xmip Storage and taken by the node that owns what it acts on, which audits it: *taken*, *asked* where that node has not taken it yet, or refused in its words (ADR-0014, amendment 2026-11-13) | declined: a snapshot is never acted on | as local, the act the certificate's subject's |
 | An Event subscription's pause, resume and remove | asked at the node's door as above, and refused by the node: the hub that holds it is another process's (open problem 303) | declined | as local |
-| A scope's pause and resume | declined: a node's operate listener takes the acts on what it publishes, not a scope's pause | declined: a snapshot cannot be paused | declined, as local |
+| A scope above its nodes paused or resumed — the cluster | refused in words: each node beneath it, or a scope beneath one, is paused | declined: a snapshot cannot be paused | as local |
 
 *Listed* is an
 answer even when it lists none; *Unlisted* is a source that cannot list;
@@ -404,7 +404,14 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   2026-11-13). A `ListenerOperator` tells every watch
   first and reads the publication by the next question: a change reaches a
   .NET watch in about 0.3 ms on the local endpoint (`LocalOperatorTest`
-  holds it under a millisecond). `ConfigurationRuntime` asks the runtime
+  holds it under a millisecond). One that nothing follows asks the node
+  for its publication on every question, unless it is held
+  (`ListenerOperator.Hold`): a surface opened for one answer, as every
+  cmdlet's is, then asks once and answers each question after it from that
+  reading, read again only where a follow tells of another; a question a
+  record, as `Get-XmipHealth` asks, is no longer a fetch a record
+  (`LocalAnswerCostTest` holds it under a tenth of a millisecond).
+  `ConfigurationRuntime` asks the runtime
   what has no node behind it: `Validate`, and `Plan`, which hands a node's
   file to `xmip_start_v1`, which reads, validates and publishes its plan and
   runs nothing; its sentence says *planned … not running*. A node that
@@ -520,7 +527,8 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   2026-10-01) — and `Topology` for the communication view.
 - **Acts and verdicts.** `ScopeAction`, the two acts `xmip_operate.h` carries
   and no start, stop or restart; `ScopeOperation`, the one shape they answer
-  in, so an exit code and a pipeline object agree, and `ScopeOperation.Who`,
+  in, so an exit code and a pipeline object agree, its `Outcome` the node's
+  — `Taken`, `Asked` or `Refused` (ADR-0014, amendment 2026-12-09) — and `ScopeOperation.Who`,
   who paused — the name stated, else the user the process runs as; and
   `ConfigurationVerdict` for what came of handing the runtime a node
   configuration — a saved file, or the text an editor holds.

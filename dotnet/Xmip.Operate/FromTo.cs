@@ -29,18 +29,23 @@ public sealed record Hop(string Kind, string Name, string Node, string Transport
 /// <c>from &lt;from&gt; → to &lt;to&gt;</c>; empty where nothing was
 /// said.</param>
 /// <param name="Path">The whole path, each hop's words in order.</param>
+/// <param name="Beneath">Whether what is beneath the scope has this from and
+/// to: a Receive Location's, a Subscription's and a Send Port's leaves carry
+/// their traffic; nothing beneath a node carries its (ADR-0052, amendment
+/// 2026-12-09).</param>
 public sealed record FromTo(
     string From,
     string To,
     IReadOnlyList<Hop> Hops,
     string Unrouted,
     string Line,
-    string Path)
+    string Path,
+    bool Beneath)
 {
     /// <summary>Nothing said: a scope on no node, or a drawing not made
     /// yet.</summary>
     public static FromTo None { get; } =
-        new(string.Empty, string.Empty, [], string.Empty, string.Empty, string.Empty);
+        new(string.Empty, string.Empty, [], string.Empty, string.Empty, string.Empty, false);
 
     /// <summary>Whether anything was said.</summary>
     public bool Said => Hops.Count > 0;
@@ -66,6 +71,7 @@ public sealed record FromTo(
             ],
             Text(root, "unrouted"),
             Text(root, "line"),
-            Text(root, "path"));
+            Text(root, "path"),
+            root.GetProperty("beneath").GetBoolean());
     }
 }

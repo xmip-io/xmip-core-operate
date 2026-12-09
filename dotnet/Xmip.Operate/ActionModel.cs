@@ -139,10 +139,10 @@ public static class ObjectTypeNumber
     /// <summary>An Event subscription: Pause, Resume and Remove.</summary>
     public const ushort EventSubscription = 4;
 
-    /// <summary>A Send Port.</summary>
+    /// <summary>A Send Port: Pause and Resume, at its node's door.</summary>
     public const ushort SendPort = 5;
 
-    /// <summary>A Receive Location.</summary>
+    /// <summary>A Receive Location: Pause and Resume, at its node's door.</summary>
     public const ushort ReceiveLocation = 6;
 
     /// <summary>A setting of cluster.xmip.</summary>
@@ -153,6 +153,16 @@ public static class ObjectTypeNumber
 
     /// <summary>A firewall crossing a machine's owner opens or closes.</summary>
     public const ushort FirewallCrossing = 9;
+
+    /// <summary>A node: Pause and Resume, everything it runs held.</summary>
+    public const ushort Node = 10;
+
+    /// <summary>A stage of a node, receive, process or send: Pause and
+    /// Resume.</summary>
+    public const ushort Stage = 11;
+
+    /// <summary>A Work Process: Pause and Resume, at its node's door.</summary>
+    public const ushort WorkProcess = 12;
 }
 
 /// <summary>

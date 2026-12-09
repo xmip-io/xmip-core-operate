@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
@@ -20,7 +19,7 @@ public sealed record SurfaceReading(
 /// act. Any thread may call it at once; disposing it waits for every call in
 /// flight, then releases the surface and ends its follow.
 /// </summary>
-public sealed class SurfaceNode : IDisposable
+public sealed partial class SurfaceNode : IDisposable
 {
     private readonly SurfaceCalls calls;
     private readonly nint handle;
@@ -188,109 +187,6 @@ public sealed class SurfaceNode : IDisposable
         {
             Exit();
         }
-    }
-
-    /// <summary>The action <paramref name="action"/>, by its typed
-    /// identifier (section 30), on <paramref name="objects"/>, each at its
-    /// node and carrying the state it was found in, as
-    /// <paramref name="caller"/>: each node is asked once with every object
-    /// of its own (<c>xmip_surface_act_v1</c>), and what came of each,
-    /// XMIP_ACTED_*, and the node's sentence are answered in the objects'
-    /// order.</summary>
-    public IReadOnlyList<(string Node, string Target, int Outcome, string Said)> Act(
-        HeldCaller? caller, uint action, IReadOnlyList<IActionable> objects)
-    {
-        ArgumentNullException.ThrowIfNull(objects);
-
-        JsonArray asked = [];
-
-        foreach (IActionable one in objects)
-        {
-            asked.Add((JsonNode)new JsonObject
-            {
-                ["node"] = one.Node,
-                ["target"] = one.Target,
-                ["expected"] = one.State,
-            });
-        }
-
-        string input = new JsonObject
-        {
-            ["action"] = action,
-            ["objects"] = asked,
-        }.ToJsonString();
-        JsonElement said = Asked(() => calls.Act(
-            handle, caller?.Handle ?? 0, input, out string text) == 0 ? text : throw Refused(text));
-        return [.. said.GetProperty("results").EnumerateArray().Select(one => (
-            Text(one, "node"), Text(one, "target"), one.GetProperty("outcome").GetInt32(),
-            Text(one, "said")))];
-    }
-
-    /// <summary>Pause or resume <paramref name="scope"/>, the action
-    /// <c>pause</c> or <c>resume</c>, as <paramref name="who"/>.</summary>
-    public (bool Applied, string Result) Control(string scope, string action, string who)
-    {
-        string asked = new JsonObject
-        {
-            ["scope"] = scope,
-            ["action"] = action,
-            ["who"] = who,
-        }.ToJsonString();
-        JsonElement said = Asked(() => calls.Control(handle, asked, out string text) == 0
-            ? text
-            : throw Refused(text));
-        return (said.GetProperty("applied").GetBoolean(), Text(said, "result"));
-    }
-
-    /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,
-    /// each Port's page from <paramref name="from"/>, at most
-    /// <paramref name="most"/>: section 16's JSON with <c>listed</c> and
-    /// <c>failure</c>.</summary>
-    public string Failed(string scope, ulong from, uint most)
-    {
-        string asked = new JsonObject
-        {
-            ["scope"] = scope,
-            ["from"] = from,
-            ["most"] = most,
-        }.ToJsonString();
-        return Within(() => calls.Failed(handle, asked, out string text) == 0
-            ? text
-            : throw Refused(text));
-    }
-
-    /// <summary>The secrets the node at <paramref name="node"/> keeps, as
-    /// <paramref name="caller"/>: true with their JSON, false with why not.</summary>
-    public bool Secrets(HeldCaller? caller, string node, out string said)
-    {
-        string text = string.Empty;
-        int status = 0;
-        _ = Within(() =>
-        {
-            status = calls.Secrets(handle, caller?.Handle ?? 0, node, out text);
-            return text;
-        });
-        said = text;
-        return status == 0;
-    }
-
-    /// <summary>Set the secret <paramref name="name"/> of <paramref name="kind"/>
-    /// to <paramref name="value"/> through the node at <paramref name="node"/>,
-    /// as <paramref name="caller"/>: whether it was set, and the sentence.</summary>
-    public (bool Applied, string Result) SetSecret(
-        HeldCaller? caller, string node, string name, string kind, string value)
-    {
-        string asked = new JsonObject
-        {
-            ["node"] = node,
-            ["name"] = name,
-            ["kind"] = kind,
-        }.ToJsonString();
-        JsonElement said = Asked(() => calls.SetSecret(
-            handle, caller?.Handle ?? 0, asked, value, out string text) == 0
-            ? text
-            : throw Refused(text));
-        return (said.GetProperty("applied").GetBoolean(), Text(said, "result"));
     }
 
     /// <summary>A surface nobody disposed is released when it is collected.</summary>

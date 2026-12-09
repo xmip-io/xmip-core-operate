@@ -1,7 +1,8 @@
 //! `xmip_operate.h` section 25: every Report listed, and one opened
 //! (ADR-0072, amendment 2026-11-10). The export only — what it answers is
-//! `runtime::report`'s, and the list and its answers are `xmip-core-report`'s.
-//! A node's build only, as section 23.
+//! `runtime::report`'s, and the list and its answers are `xmip-core-report`'s,
+//! the Reports reading a cluster's file whole carried into it first
+//! ([`crate::report`]). A node's build only, as section 23.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the act and the arguments a
@@ -42,6 +43,7 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
         return status::MALFORMED;
     };
 
+    crate::report::carried();
     // An open too long for `cap` is answered for its length and not
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
@@ -255,11 +257,39 @@ mod tests {
     }
 
     /// The Reports reading a cluster's file whole (ADR-0072, amendment
-    /// 2026-12-09) open through the export on the test cluster's file, for
-    /// one of its nodes, each with a row at least.
+    /// 2026-12-09), each a module this library carries into the runtime's
+    /// list, are listed after the standard list and open through the export
+    /// on the test cluster's file, for one of its nodes, each with a row at
+    /// least.
     #[test]
     fn the_reports_reading_a_cluster_s_file_whole_open_through_the_export() {
         let folder = file::temporary::Folder::new("operate-report-whole");
+        let arguments =
+            &serde_json::json!({ "directory": folder.display().to_string() }).to_string();
+        let mut room = vec![0u8; 1 << 20];
+        let mut length = 0usize;
+        // SAFETY: both strings are borrowed for the call and the room is ours.
+        let code = unsafe {
+            xmip_report_v1(
+                borrow("list"),
+                borrow(arguments),
+                room.as_mut_ptr(),
+                room.len(),
+                &raw mut length,
+            )
+        };
+        assert_eq!(code, status::OK);
+        let list: serde_json::Value = serde_json::from_slice(&room[..length]).expect("JSON");
+        let names: Vec<&str> = list["reports"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["name"].as_str())
+            .collect();
+        assert_eq!(
+            names[names.len() - 4..],
+            ["Firewall", "Security", "Resilience", "Dependency"]
+        );
         let cluster = configure::fixture::test_cluster();
         for name in ["Security", "Resilience", "Dependency"] {
             let arguments = serde_json::json!({

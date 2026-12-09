@@ -37,6 +37,12 @@ runtime = { workspace = true, default-features = false }
 # settings by them. A platform service depends on no technology, so the
 # runtime cannot gather them (`catalogue`).
 declaration = { workspace = true, optional = true }
+# Xmip's own Reports reading a cluster's file whole, each a module of its
+# own (ADR-0072, amendment 2026-12-09), carried into the runtime's list
+# before section 25 reads it, as the declarations are (`report`).
+report_security = { workspace = true, optional = true }
+report_resilience = { workspace = true, optional = true }
+report_application_dependency = { workspace = true, optional = true }
 abi = { workspace = true }
 xcore = { workspace = true }
 node = { workspace = true }
@@ -146,13 +152,17 @@ default = ["node"]
 # 26, a module library probed through the runtime's one loader
 # (`ffi::module_probe`, `runtime/loader`); and the designer (`design`);
 # and every technology's declaration, which sections 6 and 12 carry into
-# the runtime's catalogue (`catalogue`). Everything a remote surface has,
-# too.
+# the runtime's catalogue (`catalogue`); and the Reports reading a
+# cluster's file whole, which section 25 carries into the runtime's list
+# (`report`). Everything a remote surface has, too.
 node = [
     "remote",
     "runtime/node",
     "runtime/loader",
     "dep:declaration",
+    "dep:report_security",
+    "dep:report_resilience",
+    "dep:report_application_dependency",
     "dep:serde",
     "dep:xevent",
     "xcluster/delivery",

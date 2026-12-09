@@ -32,6 +32,8 @@ pub mod ffi;
 pub mod module_probe;
 #[cfg(feature = "node")]
 pub mod operator;
+#[cfg(feature = "node")]
+pub mod report;
 #[cfg(feature = "remote")]
 pub mod surface;
 #[cfg(feature = "remote")]

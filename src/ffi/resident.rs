@@ -37,10 +37,9 @@ unsafe extern "system" {
 ///
 /// Windows calls it under the loader lock; `GetModuleHandleExW` takes that
 /// lock again on the same thread, which is allowed, and loads nothing.
-#[expect(
-    non_snake_case,
-    reason = "the name Windows calls a library's entry point by"
-)]
+// The name is the one Windows calls a library's entry point by; the
+// compiler asks no snake case of a foreign-ABI `no_mangle` function
+// (rust-lang/rust issue 31924), so no lint is expected here.
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(module: *mut c_void, reason: u32, _reserved: *mut c_void) -> i32 {
     // Pinned or not, the library loads: TRUE, a panic included.

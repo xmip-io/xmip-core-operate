@@ -394,6 +394,7 @@ mod tests {
         let _: rule::RoleWordsFn = xmip_role_words_v1;
         let _: rule::RoleDeclaredFn = xmip_role_declared_v1;
         let _: rule::RoleStagesFn = xmip_role_stages_v1;
+        let _: rule::RolePurposeFn = xmip_role_purpose_v1;
         let _: rule::StagePausableFn = xmip_stage_pausable_v1;
         let _: rule::StageLocationFn = xmip_stage_location_v1;
         let _: rule::StageTitleFn = xmip_stage_title_v1;

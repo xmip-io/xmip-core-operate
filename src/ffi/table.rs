@@ -434,6 +434,12 @@ mod tests {
     }
 
     #[test]
+    fn the_exports_have_the_shapes_the_binding_declares() {
+        let _: abi::operate::WaitChangeFn = xmip_wait_change_v1;
+        let _: abi::operate::OperateFn = xmip_operate_v1;
+    }
+
+    #[test]
     fn the_export_refuses_a_version_it_does_not_speak_and_leaves_out_alone() {
         let mut out = std::mem::MaybeUninit::<Operate>::uninit();
 

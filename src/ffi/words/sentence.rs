@@ -334,9 +334,18 @@ mod tests {
     }
 
     #[test]
-    fn both_lines_have_the_shape_the_binding_declares() {
+    fn every_export_has_the_shape_the_binding_declares() {
+        use abi::operate::words;
+
+        let _: words::SentenceFn = xmip_sentence_v1;
+        let _: words::ActSaidFn = xmip_act_said_v1;
+        let _: words::AgeFn = xmip_age_v1;
+        let _: words::FigureFn = xmip_figure_v1;
         let _: FiguresLineFn = xmip_figures_line_v1;
         let _: FiguresLineFn = xmip_pressure_line_v1;
+        let _: words::TextFn = xmip_text_v1;
+        let _: words::SaidFn = xmip_who_v1;
+        let _: words::ValidatedFn = xmip_validated_v1;
     }
 
     #[test]

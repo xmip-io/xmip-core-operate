@@ -18,6 +18,12 @@ namespace Xmip.Surface;
 public sealed class RemoteOperator(string address, SecureSurface tls)
     : ListenerOperator("REMOTE", address, Opened(address, tls))
 {
+    /// <inheritdoc />
+    /// <remarks>The node at <see cref="ListenerOperator.Address"/>, on
+    /// another machine: its cluster's audit stays there.</remarks>
+    public override string Elsewhere =>
+        $"the cluster in view is read from {Address}, another machine";
+
     /// <summary>What every surface says when <c>--remote</c> or
     /// <c>-Remote</c> names no node, in the runtime's words; null when it
     /// names one, whose address the runtime judges as it opens it.</summary>

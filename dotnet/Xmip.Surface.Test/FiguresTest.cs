@@ -68,9 +68,9 @@ public sealed class FiguresTest
         IOperatorSurface surface = new FakeSurface(
             new Dictionary<Counted, ulong> { [Counted.Streams] = 3 });
 
-        ScopeItem row = surface.Describe($"{Node}/receive/orders");
+        ScopeItem row = surface.Describe($"{Node}/ReceiveLocation/orders");
 
-        Assert.Equal("receive/orders", row.Name);
+        Assert.Equal("ReceiveLocation/orders", row.Name);
         Assert.False(row.IsContainer);
         Assert.Null(row.Health);
         Assert.Equal(3UL, row.Figures.Streams);

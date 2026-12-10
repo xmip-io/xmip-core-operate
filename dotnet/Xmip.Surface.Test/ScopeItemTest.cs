@@ -25,9 +25,9 @@ public sealed class ScopeItemTest
     private static Published Cluster()
     {
         return new Published(
-            new($"{Receiving}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Processing}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Sending}/receive/file", HealthState.Stressed, 55, "slow", Now));
+            new($"{Receiving}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
+            new($"{Processing}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
+            new($"{Sending}/ReceiveLocation/file", HealthState.Stressed, 55, "slow", Now));
     }
 
     [Fact]
@@ -66,8 +66,8 @@ public sealed class ScopeItemTest
             new(
                 $"{Receiving}/capability", HealthState.Fine, 0,
                 "declares receiving; Node capabilities online; x", Now),
-            new($"{Receiving}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Processing}/receive/tcp", HealthState.Fine, 0, "", Now));
+            new($"{Receiving}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
+            new($"{Processing}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now));
 
         string purpose = surface.Describe(Receiving).Purpose;
 
@@ -76,7 +76,7 @@ public sealed class ScopeItemTest
         Assert.Equal(
             purpose, surface.Children(Nodes).Single(row => row.Scope == Receiving).Purpose);
         Assert.Empty(surface.Describe(Processing).Purpose);
-        Assert.Empty(surface.Describe($"{Receiving}/receive").Purpose);
+        Assert.Empty(surface.Describe($"{Receiving}/ReceiveLocation").Purpose);
         Assert.Empty(surface.Describe(Test.Scope).Purpose);
     }
 

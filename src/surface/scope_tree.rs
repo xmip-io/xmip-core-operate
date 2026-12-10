@@ -215,8 +215,8 @@ mod tests {
 
         assert!(parts(ROOT).is_empty());
         assert_eq!(
-            parts(&format!("{at}/receive")),
-            [test.name.as_str(), "node", node.as_str(), "receive"]
+            parts(&format!("{at}/ReceivePort")),
+            [test.name.as_str(), "node", node.as_str(), "ReceivePort"]
         );
         assert_eq!(
             join(&[test.name.as_str(), "node"]),
@@ -234,10 +234,14 @@ mod tests {
         let test = configure::fixture::test_cluster();
         let (cluster, at) = (test.scope(), test.node_scope(0));
 
-        assert_eq!(node(&format!("{at}/send/out")), test.node(0).name);
-        assert_eq!(node_scope(&format!("{at}/send/out")), at);
-        assert_eq!(node_scope(&format!("{cluster}/send")), "");
-        assert_eq!(stage(&format!("{at}/send/out")), "send");
+        assert_eq!(node(&format!("{at}/SendPort/out")), test.node(0).name);
+        assert_eq!(node_scope(&format!("{at}/SendPort/out")), at);
+        assert_eq!(node_scope(&format!("{cluster}/SendPort")), "");
+        assert_eq!(
+            stage(&format!("{at}/SendPort/out")),
+            "send",
+            "the kind's stage"
+        );
         assert_eq!(stage(&at), "");
     }
 

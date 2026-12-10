@@ -40,7 +40,7 @@ observed_unix_nanos = 1789111688000000000
 scope = "xmip:///CRE/node"
 state = "stressed"
 severity = 39
-evidence = "3 nodes, 5 of 6 leaves fine; worst TX1/send/tcp/json: 2/3 rounds passed, 1 failed"
+evidence = "3 nodes, 5 of 6 leaves fine; worst TX1/SendPort/tcp/json: 2/3 rounds passed, 1 failed"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
@@ -51,56 +51,56 @@ evidence = "alive"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE/node/RX1/receive/tcp/json"
+scope = "xmip:///CRE/node/RX1/ReceiveLocation/tcp/json"
 state = "fine"
 severity = 0
 evidence = "3/3 rounds passed"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE/node/RX1/receive/file/text"
+scope = "xmip:///CRE/node/RX1/ReceiveLocation/file/text"
 state = "fine"
 severity = 0
 evidence = "3/3 rounds passed"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE/node/WP1/process/tcp/json"
+scope = "xmip:///CRE/node/WP1/Subscription/tcp/json"
 state = "fine"
 severity = 0
 evidence = "3/3 rounds passed"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE/node/TX1/send/tcp/json"
+scope = "xmip:///CRE/node/TX1/SendPort/tcp/json"
 state = "stressed"
 severity = 40
 evidence = "2/3 rounds passed, 1 failed"
 observed_unix_nanos = 1789111688000000000
 
 [[records]]
-scope = "xmip:///CRE/node/TX1/send/file/text"
+scope = "xmip:///CRE/node/TX1/SendPort/file/text"
 state = "fine"
 severity = 0
 evidence = "3/3 rounds passed"
 observed_unix_nanos = 1789111688000000000
 
-# Each count at the stage that took it, as a roll publishes since 2026-09-26:
-# a reader sums what is beneath any scope it is asked about.
+# Each count at the kind its stage configures, as a roll publishes since
+# 2026-12-09: a reader sums what is beneath any scope it is asked about.
 [[counts]]
 counted = "streams"
 value = 6
-scope = "xmip:///CRE/node/RX1/receive"
+scope = "xmip:///CRE/node/RX1/ReceiveLocation"
 
 [[counts]]
 counted = "journeys"
 value = 6
-scope = "xmip:///CRE/node/WP1/process"
+scope = "xmip:///CRE/node/WP1/Subscription"
 
 [[counts]]
 counted = "messages"
 value = 5
-scope = "xmip:///CRE/node/TX1/send"
+scope = "xmip:///CRE/node/TX1/SendPort"
 
 [run]
 cluster = "CRE"
@@ -147,7 +147,7 @@ id = "node/RX1/receive"
 parent = "node/RX1"
 label = "receive"
 kind = "stage"
-scope = "xmip:///CRE/node/RX1/receive"
+scope = "xmip:///CRE/node/RX1/ReceiveLocation"
 state = "fine"
 origin = "both"
 load = 0.0
@@ -159,7 +159,7 @@ id = "node/RX1/receive/file"
 parent = "node/RX1/receive"
 label = "file"
 kind = "endpoint"
-scope = "xmip:///CRE/node/RX1/receive/file"
+scope = "xmip:///CRE/node/RX1/ReceiveLocation/file"
 state = "fine"
 origin = "both"
 load = 0.0
@@ -171,7 +171,7 @@ id = "node/RX1/receive/tcp"
 parent = "node/RX1/receive"
 label = "tcp"
 kind = "endpoint"
-scope = "xmip:///CRE/node/RX1/receive/tcp"
+scope = "xmip:///CRE/node/RX1/ReceiveLocation/tcp"
 state = "fine"
 origin = "both"
 load = 0.0
@@ -196,7 +196,7 @@ id = "node/WP1/process"
 parent = "node/WP1"
 label = "process"
 kind = "stage"
-scope = "xmip:///CRE/node/WP1/process"
+scope = "xmip:///CRE/node/WP1/Subscription"
 state = "fine"
 origin = "both"
 load = 0.0
@@ -209,7 +209,7 @@ id = "node/WP1/send"
 parent = "node/WP1"
 label = "send"
 kind = "stage"
-scope = "xmip:///CRE/node/WP1/send"
+scope = "xmip:///CRE/node/WP1/SendPort"
 state = "working"
 origin = "configured"
 load = 0.0
@@ -234,7 +234,7 @@ id = "node/TX1/send"
 parent = "node/TX1"
 label = "send"
 kind = "stage"
-scope = "xmip:///CRE/node/TX1/send"
+scope = "xmip:///CRE/node/TX1/SendPort"
 state = "stressed"
 origin = "both"
 load = 0.0
@@ -246,7 +246,7 @@ id = "node/TX1/send/file"
 parent = "node/TX1/send"
 label = "file"
 kind = "endpoint"
-scope = "xmip:///CRE/node/TX1/send/file"
+scope = "xmip:///CRE/node/TX1/SendPort/file"
 state = "fine"
 origin = "both"
 load = 0.0
@@ -258,7 +258,7 @@ id = "node/TX1/send/tcp"
 parent = "node/TX1/send"
 label = "tcp"
 kind = "endpoint"
-scope = "xmip:///CRE/node/TX1/send/tcp"
+scope = "xmip:///CRE/node/TX1/SendPort/tcp"
 state = "stressed"
 origin = "both"
 load = 0.0

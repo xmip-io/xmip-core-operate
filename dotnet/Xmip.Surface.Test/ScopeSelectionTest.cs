@@ -28,11 +28,11 @@ public sealed class ScopeSelectionTest
     private static Published Cluster()
     {
         return new Published(
-            new($"{Nodes}/{Receiver}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Nodes}/{Receiver}/receive/file", HealthState.Stressed, 55, "slow", Now),
-            new($"{Nodes}/{Longer}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Nodes}/{Processor}/process/json", HealthState.Done, 90, "refused", Now),
-            new($"{Nodes}/{Sender}/send/tcp", HealthState.Fine, 0, "", Now));
+            new($"{Nodes}/{Receiver}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
+            new($"{Nodes}/{Receiver}/ReceiveLocation/file", HealthState.Stressed, 55, "slow", Now),
+            new($"{Nodes}/{Longer}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
+            new($"{Nodes}/{Processor}/Subscription/json", HealthState.Done, 90, "refused", Now),
+            new($"{Nodes}/{Sender}/SendPort/tcp", HealthState.Fine, 0, "", Now));
     }
 
     [Fact]

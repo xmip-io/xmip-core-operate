@@ -67,11 +67,11 @@ public sealed class ScopePatternTest
     [Fact]
     public void AStarCrossesASlashAsItDoesInLike()
     {
-        string stage = $"{Cluster.Scope}/*/receive";
+        string stage = $"{Cluster.Scope}/*/ReceiveLocation";
 
-        Assert.True(ScopePattern.Matches($"{Node}/receive", stage));
-        Assert.True(ScopePattern.Matches($"{Node}/receive/tcp", $"{Cluster.Scope}/*"));
-        Assert.False(ScopePattern.Matches($"{Node}/receive/tcp", stage));
+        Assert.True(ScopePattern.Matches($"{Node}/ReceiveLocation", stage));
+        Assert.True(ScopePattern.Matches($"{Node}/ReceiveLocation/tcp", $"{Cluster.Scope}/*"));
+        Assert.False(ScopePattern.Matches($"{Node}/ReceiveLocation/tcp", stage));
     }
 
     [Fact]

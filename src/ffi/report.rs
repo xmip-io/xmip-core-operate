@@ -1,9 +1,10 @@
 //! `xmip_operate.h` section 25: every Report listed, and one opened
 //! (ADR-0072, amendment 2026-11-10). The export only — what it answers is
-//! `runtime::report`'s, asked through [`crate::reports::act`], which carries
-//! the Reports reading a cluster's file whole into its list first, and the
-//! list and its answers are `xmip-core-report`'s. A node's build only, as
-//! section 23.
+//! `runtime::report`'s, over Xmip's own Reports carried into it first, the
+//! Regulation Report offering every regulation, each in a module of its
+//! own (`crate::reports`; amendment 2026-12-09), and the list's seam and
+//! its answers are `xmip-core-report`'s. A node's build only, as section
+//! 23.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the act and the arguments a
@@ -14,10 +15,9 @@ use abi::ffi::{Str, status};
 
 use crate::ffi::rule::refuse;
 use crate::ffi::text::scope_text;
-use crate::reports;
-use runtime::report::Unanswered;
+use runtime::report::{self, Unanswered};
 
-/// `xmip_report_v1`: [`reports::act`].
+/// `xmip_report_v1`: [`report::act`].
 ///
 /// # Safety
 /// As the header states: `act` and `arguments` readable for their lengths,
@@ -48,7 +48,9 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
     // An open too long for `cap` is answered for its length and not
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
-    let (code, text) = match reports::act(act, arguments, room, &crate::ffi::audit::program) {
+    crate::reports::carried();
+
+    let (code, text) = match report::act(act, arguments, room, &crate::ffi::audit::program) {
         Ok(answer) => (status::OK, answer),
         Err(Unanswered::Refused(refusal)) => (status::INVALID, refusal),
         Err(Unanswered::Failed(failure)) => (status::IO, failure),
@@ -115,18 +117,36 @@ mod tests {
         assert_eq!(
             regulation["parameter"]["choices"],
             serde_json::json!(REGULATIONS),
-            "every regulation of Xmip's own a surface offers"
+            "every regulation a surface offers, each a module's, once"
         );
     }
 
-    /// Xmip's own regulations, in the order every surface offers them.
-    const REGULATIONS: [&str; 6] = [
+    /// Every regulation, in the order every surface offers them, each in a
+    /// module of its own (ADR-0072, amendment 2026-12-09).
+    const REGULATIONS: [&str; 23] = [
         "GDPR",
         "PDL",
         "CLOUD Act",
         "e-Evidence",
         "Data Act",
         "AI Act",
+        "FISA 702",
+        "FISA",
+        "Executive Order 12333",
+        "National Security Letters",
+        "Investigatory Powers Act",
+        "National Intelligence Law",
+        "Yarovaya Law",
+        "Assistance and Access Act",
+        "IT Act",
+        "NIS2",
+        "DORA",
+        "eIDAS",
+        "EHDS",
+        "EUCI",
+        "Säkerhetsskyddslagen",
+        "KSF",
+        "Bokföringslagen",
     ];
 
     #[test]
@@ -216,9 +236,8 @@ mod tests {
         };
         assert_eq!(code, status::OK);
         let file = xaudit::audit_store::stated(Some(&*folder)).expect("a file");
-        let query =
-            xaudit::audit_query::AuditQuery::from_pairs([("action", runtime::report::PROBED)])
-                .expect("a query");
+        let query = xaudit::audit_query::AuditQuery::from_pairs([("action", report::PROBED)])
+            .expect("a query");
         let page = xaudit::audit_store::ask(&file, &query).expect("read");
         assert_eq!(
             page.matched, 1,
@@ -259,10 +278,9 @@ mod tests {
     }
 
     /// The Reports reading a cluster's file whole (ADR-0072, amendment
-    /// 2026-12-09), each a module this library carries into the runtime's
-    /// list, are listed after the standard list and open through the export
-    /// on the test cluster's file, for one of its nodes, each with a row at
-    /// least.
+    /// 2026-12-09), each a module this library lists among Xmip's own, are
+    /// listed after the Firewall Report and open through the export on the
+    /// test cluster's file, for one of its nodes, each with a row at least.
     #[test]
     fn the_reports_reading_a_cluster_s_file_whole_open_through_the_export() {
         let folder = file::temporary::Folder::new("operate-report-whole");
@@ -288,8 +306,10 @@ mod tests {
             .flatten()
             .filter_map(|entry| entry["name"].as_str())
             .collect();
+        let firewall = names.iter().position(|name| *name == "Firewall");
+        let at = firewall.expect("the Firewall Report is listed");
         assert_eq!(
-            names[names.len() - 4..],
+            names[at..at + 4],
             ["Firewall", "Security", "Resilience", "Dependency"]
         );
         let cluster = configure::fixture::test_cluster();

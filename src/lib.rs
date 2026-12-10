@@ -5,7 +5,9 @@
 //! operator a surface's table stands for and what this process has published
 //! ([`operator`]); the header's integers for the crates' enums (`wire`); and
 //! the designer's view of `cluster.xmip`, its edits and what an editor
-//! suggests ([`design`]).
+//! suggests ([`design`]); and what the runtime's list of Reports carries
+//! from here, the regulations in modules of their own the Regulation Report
+//! offers among it ([`reports`]).
 //!
 //! Two builds (ADR-0014, amendment 2026-10-14), as the runtime's. The `node`
 //! feature, the default, is every export. The `remote` feature alone is a

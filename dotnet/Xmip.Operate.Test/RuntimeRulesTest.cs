@@ -52,11 +52,11 @@ public sealed class RuntimeRulesTest
     /// <summary>A scope, a candidate, and whether the one holds the other.</summary>
     public static TheoryData<string, string, bool> Containment => new()
     {
-        { Top, $"{Top}/receive/a", true },
+        { Top, $"{Top}/ReceiveLocation/a", true },
         { Top, $"{Top}x", false },
         { "", Top, true },
-        { $"xmip://localhost/{Receiver}", $"{Top}/receive", true },
-        { $"{Top}/receive", Top, false },
+        { $"xmip://localhost/{Receiver}", $"{Top}/ReceiveLocation", true },
+        { $"{Top}/ReceiveLocation", Top, false },
         { $"xmip:///{Wide}/å", $"xmip:///{Wide}/å/ä", true },
     };
 
@@ -87,8 +87,8 @@ public sealed class RuntimeRulesTest
     public void PartsComeBackAsTheSegmentsTopFirst()
     {
         Assert.Equal(
-            [Receiver, "receive", "orders"],
-            Rules.Parts($"xmip://localhost:9000/{Receiver}/receive/orders/"));
+            [Receiver, "ReceiveLocation", "orders"],
+            Rules.Parts($"xmip://localhost:9000/{Receiver}/ReceiveLocation/orders/"));
         Assert.Equal([Wide, "å"], Rules.Parts($"xmip:///{Wide}/å"));
         Assert.Empty(Rules.Parts("xmip:///"));
 
@@ -101,9 +101,10 @@ public sealed class RuntimeRulesTest
     public void TheNodeComesBackBorrowedAndTheStageStatic()
     {
         Assert.Equal(
-            (Wide, "send"), Rules.Node($"xmip://localhost/{Cluster.Name}/node/{Wide}/send/x"));
+            (Wide, "send"),
+            Rules.Node($"xmip://localhost/{Cluster.Name}/node/{Wide}/SendPort/x"));
         Assert.Equal((Receiver, string.Empty), Rules.Node(Node));
-        Assert.Equal((string.Empty, "receive"), Rules.Node($"{Cluster.Scope}/t/receive"));
+        Assert.Equal((string.Empty, "receive"), Rules.Node($"{Cluster.Scope}/t/ReceiveLocation"));
         Assert.Equal((string.Empty, string.Empty), Rules.Node(string.Empty));
     }
 
@@ -251,7 +252,7 @@ public sealed class RuntimeRulesTest
             $"{Node}/capability",
             $"declares receiving; Node capabilities {string.Join(", ", many)}; x");
         Assert.Equal(many, wide?.Capabilities);
-        Assert.Null(Rules.Published($"{Node}/receive", "declares sending"));
+        Assert.Null(Rules.Published($"{Node}/ReceiveLocation", "declares sending"));
 
         DeclaredCapability refused = Rules.Published(
             $"{Cluster.Scope}/node/{Wide}/capability", "declares relay; no Node capability;")!;

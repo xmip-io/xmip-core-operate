@@ -24,7 +24,7 @@ public enum ActOutcome
     Refused,
 }
 
-/// <summary>The outcome a status of <c>xmip_remote_act_v1</c> says, and its
+/// <summary>The outcome a status of <c>xmip_remote_act_v1</c> says of one object, and its
 /// word.</summary>
 public static class ActOutcomes
 {

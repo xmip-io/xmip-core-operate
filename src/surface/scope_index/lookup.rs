@@ -2,6 +2,8 @@
 //! record's place in the publication, for a surface across the C ABI that
 //! keeps the records it read.
 
+use std::borrow::Cow;
+
 use observe::{Count, Counted, Health, HealthRecord};
 
 use super::{Entry, ScopeIndex};
@@ -131,15 +133,49 @@ impl ScopeIndex {
         scopes
     }
 
-    /// The scopes where the stage `stage` begins, in ordinal order,
-    /// borrowed.
+    /// The scopes where the stage `stage` begins, each kind on it beneath a
+    /// node, borrowed: by node in ordinal order, and on a node in the order
+    /// the stage holds its kinds (`node::Stage::kinds`), a Receive Port
+    /// before a Receive Location (ADR-0027, amendment 2026-12-09).
     #[must_use]
     pub fn stage_scopes_borrowed(&self, stage: &str) -> Vec<&str> {
+        let kinds = node::Stage::named(stage).map_or(&[][..], node::Stage::kinds);
+        let order = |scope: &str| {
+            let (node, word) = scope.rsplit_once('/').unwrap_or(("", scope));
+            let kind = node::ArtifactKind::named(word);
+            (
+                node.to_owned(),
+                kinds.iter().position(|one| Some(*one) == kind),
+            )
+        };
         let mut scopes: Vec<&str> = self
             .entries
             .iter()
             .filter(|entry| entry.begins_stage && entry.stage == stage)
             .map(|entry| entry.scope.as_str())
+            .collect();
+        scopes.sort_by_cached_key(|scope| order(scope));
+        scopes
+    }
+
+    /// Every scope of the kind the stage `stage` configures — each Receive
+    /// Location, Subscription or Send Port (`node::Stage::configured`) — in
+    /// ordinal order, borrowed: what a stage's card counts, wherever its
+    /// Port puts it (ADR-0027, amendment 2026-12-09).
+    #[must_use]
+    pub fn configured_borrowed(&self, stage: &str) -> Vec<&str> {
+        let Some(kind) = node::Stage::named(stage).map(node::Stage::configured) else {
+            return Vec::new();
+        };
+        let mut scopes: Vec<&str> = self
+            .entries
+            .iter()
+            .map(|entry| entry.scope.as_str())
+            .filter(|scope| {
+                node::artifact::artifacts(scope)
+                    .last()
+                    .is_some_and(|named| named.kind == kind && named.scope == *scope)
+            })
             .collect();
         scopes.sort_unstable();
         scopes
@@ -157,16 +193,18 @@ impl ScopeIndex {
         nodes
     }
 
-    /// What a person reads `scope` as: a stage by its title, else its
-    /// segment — borrowed from the index, the title, or `scope` itself.
+    /// What a person reads `scope` as (`node::artifact::label`): a kind by
+    /// its title, a name decoded, any other segment as it is — borrowed from
+    /// the index, the title, or `scope` itself, where a name the index does
+    /// not hold is read as its segment holds it.
     #[must_use]
     pub fn label_borrowed<'a>(&'a self, scope: &'a str) -> &'a str {
         match self.entry(scope) {
-            Some(entry) if entry.begins_stage => {
-                node::Stage::named(&entry.label).map_or(entry.label.as_str(), |stage| stage.title())
-            }
             Some(entry) => &entry.label,
-            None => node::Scope::new(scope).segments().last().unwrap_or(scope),
+            None => match node::artifact::label(scope) {
+                Cow::Borrowed(read) => read,
+                Cow::Owned(_) => node::Scope::new(scope).segments().last().unwrap_or(scope),
+            },
         }
     }
 

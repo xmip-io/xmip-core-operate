@@ -54,7 +54,7 @@ public sealed class RuntimeSubscriptionsTest
     [Fact]
     public void ASubscriptionsSendPortsAndADrawnThingsFromAndToCross()
     {
-        string location = $"{Node}/receive/In";
+        string location = $"{Node}/ReceiveLocation/In";
         string text =
             $"node = \"{Cluster.Scope}\"\n"
             + $"[[records]]\nscope = \"{location}\"\nstate = \"fine\"\n"

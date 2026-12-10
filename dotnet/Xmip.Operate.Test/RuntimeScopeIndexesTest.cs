@@ -17,8 +17,8 @@ public sealed class RuntimeScopeIndexesTest
     // The test cluster's first node, and a Location received on and a Port
     // sent from there.
     private static readonly string Node = Cluster.NodeScope(0);
-    private static readonly string Received = $"{Node}/receive/tcp";
-    private static readonly string Sent = $"{Node}/send/out";
+    private static readonly string Received = $"{Node}/ReceiveLocation/tcp";
+    private static readonly string Sent = $"{Node}/SendPort/out";
 
     private static readonly DateTimeOffset Seen = new(2026, 9, 11, 12, 0, 0, TimeSpan.Zero);
 
@@ -50,7 +50,8 @@ public sealed class RuntimeScopeIndexesTest
         Assert.Null(node.Sums[0]);
         Assert.Null(Indexes.Placed(index, TestCluster.ReadOther().Scope));
         Assert.Equal(
-            ["send", "receive"], Indexes.Children(index, node.Scope).Select(child => child.Label));
+            ["Send Port", "Receive Location"],
+            Indexes.Children(index, node.Scope).Select(child => child.Label));
 
         (ulong revision, int leaves, int scopes, DateTimeOffset? observed, string source) =
             Indexes.Facts(index);
@@ -65,16 +66,17 @@ public sealed class RuntimeScopeIndexesTest
         using ScopeIndexHandle index = Built();
 
         Assert.Equal(
-            [$"{Node}/send"],
+            [$"{Node}/SendPort"],
             Indexes.List(index, OperateAbi.ScopeListStageScopes, "send"));
         Assert.Equal(
             [Cluster.Name], Indexes.List(index, OperateAbi.ScopeListNodes, string.Empty));
         Assert.Equal([Sent], Indexes.List(index, OperateAbi.ScopeListMatching, "*/out"));
-        Assert.Equal("Send", Indexes.Label(index, $"{Node}/send"));
+        Assert.Equal([Sent], Indexes.List(index, OperateAbi.ScopeListConfigured, "send"));
+        Assert.Equal("Send Port", Indexes.Label(index, $"{Node}/SendPort"));
         Assert.Equal(1, Indexes.WorstAtStage(index, "send"));
         Assert.Equal(3UL, Indexes.Measure(index, Received, Counted.Messages, Seen)!.Value);
         Assert.True(
-            Indexes.Select(index, $"{Cluster.Scope}/node/*/send", "SRC", out string chosen));
+            Indexes.Select(index, $"{Cluster.Scope}/node/*/SendPort", "SRC", out string chosen));
         Assert.Contains("\"patterned\":true", chosen, StringComparison.Ordinal);
         Assert.False(Indexes.Select(index, $"{Cluster.Scope}/none*", "SRC", out string refused));
         Assert.StartsWith("REFUSED  no scope matches", refused, StringComparison.Ordinal);
@@ -84,10 +86,10 @@ public sealed class RuntimeScopeIndexesTest
     [Fact]
     public void ARelativeAndASumAreTheTreesRules()
     {
-        Assert.Equal($"{Node}/send", Indexes.Relative(Sent, OperateAbi.ScopeRelativeParent));
+        Assert.Equal($"{Node}/SendPort", Indexes.Relative(Sent, OperateAbi.ScopeRelativeParent));
         Assert.Equal(Node, Indexes.Relative(Sent, OperateAbi.ScopeRelativeNodeScope));
         Assert.Equal(
-            $"node/{Cluster.Nodes[0]}/send/out",
+            $"node/{Cluster.Nodes[0]}/SendPort/out",
             Indexes.Relative(Sent, OperateAbi.ScopeRelativeName));
 
         XmipFigures sum = Indexes.Sum(

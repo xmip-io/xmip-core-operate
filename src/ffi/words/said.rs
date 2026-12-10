@@ -9,7 +9,6 @@ use abi::boundaries::Boundaries;
 use abi::ffi::{Str, status};
 use abi::operate::words::{self, phrase};
 use abi::status_meaning::StatusMeaning;
-use observe::Act;
 
 use crate::ffi::text::borrow;
 use crate::surface::acted::ActOutcome;
@@ -30,26 +29,6 @@ pub unsafe extern "C" fn xmip_phrase_v1(which: i32, out: *mut Str) -> i32 {
         };
         // SAFETY: `out` is writable per the contract.
         unsafe { out.write(borrow(said)) };
-        status::OK
-    })
-}
-
-/// `xmip_act_word_v1`: the word the act `which` (`XMIP_ACT_*`, in
-/// `observe::Act`'s order) crosses to a node as.
-///
-/// # Safety
-/// `out` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_act_word_v1(which: i32, out: *mut Str) -> i32 {
-    abi::guarded(status::PANIC, || {
-        let named = usize::try_from(which)
-            .ok()
-            .and_then(|at| Act::ALL.get(at).copied());
-        let Some(named) = named else {
-            return status::INVALID;
-        };
-        // SAFETY: `out` is writable per the contract.
-        unsafe { out.write(borrow(named.word())) };
         status::OK
     })
 }
@@ -125,7 +104,6 @@ pub unsafe extern "C" fn xmip_boundaries_v1(out: *mut words::Boundaries) -> i32 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use abi::operate::words::act;
 
     pub(crate) fn text(said: Str) -> String {
         // SAFETY: the export lent `len` readable bytes.
@@ -136,7 +114,6 @@ pub(crate) mod tests {
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
         let _: words::WordFn = xmip_phrase_v1;
-        let _: words::WordFn = xmip_act_word_v1;
         let _: words::ActOutcomeFn = xmip_act_outcome_v1;
         let _: words::StatusMeaningFn = xmip_status_meaning_v1;
         let _: words::BoundariesFn = xmip_boundaries_v1;
@@ -157,9 +134,6 @@ pub(crate) mod tests {
             unsafe { xmip_phrase_v1(99, &raw mut said) },
             status::INVALID
         );
-        // SAFETY: as above.
-        assert_eq!(unsafe { xmip_act_word_v1(act::DISMISS, &raw mut said) }, 0);
-        assert_eq!(text(said), "dismiss");
 
         let mut outcome = -1;
         // SAFETY: a writable number and string.

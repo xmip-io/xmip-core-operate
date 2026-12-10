@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
@@ -20,7 +19,7 @@ public sealed record SurfaceReading(
 /// act. Any thread may call it at once; disposing it waits for every call in
 /// flight, then releases the surface and ends its follow.
 /// </summary>
-public sealed class SurfaceNode : IDisposable
+public sealed partial class SurfaceNode : IDisposable
 {
     private readonly SurfaceCalls calls;
     private readonly nint handle;
@@ -58,18 +57,16 @@ public sealed class SurfaceNode : IDisposable
         }
     }
 
-    /// <summary>How it stands, nothing asked of a node: whether its node
-    /// answered when last asked — a snapshot, whether its file is there — why
-    /// not, and whether it follows the cluster's view its node gathers.</summary>
-    public (bool Connected, string Reason, bool Gathers) Standing()
+    /// <summary>How it stands, nothing asked of a node
+    /// (<see cref="SurfaceStanding"/>).</summary>
+    public SurfaceStanding Standing()
     {
         JsonElement said = Asked(() => calls.Standing(handle, out string text) == 0
             ? text
             : throw Refused(text));
-        return (
-            said.GetProperty("connected").GetBoolean(),
-            Text(said, "reason"),
-            said.GetProperty("gathers").GetBoolean());
+        return new SurfaceStanding(
+            said.GetProperty("connected").GetBoolean(), Text(said, "reason"),
+            said.GetProperty("gathers").GetBoolean(), Text(said, "declines"));
     }
 
     /// <summary>Whether it answers now: a node that answers, a snapshot whose
@@ -190,109 +187,6 @@ public sealed class SurfaceNode : IDisposable
         {
             Exit();
         }
-    }
-
-    /// <summary>An act on the <paramref name="noun"/> called
-    /// <paramref name="target"/> of the node at <paramref name="node"/>, in
-    /// the runtime's words, as <paramref name="caller"/>: what came of it,
-    /// XMIP_ACTED_*, and the node's sentence.</summary>
-    public (int Outcome, string Said) Act(
-        HeldCaller? caller, string node, string noun, string target, string act)
-    {
-        string asked = new JsonObject
-        {
-            ["node"] = node,
-            ["noun"] = noun,
-            ["target"] = target,
-            ["act"] = act,
-        }.ToJsonString();
-        JsonElement said = Asked(() => calls.Act(
-            handle, caller?.Handle ?? 0, asked, out string text) == 0 ? text : throw Refused(text));
-        return (said.GetProperty("outcome").GetInt32(), Text(said, "said"));
-    }
-
-    /// <summary>An act on the failed Message of <paramref name="journey"/> at
-    /// <paramref name="scope"/>, asked of the node the scope is on, as
-    /// <paramref name="caller"/>: the node, the outcome and the sentence.</summary>
-    public (string Node, int Outcome, string Said) ActMessage(
-        HeldCaller? caller, string scope, string journey, string act)
-    {
-        string asked = new JsonObject
-        {
-            ["scope"] = scope,
-            ["journey"] = journey,
-            ["act"] = act,
-        }.ToJsonString();
-        JsonElement said = Asked(() => calls.ActMessage(
-            handle, caller?.Handle ?? 0, asked, out string text) == 0 ? text : throw Refused(text));
-        return (Text(said, "node"), said.GetProperty("outcome").GetInt32(), Text(said, "said"));
-    }
-
-    /// <summary>Pause or resume <paramref name="scope"/>, the action
-    /// <c>pause</c> or <c>resume</c>, as <paramref name="who"/>.</summary>
-    public (bool Applied, string Result) Control(string scope, string action, string who)
-    {
-        string asked = new JsonObject
-        {
-            ["scope"] = scope,
-            ["action"] = action,
-            ["who"] = who,
-        }.ToJsonString();
-        JsonElement said = Asked(() => calls.Control(handle, asked, out string text) == 0
-            ? text
-            : throw Refused(text));
-        return (said.GetProperty("applied").GetBoolean(), Text(said, "result"));
-    }
-
-    /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,
-    /// each Port's page from <paramref name="from"/>, at most
-    /// <paramref name="most"/>: section 16's JSON with <c>listed</c> and
-    /// <c>failure</c>.</summary>
-    public string Failed(string scope, ulong from, uint most)
-    {
-        string asked = new JsonObject
-        {
-            ["scope"] = scope,
-            ["from"] = from,
-            ["most"] = most,
-        }.ToJsonString();
-        return Within(() => calls.Failed(handle, asked, out string text) == 0
-            ? text
-            : throw Refused(text));
-    }
-
-    /// <summary>The secrets the node at <paramref name="node"/> keeps, as
-    /// <paramref name="caller"/>: true with their JSON, false with why not.</summary>
-    public bool Secrets(HeldCaller? caller, string node, out string said)
-    {
-        string text = string.Empty;
-        int status = 0;
-        _ = Within(() =>
-        {
-            status = calls.Secrets(handle, caller?.Handle ?? 0, node, out text);
-            return text;
-        });
-        said = text;
-        return status == 0;
-    }
-
-    /// <summary>Set the secret <paramref name="name"/> of <paramref name="kind"/>
-    /// to <paramref name="value"/> through the node at <paramref name="node"/>,
-    /// as <paramref name="caller"/>: whether it was set, and the sentence.</summary>
-    public (bool Applied, string Result) SetSecret(
-        HeldCaller? caller, string node, string name, string kind, string value)
-    {
-        string asked = new JsonObject
-        {
-            ["node"] = node,
-            ["name"] = name,
-            ["kind"] = kind,
-        }.ToJsonString();
-        JsonElement said = Asked(() => calls.SetSecret(
-            handle, caller?.Handle ?? 0, asked, value, out string text) == 0
-            ? text
-            : throw Refused(text));
-        return (said.GetProperty("applied").GetBoolean(), Text(said, "result"));
     }
 
     /// <summary>A surface nobody disposed is released when it is collected.</summary>

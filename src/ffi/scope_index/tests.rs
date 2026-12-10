@@ -28,17 +28,18 @@ fn the_exports_have_the_shapes_the_header_declares() {
     let _: header::FiguresSumFn = xmip_figures_sum_v1;
 }
 
-// The test cluster's first node, its receive Location and its Send Location.
+// The test cluster's first node, its Receive Location and its Send Port,
+// each by kind and name (ADR-0027, amendment 2026-12-09).
 fn node() -> String {
     configure::fixture::test_cluster().node_scope(0)
 }
 
 fn received() -> String {
-    format!("{}/receive/tcp", node())
+    format!("{}/ReceiveLocation/tcp", node())
 }
 
 fn sent() -> String {
-    format!("{}/send/out", node())
+    format!("{}/SendPort/out", node())
 }
 
 fn text(value: Str) -> String {
@@ -137,7 +138,11 @@ fn a_built_index_answers_a_scope_by_its_records_places() {
     assert_eq!((code, count), (status::OK, 2));
     // SAFETY: two were written.
     let first = unsafe { children[0].assume_init() };
-    assert_eq!(text(first.label), "send", "the worst first");
+    assert_eq!(
+        text(first.label),
+        "Send Port",
+        "the worst first, by its kind"
+    );
     assert_eq!(text(first.stage), "send");
     assert_eq!(first.begins_stage, 1);
 
@@ -190,8 +195,23 @@ fn an_index_lists_labels_measures_and_selects() {
         )
     };
     assert_eq!((code, count), (status::OK, 1));
-    assert_eq!(text(listed[0]), format!("{at}/send"));
-    let pattern = format!("{cluster}/node/*/send/*");
+    assert_eq!(text(listed[0]), format!("{at}/SendPort"));
+    // SAFETY: as above.
+    let configured = unsafe {
+        xmip_scope_index_list_v1(
+            index,
+            list::CONFIGURED,
+            borrow("send"),
+            listed.as_mut_ptr(),
+            4,
+            &raw mut count,
+        )
+    };
+    assert_eq!(
+        (configured, count, text(listed[0])),
+        (status::OK, 1, sent.clone())
+    );
+    let pattern = format!("{cluster}/node/*/SendPort/*");
     // SAFETY: as above.
     let matching = unsafe {
         xmip_scope_index_list_v1(
@@ -205,14 +225,14 @@ fn an_index_lists_labels_measures_and_selects() {
     };
     assert_eq!((matching, count, text(listed[0])), (status::OK, 1, sent));
 
-    let stage = format!("{at}/send");
+    let stage = format!("{at}/SendPort");
     let mut label = Str::empty();
     // SAFETY: a live handle; `label` is writable.
     assert_eq!(
         unsafe { xmip_scope_index_label_v1(index, borrow(&stage), &raw mut label) },
         status::OK
     );
-    assert_eq!(text(label), "Send");
+    assert_eq!(text(label), "Send Port");
 
     let mut place = 0;
     // SAFETY: as above.
@@ -335,12 +355,12 @@ fn a_scope_s_relatives_and_figures_summed_are_the_tree_s() {
     };
     let test = configure::fixture::test_cluster();
     let (at, sent) = (node(), sent());
-    assert_eq!(ask(&sent, relative::PARENT), format!("{at}/send"));
+    assert_eq!(ask(&sent, relative::PARENT), format!("{at}/SendPort"));
     assert_eq!(ask(&test.scope(), relative::PARENT), "xmip:///");
     assert_eq!(ask(&sent, relative::NODE_SCOPE), at);
     assert_eq!(
         ask(&sent, relative::NAME),
-        format!("node/{}/send/out", test.node(0).name)
+        format!("node/{}/SendPort/out", test.node(0).name)
     );
 
     let parts = [

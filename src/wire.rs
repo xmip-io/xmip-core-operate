@@ -81,6 +81,9 @@ pub(crate) const fn wire_counted(value: Counted) -> i32 {
         Counted::Waited => counted::WAITED_MS,
         Counted::Sync => counted::SYNC_US,
         Counted::Room => counted::ROOM_BYTES,
+        Counted::Latency => counted::LATENCY_US,
+        Counted::Stored => counted::STORED_BYTES,
+        Counted::Growth => counted::GROWTH_BYTES_PER_HOUR,
     }
 }
 
@@ -316,16 +319,29 @@ mod tests {
         assert_eq!(from_wire_counted(counted::FAILED), Some(Counted::Failed));
         assert_eq!(from_wire_counted(counted::THREADS), Some(Counted::Threads));
         assert_eq!(from_wire_counted(counted::ROOM_BYTES), Some(Counted::Room));
+        assert_eq!(
+            from_wire_counted(counted::LATENCY_US),
+            Some(Counted::Latency)
+        );
+        assert_eq!(
+            from_wire_counted(counted::STORED_BYTES),
+            Some(Counted::Stored)
+        );
+        assert_eq!(
+            from_wire_counted(counted::GROWTH_BYTES_PER_HOUR),
+            Some(Counted::Growth)
+        );
         assert_eq!(from_wire_counted(0), None);
-        assert_eq!(from_wire_counted(17), None);
+        assert_eq!(from_wire_counted(20), None);
     }
 
     #[test]
     fn every_counted_thing_crosses_as_the_header_numbers_it_in_observe_s_order() {
         // The header numbers every kind from one, in the order observe lists
-        // them: the six counts, then the pressure on what a node bounds.
+        // them: the six counts, the pressure on what a node bounds, then the
+        // latency and the storage a node measures of itself.
         let numbers: Vec<i32> = Counted::ALL.into_iter().map(wire_counted).collect();
-        assert_eq!(numbers, (1..=16).collect::<Vec<i32>>());
+        assert_eq!(numbers, (1..=19).collect::<Vec<i32>>());
         let pressure: Vec<i32> = Counted::PRESSURE.into_iter().map(wire_counted).collect();
         assert_eq!(
             pressure,

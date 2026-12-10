@@ -67,7 +67,7 @@ public sealed class RuntimeEventsTest
             Type = "se.xmip.receive.failure",
             Action = EventAction.Receive,
             Outcome = EventOutcome.Failure,
-            Scope = audited.Node + "/receive/orders",
+            Scope = audited.Node + "/ReceiveLocation/orders",
             Journey = "0198a3c4-0000-7000-8000-000000000001",
             Endpoint = "tcp://0.0.0.0:5000",
             Artifact = "orders",

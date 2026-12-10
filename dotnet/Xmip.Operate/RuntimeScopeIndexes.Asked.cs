@@ -27,9 +27,11 @@ public sealed partial class RuntimeScopeIndexes
     /// <summary>One of the index's lists, in ordinal order: where the stage
     /// <paramref name="argument"/> begins
     /// (<see cref="OperateAbi.ScopeListStageScopes"/>), the names beneath the
-    /// root (<see cref="OperateAbi.ScopeListNodes"/>), or what the pattern
+    /// root (<see cref="OperateAbi.ScopeListNodes"/>), what the pattern
     /// <paramref name="argument"/> matches
-    /// (<see cref="OperateAbi.ScopeListMatching"/>).</summary>
+    /// (<see cref="OperateAbi.ScopeListMatching"/>), or each scope of the kind
+    /// configured at the stage <paramref name="argument"/>
+    /// (<see cref="OperateAbi.ScopeListConfigured"/>).</summary>
     public IReadOnlyList<string> List(ScopeIndexHandle index, uint which, string argument)
     {
         ArgumentNullException.ThrowIfNull(index);

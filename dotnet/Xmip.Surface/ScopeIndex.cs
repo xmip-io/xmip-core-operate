@@ -27,6 +27,9 @@ public sealed class ScopeIndex
     private readonly ConcurrentDictionary<string, IReadOnlyList<string>> stages =
         new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> labels = new(StringComparer.Ordinal);
+
+    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> configured =
+        new(StringComparer.Ordinal);
     private IReadOnlyList<string>? nodes;
     private IReadOnlyList<NodeCapability>? declared;
 
@@ -187,19 +190,33 @@ public sealed class ScopeIndex
         ]);
     }
 
-    /// <summary>Every scope where a stage begins, ordinal: each node's
-    /// <c>receive</c> for <c>receive</c>, what a stage card sums.</summary>
+    /// <summary>Every scope where a stage begins: each kind on it beneath a
+    /// node — <c>&lt;node&gt;/ReceivePort</c> and
+    /// <c>&lt;node&gt;/ReceiveLocation</c> for <c>receive</c>, by node in
+    /// ordinal order and on a node in the order the stage holds its kinds —
+    /// what a stage card sums (ADR-0027, amendment 2026-12-09).</summary>
     public IReadOnlyList<string> StageScopes(string stage)
     {
         return stages.GetOrAdd(
             stage, word => Runtime.List(handle, OperateAbi.ScopeListStageScopes, word));
     }
 
+    /// <summary>Every scope of the kind configured at a stage, ordinal: each
+    /// Receive Location for <c>receive</c>, each Subscription for
+    /// <c>process</c>, each Send Port for <c>send</c>, on every node — what a
+    /// stage card counts as configured (<c>node::Stage::configured</c>;
+    /// ADR-0027, amendment 2026-12-09).</summary>
+    public IReadOnlyList<string> Configured(string stage)
+    {
+        return configured.GetOrAdd(
+            stage, word => Runtime.List(handle, OperateAbi.ScopeListConfigured, word));
+    }
+
     /// <summary>
     /// What a person reads a scope's own segment as, on every surface that
-    /// shows it — a crumb, a drill row, a configuration row: a scope where a
-    /// stage begins by the stage's title, the Work Process, and any other by
-    /// its segment.
+    /// shows it — a crumb, a drill row, a configuration row: a kind by its
+    /// title, Receive Port, a name decoded, as configured, and any other
+    /// segment as it is (ADR-0027, amendment 2026-12-09).
     /// </summary>
     public string Label(string scope)
     {

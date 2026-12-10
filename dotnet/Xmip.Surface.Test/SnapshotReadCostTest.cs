@@ -17,7 +17,8 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class SnapshotReadCostTest(ITestOutputHelper output) : IDisposable
 {
-    private const int Records = 11_504;
+    /// <summary>How many records <see cref="Publication"/> writes.</summary>
+    internal const int Records = 11_504;
 
     private const int Drawn = 176;
 
@@ -140,10 +141,11 @@ public sealed class SnapshotReadCostTest(ITestOutputHelper output) : IDisposable
         return taken[taken.Length / 2];
     }
 
-    // A publication of a System Tests cluster's size and shape, over the test
-    // cluster's names: its records, counts, run and topology, the round said
-    // in the run's stress so a reader can tell which it read.
-    private static string Publication(int round)
+    /// <summary>A publication of a System Tests cluster's size and shape, over
+    /// the test cluster's names: its records, counts, run and topology, the
+    /// round said in the run's stress so a reader can tell which it read; a
+    /// node serves it too (LocalAnswerCostTest).</summary>
+    internal static string Publication(int round)
     {
         TestCluster cluster = TestCluster.Read();
         string[] moods = ["fine", "stressed", "done", "paused", "holding"];

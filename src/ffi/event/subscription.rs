@@ -15,7 +15,9 @@ use abi::ffi::Str;
 use abi::ffi::status;
 use abi::operate::publication::Publication as Handle;
 #[cfg(feature = "node")]
-use observe::Noun;
+use action::ActionId;
+#[cfg(feature = "node")]
+use action::EVENT_SUBSCRIPTION;
 use observe::{EventSubscription, PauseState, Unheard};
 use serde_json::{Value, json};
 #[cfg(feature = "node")]
@@ -92,7 +94,9 @@ unsafe fn event_subscriptions(node: Str, out: *mut u8, cap: usize, out_len: *mut
     status::OK
 }
 
-/// `xcluster::delivery::hub::Hub::act` on the process's hub, forwarded.
+/// `xcluster::delivery::hub::Hub::act` on the process's hub, forwarded: the
+/// Event subscription type's action `action` (section 30; ADR-0052,
+/// amendment 2026-12-09), by its typed identifier.
 ///
 /// # Safety
 /// Every `Str` points at its stated length of readable bytes; `said` has room
@@ -101,7 +105,7 @@ unsafe fn event_subscriptions(node: Str, out: *mut u8, cap: usize, out_len: *mut
 #[cfg(feature = "node")]
 pub unsafe extern "C" fn xmip_event_subscription_act_v1(
     id: u64,
-    act: Str,
+    action: u32,
     who: Str,
     said: *mut u8,
     said_cap: usize,
@@ -109,7 +113,7 @@ pub unsafe extern "C" fn xmip_event_subscription_act_v1(
 ) -> i32 {
     // SAFETY: the caller's contract is this export's, passed on whole.
     abi::guarded(status::PANIC, || unsafe {
-        event_subscription_act(id, act, who, said, said_cap, said_len)
+        event_subscription_act(id, action, who, said, said_cap, said_len)
     })
 }
 
@@ -117,17 +121,21 @@ pub unsafe extern "C" fn xmip_event_subscription_act_v1(
 #[cfg(feature = "node")]
 unsafe fn event_subscription_act(
     id: u64,
-    act: Str,
+    action: u32,
     who: Str,
     said: *mut u8,
     said_cap: usize,
     said_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller upholds the header's contract on both.
-    let (Some(act), Some(who)) = (unsafe { (scope_text(act), scope_text(who)) }) else {
+    // SAFETY: the caller upholds the header's contract.
+    let Some(who) = (unsafe { scope_text(who) }) else {
         return status::MALFORMED;
     };
-    let (code, sentence) = match Noun::EventSubscription.act(act) {
+    let declared = ActionId::from_wire(action)
+        .declared()
+        .filter(|(of, _)| of.number == EVENT_SUBSCRIPTION.number)
+        .and_then(|(_, declared)| declared.act);
+    let (code, sentence) = match declared.ok_or_else(|| refused_action(action)) {
         Err(refused) => (status::INVALID, refused),
         Ok(act) => match Hub::process().act(id, act, who) {
             Ok(done) => (status::OK, done),
@@ -138,6 +146,21 @@ unsafe fn event_subscription_act(
     // SAFETY: `said` and `said_len` per the contract.
     unsafe { refuse(&sentence, said, said_cap, said_len) };
     code
+}
+
+/// Why `action` is no action an Event subscription takes, naming its own.
+#[cfg(feature = "node")]
+fn refused_action(action: u32) -> String {
+    let named: Vec<&str> = EVENT_SUBSCRIPTION
+        .actions
+        .iter()
+        .map(|one| one.name)
+        .collect();
+    format!(
+        "REFUSED: {action} is no action on {}; its actions are {}",
+        EVENT_SUBSCRIPTION.called,
+        named.join(", ")
+    )
 }
 
 /// What a read publication carries of Event subscriptions.
@@ -201,14 +224,14 @@ mod tests {
         )
     }
 
-    fn act(id: u64, word: &str) -> (i32, String) {
+    fn act(id: u64, action: u32) -> (i32, String) {
         let mut buffer = vec![0u8; 1024];
         let mut length = 0usize;
         // SAFETY: every pointer is this test's own, alive for the call.
         let code = unsafe {
             xmip_event_subscription_act_v1(
                 id,
-                borrow(word),
+                action,
                 borrow("alice"),
                 buffer.as_mut_ptr(),
                 buffer.len(),
@@ -269,15 +292,16 @@ mod tests {
             "the name the Party was declared with"
         );
 
-        assert_eq!(act(id, "pause").0, status::OK);
+        let [pause, resume, remove] = [0, 1, 2].map(|n| EVENT_SUBSCRIPTION.actions[n].id.wire());
+        assert_eq!(act(id, pause).0, status::OK);
         assert_eq!(find().expect("listed")["state"], "paused");
-        assert_eq!(act(id, "resume").0, status::OK);
-        let (code, refusal) = act(id, "sulk");
+        assert_eq!(act(id, resume).0, status::OK);
+        let (code, refusal) = act(id, 0x0004_0063);
         assert_eq!(code, status::INVALID);
-        assert!(refusal.contains("pause, resume, remove"), "{refusal}");
-        assert_eq!(act(id, "remove").0, status::OK);
+        assert!(refusal.contains("Pause, Resume, Remove"), "{refusal}");
+        assert_eq!(act(id, remove).0, status::OK);
         assert!(find().is_none());
-        let (code, refusal) = act(id, "pause");
+        let (code, refusal) = act(id, pause);
         assert_eq!(code, status::NOT_FOUND);
         assert!(refusal.starts_with("REFUSED"), "{refusal}");
         drop(subscription);

@@ -89,9 +89,9 @@ public sealed class RuntimeReportsTest
     }
 
     [Fact]
-    public void AQuestTakingNoParameterCrossesWithItsColumnsEachRowAMemberAColumn()
+    public void AQuestTakingNoParameterAnswersInTheOneShapeEveryRowNamedWithItsDetail()
     {
-        using TestFolder directory = new("operate-reports-columns");
+        using TestFolder directory = new("operate-reports-crossings");
         TestCluster cluster = TestCluster.Read();
 
         using JsonDocument list = JsonDocument.Parse(Reports.Ask(
@@ -112,15 +112,15 @@ public sealed class RuntimeReportsTest
         using JsonDocument probed =
             JsonDocument.Parse(Reports.Ask("open", arguments.ToJsonString()));
         JsonElement root = probed.RootElement;
-        string[] keys = [.. root.GetProperty("columns").EnumerateArray()
-            .Select(column => column.GetProperty("key").GetString()!)];
         JsonElement[] rows = [.. root.GetProperty("rows").EnumerateArray()];
+        string[] members = ["name", "detail", "state"];
 
-        Assert.NotEmpty(keys);
+        Assert.NotEmpty(root.GetProperty("detail").GetString()!);
         Assert.NotEmpty(rows);
         Assert.False(root.TryGetProperty("parameter", out _));
-        Assert.All(
-            rows, row => Assert.All(keys, key => Assert.True(row.TryGetProperty(key, out _))));
+        Assert.All(rows, row => Assert.All(
+            members,
+            member => Assert.Equal(JsonValueKind.String, row.GetProperty(member).ValueKind)));
     }
 
     [Fact]

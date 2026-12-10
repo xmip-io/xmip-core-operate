@@ -1,4 +1,4 @@
-//! An Xmip Application's routes as a graph, the model the designer's Route
+//! A Xmip Application's routes as a graph, the model the designer's Route
 //! view draws (ADR-0064): what is there, what connects to what, and what a
 //! Subscription may be connected to.
 //!

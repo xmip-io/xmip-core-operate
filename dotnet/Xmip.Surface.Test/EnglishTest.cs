@@ -41,8 +41,8 @@ public sealed class EnglishTest
     [Fact]
     public void TheRollupSaysNothingRecordedForNothing()
     {
-        HealthRecord fine = new($"{Node}/send/a", HealthState.Fine, 0, "", Now);
-        HealthRecord done = new($"{Node}/send/b", HealthState.Done, 9, "", Now);
+        HealthRecord fine = new($"{Node}/SendPort/a", HealthState.Fine, 0, "", Now);
+        HealthRecord done = new($"{Node}/SendPort/b", HealthState.Done, 9, "", Now);
 
         Assert.Equal("nothing recorded", English.Rollup([]));
         Assert.Equal("fine", English.Rollup([fine]));

@@ -8,9 +8,9 @@ namespace Xmip.Surface.Test;
 /// carries — each entry's gate verdicts, promoted properties and declines in
 /// the order written — and declines the Replay, which is asked at a node's
 /// door (ADR-0014, amendment 2026-11-13); the one query drills, filters and
-/// sorts; Replay is the one act and a word the runtime takes; and a Replay
-/// from elsewhere passes the one role check, taken as the proven caller and
-/// never the name given (ADR-0009, amendment 2026-10-03).
+/// sorts; Replay is a Message's action, applying where it has no Journey;
+/// and a Replay from elsewhere passes the one role check, taken as the
+/// proven caller and never the name given (ADR-0009, amendment 2026-10-03).
 /// </summary>
 public sealed class DeadMessageSurfaceTest : IDisposable
 {
@@ -26,6 +26,9 @@ public sealed class DeadMessageSurfaceTest : IDisposable
     private static readonly string Receiver = Cluster.WithRole("receiving");
     private static readonly string Processor = Cluster.WithRole("work-processing");
     private static readonly string Receiving = $"{Cluster.Scope}/node/{Receiver}";
+
+    // A Message's Replay, by the identifier the runtime declares.
+    private static uint Replay => TestActions.Of(ObjectTypeNumber.Message, "replay");
 
     private readonly TestFolder scratch = new("dead");
 
@@ -49,12 +52,12 @@ public sealed class DeadMessageSurfaceTest : IDisposable
             [new("structured", "MessageType is Invoice, not json"), new("edi", "paused")],
             invoice.Declines);
 
-        DeadMessageOperation declined =
-            surface.Act(invoice, DeadMessageAct.Replay, "alice", caller: null);
+        ObjectActed declined = Assert.Single(
+            surface.Act(Replay, [invoice], "alice", caller: null));
 
         Assert.False(declined.Applied);
         Assert.Equal(ActOutcome.Refused, declined.Outcome);
-        Assert.Equal(SnapshotOperator.NotActed, declined.Result);
+        Assert.Equal(SnapshotOperator.NotActed, declined.Said);
     }
 
     [Fact]
@@ -85,10 +88,21 @@ public sealed class DeadMessageSurfaceTest : IDisposable
     }
 
     [Fact]
-    public void ReplayIsTheOneActAndAWordTheRuntimeTakes()
+    public void ReplayIsAMessagesActionAndAppliesWhereItHasNoJourney()
     {
-        Assert.Equal(["Replay"], Enum.GetNames<DeadMessageAct>());
-        Assert.Equal("replay", DeadMessageOperation.Word(DeadMessageAct.Replay));
+        ObjectType message = RuntimeLibrary.Rules.Actions.Of(ObjectTypeNumber.Message)
+            ?? throw new InvalidOperationException("the runtime declares no Message");
+        Assert.Contains(
+            message.Actions,
+            action => action.Word == "replay" && action.Kind == ActionKind.Act);
+
+        DeadMessageRecord kept = Over().DeadMessages().DeadMessages[0];
+        Assert.Equal(
+            (ObjectTypeNumber.Message, kept.Message, ObjectState.NoJourney),
+            (kept.TypeNumber, kept.Target, kept.State));
+        ActionPreview preview = RuntimeLibrary.Rules.Actions.Preview(Replay, [kept]);
+        Assert.Equal(1, preview.Acts);
+        Assert.True(Assert.Single(preview.Objects).Applies);
         Assert.Empty(RuntimeLibrary.Rules.DeadMessages.Standing(Receiving).DeadMessages);
     }
 
@@ -99,27 +113,27 @@ public sealed class DeadMessageSurfaceTest : IDisposable
         SnapshotOperator inner = Over();
         DeadMessageRecord kept = inner.DeadMessages().DeadMessages[0];
 
-        DeadMessageOperation observed = new GatedOperator(
+        ObjectActed observed = new GatedOperator(
                 inner, new RoleContext(Role.Observer, RoleAssignment.ProcessCaller()), audit)
-            .Act(kept, DeadMessageAct.Replay, Claimed, caller: null);
-        DeadMessageOperation unproven = new GatedOperator(
+            .Act(Replay, [kept], Claimed, caller: null)[0];
+        ObjectActed unproven = new GatedOperator(
                 inner, new RoleContext(Role.Operator, null), audit)
-            .Act(kept, DeadMessageAct.Replay, Claimed, caller: null);
+            .Act(Replay, [kept], Claimed, caller: null)[0];
 
         Assert.All([observed, unproven], refused =>
         {
             Assert.False(refused.Applied);
-            Assert.StartsWith("REFUSED. ", refused.Result, StringComparison.Ordinal);
+            Assert.StartsWith("REFUSED. ", refused.Said, StringComparison.Ordinal);
         });
 
         // Admitted, the act reaches the surface beneath the gate - a
         // snapshot, which declines it in its own words - as the proven
         // caller, audited so.
-        DeadMessageOperation taken = new GatedOperator(
+        ObjectActed taken = new GatedOperator(
                 inner, new RoleContext(Role.Operator, RoleAssignment.ProcessCaller()), audit)
-            .Act(kept, DeadMessageAct.Replay, Claimed, caller: null);
+            .Act(Replay, [kept], Claimed, caller: null)[0];
 
-        Assert.Equal(SnapshotOperator.NotActed, taken.Result);
+        Assert.Equal(SnapshotOperator.NotActed, taken.Said);
         IReadOnlyList<AuditEntry> audited = audit
             .Read(new AuditQuery { Order = "ascending" }).Records;
         Assert.Contains(audited, record => record.Message?.StartsWith(

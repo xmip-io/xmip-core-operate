@@ -45,9 +45,13 @@ public sealed class DrillTest
         IOperatorSurface surface = new SnapshotOperator(Fixture);
         ScopeIndex index = surface.Index();
 
-        Assert.Equal([$"{Receiving}/receive"], index.StageScopes("receive"));
+        // Each artifact by kind and name: the stage begins at each kind on it,
+        // read by the kind's title, and its card counts the kind it configures
+        // (ADR-0027, amendment 2026-12-09).
+        Assert.Equal([$"{Receiving}/ReceiveLocation"], index.StageScopes("receive"));
+        Assert.Equal("Receive Location", index.Label($"{Receiving}/ReceiveLocation"));
         Assert.Equal(
-            [$"{Receiving}/receive/file", $"{Receiving}/receive/tcp"],
+            [$"{Receiving}/ReceiveLocation/file", $"{Receiving}/ReceiveLocation/tcp"],
             surface.Locations("receive"));
         Assert.Equal(2, surface.Locations("send").Count);
         Assert.Equal(6UL, surface.Stage("receive").Streams);
@@ -67,16 +71,17 @@ public sealed class DrillTest
         string records = string.Concat(
             new[] { Receiving, Sending }.SelectMany(node => names.Select(name => $"""
                 [[records]]
-                scope = "{node}/process/{name}"
+                scope = "{node}/Subscription/{Uri.EscapeDataString(name)}"
                 state = "fine"
 
                 """)));
         File.WriteAllText(path, $"node = \"{Cluster}\"\n{records}");
         IOperatorSurface surface = new SnapshotOperator(path);
 
+        // Each by its name decoded, as configured.
         Assert.Equal(
             names.Order(StringComparer.Ordinal),
-            surface.Locations("process").Select(scope => ScopeTree.Parts(scope)[^1]));
+            surface.Locations("process").Select(surface.Index().Label));
     }
 
     [Fact]
@@ -90,16 +95,16 @@ public sealed class DrillTest
         File.WriteAllText(path, $$"""
             node = "{{Cluster}}"
             [[records]]
-            scope = "{{Sending}}/send/dns/regex"
+            scope = "{{Sending}}/SendPort/dns/regex"
             state = "done"
             severity = 90
             evidence = "no port was free"
             [[records]]
-            scope = "{{Sending}}/send/dns/regex/identity"
+            scope = "{{Sending}}/SendPort/dns/regex/identity"
             state = "fine"
             """);
         IOperatorSurface surface = new SnapshotOperator(path);
-        string location = $"{Sending}/send/dns/regex";
+        string location = $"{Sending}/SendPort/dns/regex";
 
         Assert.Equal("no port was free", surface.Index().Own(location)?.Evidence);
         Assert.Equal(["identity"], surface.Index().Branches(location).Select(b => b.Label));
@@ -117,7 +122,7 @@ public sealed class DrillTest
         File.WriteAllText(path, $$"""
             node = "{{Cluster}}"
             [[records]]
-            scope = "{{Receiving}}/receive/http/json"
+            scope = "{{Receiving}}/ReceiveLocation/http/json"
             state = "fine"
             [[records]]
             scope = "{{Receiving}}/daily-backlog/drain"
@@ -125,7 +130,7 @@ public sealed class DrillTest
             [[counts]]
             counted = "streams"
             value = 3
-            scope = "{{Receiving}}/receive"
+            scope = "{{Receiving}}/ReceiveLocation"
             [[counts]]
             counted = "streams"
             value = 900
@@ -136,7 +141,7 @@ public sealed class DrillTest
         Assert.Equal(903UL, surface.Figures(Cluster).Streams);
         Assert.Equal(3UL, surface.Stage("receive").Streams);
         Assert.Equal(3UL, surface.MessagePath().Streams);
-        Assert.Equal(3UL, surface.Figures($"{Receiving}/receive").Streams);
+        Assert.Equal(3UL, surface.Figures($"{Receiving}/ReceiveLocation").Streams);
     }
 
     [Fact]
@@ -153,7 +158,7 @@ public sealed class DrillTest
         Assert.Equal(
             DateTimeOffset.UnixEpoch.AddTicks(1789111688000000000 / 100),
             surface.Figures(Receiving).Observed);
-        Assert.Equal(5UL, surface.Figures($"{Sending}/send").Messages);
+        Assert.Equal(5UL, surface.Figures($"{Sending}/SendPort").Messages);
         Assert.Null(surface.Figures(Sending).Streams);
     }
 
@@ -161,7 +166,7 @@ public sealed class DrillTest
     public void EveryRowNamesTheLeafThatExplainsItSoTheNextStepIsOnTheRow()
     {
         IOperatorSurface surface = new SnapshotOperator(Fixture);
-        string worst = $"{Sending}/send/tcp/json";
+        string worst = $"{Sending}/SendPort/tcp/json";
 
         ScopeItem cluster = surface.Describe(Cluster);
         Assert.Equal(HealthState.Holding, cluster.Health);
@@ -182,6 +187,6 @@ public sealed class DrillTest
         ScopeItem leaf = surface.Describe(at);
         Assert.False(leaf.IsContainer);
         Assert.Equal("2/3 rounds passed, 1 failed", leaf.Evidence);
-        Assert.Equal($"node/{Test.WithRole("sending")}/send/tcp/json", leaf.Name);
+        Assert.Equal($"node/{Test.WithRole("sending")}/SendPort/tcp/json", leaf.Name);
     }
 }

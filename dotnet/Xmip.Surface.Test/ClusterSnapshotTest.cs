@@ -204,7 +204,7 @@ public sealed class ClusterSnapshotTest
     {
         const string Said = "declares sending; Node capabilities online; x";
         Assert.Null(NodeCapability.Declared(
-            $"{Cluster.Scope}/node/{Receiver}/receive/tcp", Said));
+            $"{Cluster.Scope}/node/{Receiver}/ReceiveLocation/tcp", Said));
         // The root's own capability scope names no node.
         Assert.Null(NodeCapability.Declared($"{ScopeTree.Root}capability", Said));
         Assert.Equal(Receiver, Capability(Said).Node);
@@ -286,6 +286,9 @@ public sealed class ClusterSnapshotTest
         Assert.Equal(TopologyNodeKind.Endpoint, endpoint.Kind);
         Assert.Equal($"node/{Sender}/send", endpoint.ParentId);
         Assert.Equal(HealthState.Stressed, endpoint.State);
+        // The id keeps the stage word; the scope names the kind (ADR-0027,
+        // amendment 2026-12-09).
+        Assert.Equal($"{Cluster.Scope}/node/{Sender}/SendPort/tcp", endpoint.Scope);
     }
 
     [Fact]
@@ -390,7 +393,7 @@ public sealed class ClusterSnapshotTest
 
         // The way to the problem ends at the leaf, not at the rollup above it.
         Assert.Equal(
-            $"{Cluster.Scope}/node/{Sender}/send/tcp/json", index.Worst(Cluster.Scope)?.Scope);
+            $"{Cluster.Scope}/node/{Sender}/SendPort/tcp/json", index.Worst(Cluster.Scope)?.Scope);
         Assert.Equal(HealthState.Holding, index.Rollup($"{Cluster.Scope}/node"));
     }
 }

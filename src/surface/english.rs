@@ -5,11 +5,11 @@
 //! meaning, a counted kind's and what its figure means are `observe`'s; a
 //! stage's title is `node::Stage`'s.
 
-use observe::{Counted, Figure, Health, HealthRecord};
+use observe::{Counted, Figure, Health, HealthRecord, grouped};
 
 use crate::surface::figures::{Figures, KINDS};
 use crate::surface::pressure_figures::PressureFigures;
-use crate::surface::scope_selection::grouped;
+
 use crate::surface::scope_tree;
 
 /// A mood as a word, lower case.

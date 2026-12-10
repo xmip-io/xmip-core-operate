@@ -35,6 +35,10 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     private int watching;
     private long readAt = -1;
 
+    // Whether every question is answered from what was read, read again only
+    // where a follow told of another reading since (Hold).
+    private volatile bool holding;
+
     // The watches, each told through a queue of its own that keeps the
     // latest change; the one thread that waits on the runtime's follow for
     // them while any is told, and the tellings it heard; and the follow's
@@ -50,12 +54,31 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
 
     public string Source => Node.Source();
 
+    /// <summary>
+    /// Answer every question from what was read, asking the runtime again
+    /// only where a follow told of another reading since: a surface opened
+    /// for one answer, as a cmdlet's is. A node's listener nothing follows is
+    /// otherwise read on every question, the whole publication fetched across
+    /// its endpoint each time, and an answer that asks a question of each of
+    /// its records fetched it once a record: <c>Get-XmipHealth -Local</c>
+    /// took 3 to 7 seconds for 264 records where <c>xmip health</c>, which
+    /// reads once, took 0.3 (2026-12-08). What could not be read is never
+    /// held: the next question asks again.
+    /// </summary>
+    public void Hold()
+    {
+        holding = true;
+    }
+
+    /// <summary>Why the runtime's surface declines every act, empty where an
+    /// act is asked at a node's door (<see cref="SurfaceStanding"/>).</summary>
+    public string Declines => Node.Standing().Declines;
+
     /// <summary>What the surface answers from now, read again only where the
     /// runtime says another reading is there.</summary>
     public PublicationReading Read()
     {
-        if (readsAhead
-            && Volatile.Read(ref watching) > 0
+        if ((holding || (readsAhead && Volatile.Read(ref watching) > 0))
             && Volatile.Read(ref readAt) == Volatile.Read(ref told)
             && Volatile.Read(ref held) is { } followed)
         {
@@ -132,37 +155,48 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
         }
     }
 
-    /// <summary>An act on the <paramref name="noun"/> called
-    /// <paramref name="target"/> of the node at <paramref name="at"/>, in the
-    /// runtime's words, as <paramref name="caller"/>: what came of it.</summary>
-    public (ActOutcome Outcome, string Said) Act(
-        HeldCaller? caller, string at, string noun, string target, string act)
+    /// <summary>The action <paramref name="action"/> on
+    /// <paramref name="objects"/>, as <paramref name="caller"/>, each node
+    /// asked once with every object of its own: what came of each, in their
+    /// order (ADR-0052, amendment 2026-12-09). Where the surface refuses
+    /// the call whole — no action Xmip declares, input that does not read —
+    /// every object is refused in its words: said, not thrown, one per
+    /// object as ever.</summary>
+    public IReadOnlyList<ObjectActed> Act(
+        HeldCaller? caller, uint action, IReadOnlyList<IActionable> objects)
     {
-        (int outcome, string said) = Node.Act(caller, at, noun, target, act);
-        return (Outcome(outcome), said);
+        ArgumentNullException.ThrowIfNull(objects);
+
+        (ObjectType Type, ActionDeclared Action)? declared =
+            RuntimeLibrary.Rules.Actions.Declared(action);
+        string type = declared?.Type.Name ?? string.Empty;
+        string name = declared?.Action.Name ?? string.Empty;
+
+        try
+        {
+            return [.. Node.Act(caller, action, objects).Select(one => new ObjectActed(
+                one.Node, one.Target, type, name, Outcome(one.Outcome), one.Said))];
+        }
+        catch (InvalidOperationException refused)
+        {
+            return [.. objects.Select(one => new ObjectActed(
+                one.Node, one.Target, type, name, ActOutcome.Refused, refused.Message))];
+        }
     }
 
-    /// <summary>An act on the failed Message of <paramref name="journey"/> at
-    /// <paramref name="scope"/>, asked of the node it is on.</summary>
-    public MessageOperation ActOnMessage(
-        HeldCaller? caller, string scope, string journey, MessageAct act)
+    /// <summary>Pause or resume <paramref name="scope"/>, asked as
+    /// <paramref name="caller"/> at the door of the node it is on: taken,
+    /// asked or refused (ADR-0014, amendment 2026-12-09).</summary>
+    public ScopeOperation Control(
+        HeldCaller? caller, string scope, ScopeAction action, string who)
     {
-        (string at, int outcome, string said) =
-            Node.ActMessage(caller, scope, journey, MessageOperation.Word(act));
+        (bool applied, int outcome, string result) = Node.Control(
+            caller, scope, action == ScopeAction.Pause ? "pause" : "resume", who);
         ActOutcome came = Outcome(outcome);
-        return new MessageOperation(at, journey, act, came == ActOutcome.Taken, said)
+        return new ScopeOperation(scope, action, applied, result)
         {
             Outcome = came,
         };
-    }
-
-    /// <summary>Pause or resume <paramref name="scope"/> as
-    /// <paramref name="who"/>.</summary>
-    public ScopeOperation Control(string scope, ScopeAction action, string who)
-    {
-        (bool applied, string result) = Node.Control(
-            scope, action == ScopeAction.Pause ? "pause" : "resume", who);
-        return new ScopeOperation(scope, action, applied, result);
     }
 
     /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,
@@ -267,9 +301,12 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
                 {
                     heard = from == 0 ? 1 : tells;
 
+                    // Every telling counted, so what a held surface answers
+                    // from is read again after it (Hold).
+                    Interlocked.Increment(ref told);
+
                     if (readsAhead)
                     {
-                        Interlocked.Increment(ref told);
                         Read().AskAhead();
                     }
 

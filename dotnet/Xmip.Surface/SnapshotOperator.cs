@@ -48,6 +48,11 @@ public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposabl
     public string Source => held.Source;
 
     /// <inheritdoc />
+    /// <remarks>The runtime's words for a snapshot, <see cref="NotActed"/>:
+    /// it reports what was published and is never acted on.</remarks>
+    public string Declines => held.Declines;
+
+    /// <inheritdoc />
     public ScopeIndex Index()
     {
         return held.Read().Index;
@@ -114,41 +119,9 @@ public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposabl
     }
 
     /// <inheritdoc />
-    public EventSubscriptionOperation Act(
-        EventSubscriptionRecord subscription, EventSubscriptionAct act, string who,
-        HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(subscription);
-        (ActOutcome outcome, string said) = held.Act(
-            caller, subscription.Node, "event-subscription",
-            subscription.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            EventSubscriptionOperation.Word(act));
-        return new EventSubscriptionOperation(
-            subscription.Node, subscription.Id, act, outcome == ActOutcome.Taken, said)
-        {
-            Outcome = outcome,
-        };
-    }
-
-    /// <inheritdoc />
     public SubscriptionList Subscriptions()
     {
         return held.Read().Subscriptions;
-    }
-
-    /// <inheritdoc />
-    public SubscriptionOperation Act(
-        SubscriptionRecord subscription, SubscriptionAct act, string who, HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(subscription);
-        (ActOutcome outcome, string said) = held.Act(
-            caller, subscription.Node, "subscription", subscription.Name,
-            SubscriptionOperation.Word(act));
-        return new SubscriptionOperation(
-            subscription.Node, subscription.Name, act, outcome == ActOutcome.Taken, said)
-        {
-            Outcome = outcome,
-        };
     }
 
     /// <inheritdoc />
@@ -164,49 +137,36 @@ public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposabl
     }
 
     /// <inheritdoc />
-    public DeadMessageOperation Act(
-        DeadMessageRecord message, DeadMessageAct act, string who, HeldCaller? caller)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-        (ActOutcome outcome, string said) = held.Act(
-            caller, message.Node, DeadMessageOperation.Noun, message.Message,
-            DeadMessageOperation.Word(act));
-        return new DeadMessageOperation(
-            message.Node, message.Message, act, outcome == ActOutcome.Taken, said)
-        {
-            Outcome = outcome,
-        };
-    }
-
-    /// <inheritdoc />
     public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
         return held.Failed(scope, from, most);
     }
 
     /// <inheritdoc />
-    public MessageOperation Act(
-        string scope, string journey, MessageAct act, string who, HeldCaller? caller)
+    /// <remarks>A snapshot takes no act: every object is declined in the
+    /// runtime's words (<see cref="NotActed"/>).</remarks>
+    public IReadOnlyList<ObjectActed> Act(
+        uint action, IReadOnlyList<IActionable> objects, string who, HeldCaller? caller)
     {
-        return held.ActOnMessage(caller, scope, journey, act);
+        return held.Act(caller, action, objects);
     }
 
     /// <inheritdoc />
     public string PauseScope(string scope, string who, HeldCaller? caller)
     {
-        return held.Control(scope, ScopeAction.Pause, who).Result;
+        return held.Control(caller, scope, ScopeAction.Pause, who).Result;
     }
 
     /// <inheritdoc />
     public string ResumeScope(string scope, HeldCaller? caller)
     {
-        return held.Control(scope, ScopeAction.Resume, string.Empty).Result;
+        return held.Control(caller, scope, ScopeAction.Resume, string.Empty).Result;
     }
 
     /// <inheritdoc />
     public ScopeOperation Control(string scope, ScopeAction action, string who, HeldCaller? caller)
     {
-        return held.Control(scope, action, who);
+        return held.Control(caller, scope, action, who);
     }
 
     /// <summary>Release the surface and end its follow.</summary>

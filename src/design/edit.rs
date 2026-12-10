@@ -1,4 +1,4 @@
-//! What a designer does to an Xmip Application, applied to its section of
+//! What a designer does to a Xmip Application, applied to its section of
 //! `cluster.xmip` (ADR-0064 clause 4: a design is text, and the
 //! designer is a view of it; [`crate::design::view_edit`] finds the section).
 //!

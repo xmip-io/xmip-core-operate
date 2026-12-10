@@ -173,8 +173,8 @@ public sealed class ClusterSurfacesTest
         string receiving = $"{Cluster.Scope}/node/{Cluster.WithRole("receiving")}";
         string sending = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
         Assert.Equal(First, ClusterSurfaces.NameOf(new OneTree(
-            new HealthRecord($"{receiving}/receive/a", HealthState.Fine, 0, "", seen),
-            new HealthRecord($"{sending}/send/b", HealthState.Fine, 0, "", seen))));
+            new HealthRecord($"{receiving}/ReceiveLocation/a", HealthState.Fine, 0, "", seen),
+            new HealthRecord($"{sending}/SendPort/b", HealthState.Fine, 0, "", seen))));
     }
 
     [Fact]

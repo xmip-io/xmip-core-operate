@@ -97,7 +97,7 @@ public sealed class SnapshotOperatorTest
         IReadOnlyList<HealthRecord> all = surface.Health(ScopeTree.Root);
 
         Assert.Equal(5, all.Count);
-        Assert.Equal($"{Receiver}/receive/party", all[0].Scope);
+        Assert.Equal($"{Receiver}/ReceiveLocation/party", all[0].Scope);
         Assert.Equal(HealthState.Done, all[0].State);
         Assert.Equal(95, all[0].Severity);
         Assert.Equal("connection refused by party-x (10.0.4.21:22)", all[0].Evidence);
@@ -128,7 +128,7 @@ public sealed class SnapshotOperatorTest
     {
         SnapshotOperator surface = new(Fixture);
 
-        HealthRecord warehouse = surface.Health($"{Sender}/send/warehouse").Single();
+        HealthRecord warehouse = surface.Health($"{Sender}/SendPort/warehouse").Single();
 
         Assert.Equal(HealthState.Paused, warehouse.State);
     }
@@ -138,7 +138,7 @@ public sealed class SnapshotOperatorTest
     {
         SnapshotOperator surface = new(Fixture);
 
-        HealthRecord party = surface.Health($"{Receiver}/receive/party").Single();
+        HealthRecord party = surface.Health($"{Receiver}/ReceiveLocation/party").Single();
 
         Assert.Equal(
             DateTimeOffset.UnixEpoch.AddTicks(1789111684000000000 / 100), party.Observed);
@@ -216,5 +216,32 @@ public sealed class SnapshotOperatorTest
         Assert.Contains("cannot be paused", paused, StringComparison.Ordinal);
         Assert.Contains("cannot be resumed", resumed, StringComparison.Ordinal);
         Assert.Equal(5, surface.Health(ScopeTree.Root).Count);
+
+        // A refusal says so in its outcome, which every surface reads
+        // (ADR-0014, amendment 2026-12-09).
+        ScopeOperation control = surface.Control(
+            ScopeTree.Root, ScopeAction.Pause, "alice", caller: null);
+        Assert.False(control.Applied);
+        Assert.Equal(ActOutcome.Refused, control.Outcome);
+    }
+
+    [Fact]
+    public void ASnapshotSaysItDeclinesEveryActBeforeOneIsAsked()
+    {
+        // The capability a surface reads to offer no act it would only
+        // decline (ADR-0052, amendment 2026-12-09): the runtime's standing,
+        // never the surface's kind or name — through the gate as well.
+        using TestFolder folder = new("snapshot-declines");
+        using SnapshotOperator surface = new(Fixture);
+        using RoleContext operating = new(Role.Operator, RoleAssignment.ProcessCaller());
+        GatedOperator gated = new(
+            surface, operating, new ProgramAudit("Xmip.Surface.Test", folder.Inside("audit")));
+
+        Assert.Equal(SnapshotOperator.NotActed, surface.Declines);
+        Assert.Equal(SnapshotOperator.NotActed, gated.Declines);
+        Assert.False(string.IsNullOrEmpty(surface.Declines));
+
+        // Read here, from a file on this machine: nowhere else.
+        Assert.Equal(string.Empty, gated.Elsewhere);
     }
 }

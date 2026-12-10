@@ -24,7 +24,7 @@ namespace Xmip.Surface;
 /// <c>]</c> and <c>`</c> are literal. No scope the estate publishes carries
 /// one, and a set is the part of <c>-like</c> nobody types.</item>
 /// <item><c>*</c> crosses a <c>/</c>, as it does in <c>-like</c>, so
-/// <c>xmip:///&lt;cluster&gt;/*/receive</c> reaches a stage however deep the node
+/// <c>xmip:///&lt;cluster&gt;/*/ReceivePort</c> reaches every Receive Port however deep the node
 /// sits.</item>
 /// <item>Both sides are read as scopes first — the scheme and the authority
 /// drop away (<see cref="ScopeTree.Parts"/>) — so

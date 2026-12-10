@@ -13,8 +13,8 @@ use abi::operate::surface as declared;
 use observe::{Health, HealthRecord, Publication, Snapshot};
 use serde_json::Value;
 
+use super::asked::xmip_surface_secrets_v1;
 use super::asked::xmip_surface_set_secret_v1;
-use super::asked::{xmip_surface_act_message_v1, xmip_surface_secrets_v1};
 use super::asked::{xmip_surface_act_v1, xmip_surface_control_v1, xmip_surface_failed_v1};
 use super::chosen::xmip_surface_unnamed_v1;
 use super::chosen::{xmip_surface_decided_v1, xmip_surface_named_v1, xmip_surface_unlisted_v1};
@@ -42,7 +42,6 @@ fn every_export_has_the_shape_the_binding_declares() {
     for asking in [
         xmip_surface_source_v1 as declared::AskFn,
         xmip_surface_act_v1,
-        xmip_surface_act_message_v1,
         xmip_surface_control_v1,
         xmip_surface_failed_v1,
         xmip_surface_secrets_v1,
@@ -79,7 +78,7 @@ fn node() -> String {
 fn published(folder: &Path, name: &str, evidence: &str) -> PathBuf {
     let mut snapshot = Snapshot::new();
     snapshot.record_health(HealthRecord {
-        scope: format!("{}/send/p", node()),
+        scope: format!("{}/SendPort/p", node()),
         health: Health::Exhausted,
         severity: 40,
         evidence: evidence.into(),
@@ -201,11 +200,14 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     assert!(publication.is_null() && index.is_null());
 
     let act = serde_json::json!({
-        "node": node(), "noun": "subscription", "target": "s", "act": "pause",
+        "action": action::SUBSCRIPTION.actions[0].id.wire(),
+        "objects": [{ "node": node(), "target": "s", "expected": "active" }],
     })
     .to_string();
     let (code, acted) = asked(xmip_surface_act_v1, surface, &act, "");
     let acted: Value = serde_json::from_str(&acted).expect("JSON");
+    assert_eq!(acted["results"][0]["target"], "s");
+    let acted = acted["results"][0].clone();
     assert_eq!(
         (code, acted["outcome"].as_i64()),
         (
@@ -214,10 +216,21 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
         )
     );
     assert_eq!(acted["said"], crate::surface::snapshot::NOT_ACTED);
+    // Its standing says so before anything is asked, so a surface offers
+    // no act it would only decline.
+    let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
+    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    assert_eq!(standing["declines"], crate::surface::snapshot::NOT_ACTED);
 
     let pause = serde_json::json!({ "scope": cluster(), "action": "pause", "who": "w" });
     let (_, control) = asked(xmip_surface_control_v1, surface, &pause.to_string(), "");
     assert!(control.contains(r#""applied":false"#), "{control}");
+    let control: Value = serde_json::from_str(&control).expect("JSON");
+    assert_eq!(
+        control["outcome"].as_i64(),
+        Some(i64::from(abi::operate::words::outcome::REFUSED)),
+        "a snapshot takes no pause"
+    );
 
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
@@ -262,6 +275,11 @@ fn a_local_surface_naming_no_node_says_so_and_answers_nothing() {
     );
     let (code, refused) = asked(xmip_surface_secrets_v1, surface, &node(), "");
     assert_eq!((code, refused), (status::INVALID, source));
+    // A listener declines no act of itself: an act is asked at a node's
+    // door, which decides.
+    let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
+    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    assert_eq!(standing["declines"], "");
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
 }
@@ -305,7 +323,8 @@ fn a_line_over_a_document_is_decided_in_the_table_s_own_words() {
     );
     assert!(unlisted.starts_with("NOT LISTED: src"), "{unlisted}");
     let at = node();
-    let (_, port) = said(xmip_surface_port_at_v1, &format!("{at}/send/p/x"), "");
+    let located = format!("{at}/SendPort/p/SendLocation/x");
+    let (_, port) = said(xmip_surface_port_at_v1, &located, "");
     assert_eq!(
         serde_json::from_str::<Value>(&port).expect("JSON"),
         serde_json::json!({ "node": at.as_str(), "port": "p" })

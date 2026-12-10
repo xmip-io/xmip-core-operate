@@ -48,7 +48,7 @@ internal static class Estate
     public const string LargeSendPort = "Billing";
 
     /// <summary>The cluster <see cref="Written"/> writes, with the large
-    /// lane's threads tuned and an Xmip Application whose Send Port takes
+    /// lane's threads tuned and a Xmip Application whose Send Port takes
     /// large Messages and whose Receive Port and Location say nothing of
     /// them (ADR-0018, amendment 2026-12-03), opened.</summary>
     public static ClusterConfiguration Large(string directory)

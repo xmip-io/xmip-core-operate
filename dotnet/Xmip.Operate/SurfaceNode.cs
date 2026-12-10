@@ -58,18 +58,16 @@ public sealed partial class SurfaceNode : IDisposable
         }
     }
 
-    /// <summary>How it stands, nothing asked of a node: whether its node
-    /// answered when last asked — a snapshot, whether its file is there — why
-    /// not, and whether it follows the cluster's view its node gathers.</summary>
-    public (bool Connected, string Reason, bool Gathers) Standing()
+    /// <summary>How it stands, nothing asked of a node
+    /// (<see cref="SurfaceStanding"/>).</summary>
+    public SurfaceStanding Standing()
     {
         JsonElement said = Asked(() => calls.Standing(handle, out string text) == 0
             ? text
             : throw Refused(text));
-        return (
-            said.GetProperty("connected").GetBoolean(),
-            Text(said, "reason"),
-            said.GetProperty("gathers").GetBoolean());
+        return new SurfaceStanding(
+            said.GetProperty("connected").GetBoolean(), Text(said, "reason"),
+            said.GetProperty("gathers").GetBoolean(), Text(said, "declines"));
     }
 
     /// <summary>The publication it answers from now as TOML, as its publisher

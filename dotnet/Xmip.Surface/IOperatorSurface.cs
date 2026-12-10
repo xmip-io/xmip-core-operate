@@ -33,6 +33,15 @@ public partial interface IOperatorSurface
     /// mistakes a stale file for a node.</summary>
     public string Source { get; }
 
+    /// <summary>
+    /// Where the cluster this surface reads runs, in words, where that is
+    /// another machine — so what stays with it there, its audit, is not what
+    /// this machine holds; empty where it runs on this one or is read from a
+    /// file here. What a view reads to say whose audit it shows, never the
+    /// surface's kind or name (ADR-0052, amendment 2026-12-09).
+    /// </summary>
+    public string Elsewhere => string.Empty;
+
     /// <summary>Health at and beneath a scope, worst first, most severe first
     /// within a mood.</summary>
     public IReadOnlyList<HealthRecord> Health(string scope);
@@ -81,22 +90,18 @@ public partial interface IOperatorSurface
     /// <summary>
     /// What is configured at a stage across the cluster — each Receive
     /// Location, Subscription or Send Port, one scope each and each name
-    /// once, its first scope in ordinal order: what is directly beneath every
-    /// scope where the stage begins. Until 2026-09-26 a stage card called
-    /// every leaf beneath its stage, each contract and identity step, a thing
+    /// once, its first scope in ordinal order: every scope of the kind
+    /// configured at the stage (<see cref="ScopeIndex.Configured"/>; ADR-0027,
+    /// amendment 2026-12-09). Until 2026-09-26 a stage card called every leaf
+    /// beneath its stage, each contract and identity step, a thing
     /// configured; until 2026-11-11 a Subscription every node holds was
     /// counted once per node (ADR-0052, amendment 2026-11-11).
     /// </summary>
     public IReadOnlyList<string> Locations(string stage)
     {
-        ScopeIndex index = Index();
-
         return
         [
-            .. index.StageScopes(stage)
-                .SelectMany(index.Branches)
-                .Select(branch => branch.Scope)
-                .Order(StringComparer.Ordinal)
+            .. Index().Configured(stage)
                 .DistinctBy(scope => ScopeTree.Parts(scope)[^1], StringComparer.Ordinal),
         ];
     }

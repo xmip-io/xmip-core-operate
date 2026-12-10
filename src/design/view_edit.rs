@@ -6,7 +6,7 @@
 //! keys, and an entry of a list by its name — and is made in place: the
 //! lines it touches change, and every comment, order and layout elsewhere
 //! stays as the developer wrote it. A value is written as TOML writes it
-//! (`"text"`, `4`, `true`). An Xmip Application held as a section is edited
+//! (`"text"`, `4`, `true`). A Xmip Application held as a section is edited
 //! by the Application's own edits ([`crate::design::edit`]).
 //!
 //! The edit is refused when it would leave a node that sliced and read

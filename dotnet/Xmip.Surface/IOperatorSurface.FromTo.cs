@@ -7,10 +7,13 @@ public partial interface IOperatorSurface
 {
     /// <summary>
     /// Where the work observed at <paramref name="scope"/> came from and where
-    /// it went, as the runtime says it for the nearest thing at or above the
-    /// scope that the publication draws — a record beneath a Receive Location
-    /// has its Location's. <see cref="Operate.FromTo.None"/> where nothing
-    /// at or above it is drawn, or the surface publishes no topology.
+    /// it went, as the runtime says it for the scope where the publication
+    /// draws it, else for the nearest thing above it that the publication
+    /// draws where what is beneath that carries its traffic
+    /// (<see cref="Operate.FromTo.Beneath"/>) — a record beneath a Receive
+    /// Location has its Location's, a node's capability none (ADR-0052,
+    /// amendment 2026-12-09). <see cref="Operate.FromTo.None"/> otherwise, or
+    /// where the surface publishes no topology.
     /// </summary>
     public Operate.FromTo FromTo(string scope)
     {
@@ -21,11 +24,13 @@ public partial interface IOperatorSurface
             return Operate.FromTo.None;
         }
 
-        for (string at = ScopeTree.Join(ScopeTree.Parts(scope)); ; at = ScopeTree.Parent(at))
+        string own = ScopeTree.Join(ScopeTree.Parts(scope));
+
+        for (string at = own; ; at = ScopeTree.Parent(at))
         {
             if (paths.TryGetValue(at, out Operate.FromTo? said))
             {
-                return said;
+                return at == own || said.Beneath ? said : Operate.FromTo.None;
             }
 
             if (at == ScopeTree.Root)

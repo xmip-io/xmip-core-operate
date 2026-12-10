@@ -10,7 +10,8 @@ namespace Xmip.Operate;
 /// (runtime-model.md section 13; ADR-0013): the Messages that failed at the
 /// Send Ports of the nodes running in this process, read from Xmip Storage a
 /// page at a time. The Message is the runtime's; this binds the call once
-/// and decides none of it. Retry and Dismiss are asked at a node's door
+/// and decides none of it. Resume and Dismiss, the actions of its Journey,
+/// are asked at a node's door
 /// through <see cref="RemoteNode.Act"/> and Xmip Storage (ADR-0014,
 /// amendment 2026-11-13).
 /// </summary>

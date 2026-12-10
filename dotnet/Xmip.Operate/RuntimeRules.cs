@@ -158,6 +158,7 @@ public sealed partial class RuntimeRules
         ScopeIndexes = new RuntimeScopeIndexes(library);
         Surfaces = new RuntimeSurfaces(library);
         Sentences = new RuntimeWords(library);
+        Actions = new RuntimeActions(library);
         SecurityRoles = new RuntimeSecurityRoles(library);
         RuntimeSecurityRoles callers = SecurityRoles;
         Hosting = Node(

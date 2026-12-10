@@ -565,7 +565,7 @@ mod tests {
     fn a_subscriber_drains_what_it_matches_and_frees_it() {
         let (_audit, at) = directory("drain");
         let (cluster, node) = apart("drain");
-        let scope = format!("{cluster}/node/{node}/receive/orders");
+        let scope = format!("{cluster}/node/{node}/ReceiveLocation/orders");
         let scope = scope.as_str();
         let failures = [outcome::FAILURE];
         let filter = EventFilter {

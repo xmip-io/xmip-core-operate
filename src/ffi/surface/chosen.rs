@@ -152,8 +152,8 @@ pub unsafe extern "C" fn xmip_surface_unlisted_v1(
     }
 }
 
-/// The node's own scope the input is on, and the Send Port where it is on
-/// a stage beneath it: `{"node","port"}`, each empty where there is none.
+/// The node's own scope the input is on, and the Send Port it is at or
+/// beneath (`port_at`): `{"node","port"}`, each empty where there is none.
 ///
 /// # Safety
 /// As section 10's exports.

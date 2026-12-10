@@ -1,8 +1,9 @@
-//! `xmip_operate.h` section 29, a Work Process's Instances: listed from the
-//! Ledger or as a read publication carries them, forwarded (ADR-0066,
-//! amendment 2026-11-25). A Retry or a Dismiss of a Message that failed at
-//! a Work Process reaches a node through its operate listener's door and
-//! Xmip Storage, as section 16's acts do, never here.
+//! `xmip_operate.h` section 29, the Instances of a Work Process, a Receive
+//! Location and a Send Location: listed from the Ledger or as a read
+//! publication carries them, forwarded (ADR-0066, amendments 2026-11-25 and
+//! 2026-12-09). A Resume or a Dismiss of a Message that failed at a Work
+//! Process reaches a node through its operate listener's door and Xmip
+//! Storage, as section 16's acts do, never here.
 //!
 //! The list is `runtime::work_step`'s. This writes one list's JSON, once,
 //! for this process's nodes and for a read publication alike.
@@ -22,15 +23,33 @@ use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
 use crate::ffi::text::scope_text;
 use crate::surface::english;
-use crate::surface::instance_heading::InstanceHeading;
+use crate::surface::instance_path::{InstancePath, said};
 use crate::surface::instance_query::duration_nanos;
+use crate::surface::instance_uri::{self, InstanceUri, kind_name};
 #[cfg(feature = "node")]
 use runtime::work_step::WorkStep;
 
-/// One Instance of `list` as the header writes it, headed as every surface
-/// heads it, how long it ran counted to `now` where it still runs.
+/// A URI's steps as the header writes them, top first.
+fn steps(uri: &InstanceUri) -> Vec<Value> {
+    uri.steps
+        .iter()
+        .map(|step| {
+            json!({
+                "kind": step.kind,
+                "shown": step.shown,
+                "uri": step.uri,
+                "title": step.title,
+            })
+        })
+        .collect()
+}
+
+/// One Instance of `list` as the header writes it, named by its URI and
+/// its path said as every surface names and says them, how long it ran
+/// counted to `now` where it still runs.
 fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) -> Value {
-    let heading = InstanceHeading::work_process(list, one);
+    let uri = InstanceUri::listed(list, one);
+    let path = InstancePath::of(&one.path);
     let ran = duration_nanos(one, now);
     let history: Vec<Value> = one
         .history
@@ -46,8 +65,8 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
         .collect();
     json!({
         "instance": one.instance,
-        "heading": heading.shown,
-        "heading_title": heading.title,
+        "uri": uri.uri,
+        "uri_steps": steps(&uri),
         "state": one.state,
         "waits_for": one.waits_for,
         "until_unix_nanos": one.until_unix_nanos,
@@ -58,7 +77,19 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
         "values": one.values,
         "history": history,
         "earlier": one.earlier,
-        "turns": one.turns,
+        "path": one.path.iter().map(|hop| json!({
+            "step": hop.step,
+            "node": hop.node,
+            "definition": hop.definition,
+            "port": hop.port,
+            "message": hop.message,
+            "journey": hop.journey,
+            "at_unix_nanos": hop.at_unix_nanos,
+            "said": said(hop),
+            "uri": instance_uri::hop(hop),
+        })).collect::<Vec<_>>(),
+        "path_shown": path.shown,
+        "path_title": path.title,
         "updated_unix_nanos": one.updated_unix_nanos,
         "started_unix_nanos": one.started_unix_nanos,
         "stopped_unix_nanos": one.stopped_unix_nanos,
@@ -67,7 +98,7 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
     })
 }
 
-/// A list of each Work Process's Instances as the header writes it.
+/// A list of each Definition's Instances as the header writes it.
 pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) -> String {
     let now = observe::now_unix_nanos();
     let lists: Vec<Value> = lists
@@ -83,9 +114,15 @@ pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) 
                     })
                 })
                 .collect();
+            let uri = InstanceUri::definition(list);
             json!({
                 "node": list.node,
+                "kind": list.kind,
+                "kind_name": kind_name(list.kind),
                 "work_process": list.work_process,
+                "port": list.port,
+                "uri": uri.uri,
+                "uri_steps": steps(&uri),
                 "failed_count": list.failed_count,
                 "failed": failed,
                 "instances": list
@@ -99,10 +136,12 @@ pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) 
     json!({ "work_process_instances": lists }).to_string()
 }
 
-/// The Instances of `work_process` (empty: every one) of every node in this
-/// process at or beneath `node` (empty: all), read from the Ledger, at most
-/// `most` of each (0: `work_step::INSTANCE_PAGE`, a hundred), as
-/// `runtime::work_step::WorkStep::instances` reads them.
+/// The Instances of the Definition `work_process` names (empty: every one) —
+/// a Work Process, a Receive Location or a Send Location — of every node in
+/// this process at or beneath `node` (empty: all), read from the Ledger, at
+/// most `most` of each (0: `work_step::INSTANCE_PAGE`, a hundred), as
+/// `runtime::work_step::WorkStep::instances` and `located_instances` read
+/// them.
 ///
 /// # Safety
 /// `node` and `work_process` point at their stated length of readable
@@ -148,7 +187,8 @@ unsafe fn instances_listed(
     code
 }
 
-/// Each Work Process's Instances, as [`xmip_instances_v1`] lists them.
+/// Each Definition's Instances, as [`xmip_instances_v1`] lists them: the
+/// Work Processes', then the Receive Locations' and Send Locations'.
 #[cfg(feature = "node")]
 fn instances(
     node: &str,
@@ -170,11 +210,17 @@ fn instances(
         for name in names {
             lists.push(step.instances(&name, most)?);
         }
+        for (kind, name, _) in step.located() {
+            if work_process.is_empty() || name == work_process {
+                lists.push(step.located_instances(*kind, name, most)?);
+            }
+        }
     }
     Ok(lists)
 }
 
-/// What a read publication carries of Work Processes' Instances.
+/// What a read publication carries of Instances: the Work Processes', the
+/// Receive Locations' and the Send Locations'.
 ///
 /// # Safety
 /// `publication` is a live handle; `out` has room for `cap` bytes;
@@ -212,8 +258,11 @@ unsafe fn publication_instances(
 
 #[cfg(all(test, feature = "node"))]
 mod tests {
+    use observe::work_process_instance::{InstanceHop, InstanceKind};
+
     use super::*;
     use crate::ffi::text::borrow;
+    use crate::surface::instance_path::node_name;
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
@@ -244,9 +293,12 @@ mod tests {
         let said: Value = serde_json::from_slice(&buffer[..length]).expect("JSON");
         assert_eq!(said["work_process_instances"], json!([]));
 
+        let list_node = node.clone();
         let list = WorkProcessInstances {
             node,
+            kind: InstanceKind::WorkProcess,
             work_process: "Order in parts".to_string(),
+            port: String::new(),
             instances: vec![WorkProcessInstance {
                 instance: "i".to_string(),
                 state: "waiting".to_string(),
@@ -254,7 +306,15 @@ mod tests {
                 until_unix_nanos: Some(9),
                 correlations: vec![["Order".to_string(), "A-1001".to_string()]],
                 values: vec![["Delivered".to_string(), "2".to_string()]],
-                turns: 3,
+                path: vec![InstanceHop {
+                    step: "work-processed".to_string(),
+                    node: list_node.clone(),
+                    definition: "Order in parts".to_string(),
+                    port: String::new(),
+                    message: "m".to_string(),
+                    journey: "i".to_string(),
+                    at_unix_nanos: 5,
+                }],
                 started_unix_nanos: 4,
                 stopped_unix_nanos: Some(9),
                 ..WorkProcessInstance::default()
@@ -269,16 +329,53 @@ mod tests {
         let read: Value = serde_json::from_str(&listed(std::iter::once(&list))).expect("JSON");
         let first = &read["work_process_instances"][0];
         assert_eq!(first["work_process"], "Order in parts");
+        assert_eq!(first["kind"], "work-process");
+        assert_eq!(first["kind_name"], "Work Process");
         assert_eq!(first["failed_count"], 1);
         assert_eq!(first["failed"][0]["journey"], "j");
+        let process = InstanceUri::definition(&list);
+        assert_eq!(first["uri"], process.uri.as_str());
+        assert_eq!(first["uri_steps"].as_array().map(Vec::len), Some(3));
         let one = &first["instances"][0];
-        let heading = InstanceHeading::work_process(&list, &list.instances[0]);
-        assert_eq!(one["heading"], "Work Process Order in parts · i");
-        assert_eq!(one["heading_title"], heading.title.as_str());
+        let uri = InstanceUri::listed(&list, &list.instances[0]);
+        assert_eq!(one["uri"], format!("{}/Instance/i", process.uri));
+        let named: Vec<&Value> = one["uri_steps"].as_array().into_iter().flatten().collect();
+        assert_eq!(named.len(), uri.steps.len(), "every step of it");
+        for (step, said) in uri.steps.iter().zip(named) {
+            assert_eq!(said["kind"], step.kind.as_str());
+            assert_eq!(said["shown"], step.shown.as_str());
+            assert_eq!(said["uri"], step.uri.as_str());
+            assert_eq!(said["title"], step.title.as_str());
+        }
+        assert_eq!(one.get("heading"), None, "the URI replaces the heading");
+        assert_eq!(
+            one["path"][0]["uri"],
+            process.uri.as_str(),
+            "its hop's Definition"
+        );
         assert_eq!(one["state"], "waiting");
         assert_eq!(one["until_unix_nanos"], 9);
         assert_eq!(one["correlations"][0], json!(["Order", "A-1001"]));
         assert_eq!(one["values"][0], json!(["Delivered", "2"]));
+        assert_eq!(one["path"][0]["step"], "work-processed");
+        assert_eq!(one["path"][0]["at_unix_nanos"], 5);
+        assert_eq!(
+            one["path"][0]["said"], one["path_title"],
+            "its one step in words"
+        );
+        assert_eq!(one["path_shown"], node_name(&list.instances[0].path[0]));
+        assert_eq!(
+            one["path_title"],
+            format!(
+                "work-processed by Order in parts on {}",
+                one["path_shown"].as_str().unwrap_or("")
+            )
+        );
+        assert_eq!(
+            one.get("turns"),
+            None,
+            "the path replaces the count of turns"
+        );
         assert_eq!(
             (
                 &one["started_unix_nanos"],

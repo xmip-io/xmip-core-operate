@@ -52,11 +52,11 @@ public sealed class OperatorKeptTest
         using ServedNode served = RemoteOperatorTest.Serve(
             authority, RemoteOperatorTest.Fixture("snapshot.xmip"));
         using RemoteOperator phone = new(served.Address, tls);
-        MessageOperation refused = phone.Act(node, "j1", MessageAct.Retry, "a name", caller: null);
+        ObjectActed refused = TestActions.Resume(phone, node, "j1", "a name");
 
         Assert.False(refused.Applied);
         Assert.StartsWith(
-            $"REFUSED. CN={Person} may not act", refused.Result, StringComparison.Ordinal);
+            $"REFUSED. CN={Person} may not act", refused.Said, StringComparison.Ordinal);
         Assert.True(keeper.Signed > 2, $"{keeper.Signed}");
     }
 

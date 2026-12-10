@@ -4,7 +4,7 @@
 //!
 //! A name in one table that stands for an entry declared in another:
 //!
-//! - an Xmip Application's Receive Location names its `receive_port`, a
+//! - a Xmip Application's Receive Location names its `receive_port`, a
 //!   Receive Port of the same Application;
 //! - a Send Port Group's `send_ports` name Send Ports of its Application;
 //! - a Subscription's `destination` names a Work Process, a Send Port or a

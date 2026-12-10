@@ -37,9 +37,22 @@ runtime = { workspace = true, default-features = false }
 # settings by them. A platform service depends on no technology, so the
 # runtime cannot gather them (`catalogue`).
 declaration = { workspace = true, optional = true }
+# Xmip's own Reports, composed above them and carried into the runtime's
+# list before section 25 acts (`reports`; ADR-0072, amendment 2026-12-09):
+# the list's seam and the Regulation Report are the capability's, and each
+# Report section 25 reads itself is a module of its own beneath it, a
+# technology the runtime, a platform service, cannot depend on.
+report = { workspace = true, optional = true }
+report-parties = { workspace = true, optional = true }
+report-expiring = { workspace = true, optional = true }
+report-throughput = { workspace = true, optional = true }
+report-capacity = { workspace = true, optional = true }
 abi = { workspace = true }
 xcore = { workspace = true }
 node = { workspace = true }
+# What an operator can do to an object, each type's actions and the act
+# asked of a node (ADR-0052, amendment 2026-12-09).
+action = { workspace = true }
 observe = { workspace = true }
 # Section 9: a program's audit record, forwarded to the capability that owns
 # it (ADR-0062). xaudit, as xcore, because the export's own file is ffi/audit.rs.
@@ -73,7 +86,7 @@ serde_json = "1"
 toml = "1.2.1"
 toml_edit = { version = "0.25.19", features = ["serde"], optional = true }
 # A Subscription, its filter and where it routes are route's, read here from
-# an Xmip Application and never modelled again (ADR-0064); a filter is one
+# a Xmip Application and never modelled again (ADR-0064); a filter is one
 # line of Xmip's expression language, and the designer's rows are a view of
 # its compiled tree, never a second grammar (ADR-0066); the language is a
 # capability of its own (ADR-0066, amendment 2026-11-28).
@@ -96,6 +109,37 @@ provision = { workspace = true }
 # An authority's PEM (section 23), and the wide string a test names a
 # library to Windows by (`codec::wide`).
 codec = { workspace = true, optional = true }
+# Section 25: each regulation in a module of its own, a technology of
+# xmip-core-report, the Regulation Report of Xmip's own offers before it is
+# carried into the runtime's list (`reports::regulations`; ADR-0072,
+# amendment 2026-12-09). A platform
+# service depends on no technology, so the runtime cannot link them. First
+# the six xmip-core-report held until 2026-12-09, then the laws that reach
+# what a provider holds, the European Union's and Sweden's, in the order
+# every surface offers them.
+report-gdpr = { workspace = true, optional = true }
+report-pdl = { workspace = true, optional = true }
+report-cloud-act = { workspace = true, optional = true }
+report-e-evidence = { workspace = true, optional = true }
+report-data-act = { workspace = true, optional = true }
+report-ai-act = { workspace = true, optional = true }
+report-fisa-702 = { workspace = true, optional = true }
+report-fisa = { workspace = true, optional = true }
+report-executive-order-12333 = { workspace = true, optional = true }
+report-national-security-letter = { workspace = true, optional = true }
+report-investigatory-powers-act = { workspace = true, optional = true }
+report-national-intelligence-law = { workspace = true, optional = true }
+report-yarovaya-law = { workspace = true, optional = true }
+report-assistance-and-access-act = { workspace = true, optional = true }
+report-information-technology-act = { workspace = true, optional = true }
+report-nis2 = { workspace = true, optional = true }
+report-dora = { workspace = true, optional = true }
+report-eidas = { workspace = true, optional = true }
+report-ehds = { workspace = true, optional = true }
+report-euci = { workspace = true, optional = true }
+report-protective-security-act = { workspace = true, optional = true }
+report-ksf = { workspace = true, optional = true }
+report-accounting-act = { workspace = true, optional = true }
 
 # The operating system's log of each platform (ffi/audit.rs, program).
 [target.'cfg(windows)'.dependencies]
@@ -142,7 +186,8 @@ default = ["node"]
 # cluster's authority (`ffi::node_certificate`), and section 23, the
 # cluster's authority kept in a folder and a node's certificate carried
 # across an air gap (`ffi::authority`), and section 25, every Report listed
-# and a Quest probing a node's configuration (`ffi::report`), and section
+# and a Quest probing a node's configuration (`ffi::report`), the Regulation
+# Report offering each regulation module's (`reports`), and section
 # 26, a module library probed through the runtime's one loader
 # (`ffi::module_probe`, `runtime/loader`); and the designer (`design`);
 # and every technology's declaration, which sections 6 and 12 carry into
@@ -153,6 +198,11 @@ node = [
     "runtime/node",
     "runtime/loader",
     "dep:declaration",
+    "dep:report",
+    "dep:report-parties",
+    "dep:report-expiring",
+    "dep:report-throughput",
+    "dep:report-capacity",
     "dep:serde",
     "dep:xevent",
     "xcluster/delivery",
@@ -165,6 +215,29 @@ node = [
     "dep:secret",
     "dep:codec",
     "dep:xcluster",
+    "dep:report-gdpr",
+    "dep:report-pdl",
+    "dep:report-cloud-act",
+    "dep:report-e-evidence",
+    "dep:report-data-act",
+    "dep:report-ai-act",
+    "dep:report-fisa-702",
+    "dep:report-fisa",
+    "dep:report-executive-order-12333",
+    "dep:report-national-security-letter",
+    "dep:report-investigatory-powers-act",
+    "dep:report-national-intelligence-law",
+    "dep:report-yarovaya-law",
+    "dep:report-assistance-and-access-act",
+    "dep:report-information-technology-act",
+    "dep:report-nis2",
+    "dep:report-dora",
+    "dep:report-eidas",
+    "dep:report-ehds",
+    "dep:report-euci",
+    "dep:report-protective-security-act",
+    "dep:report-ksf",
+    "dep:report-accounting-act",
 ]
 # A surface that follows nodes on other machines and runs none, the phone
 # (ADR-0014, amendment 2026-10-14), over the runtime's `plane::remote`:

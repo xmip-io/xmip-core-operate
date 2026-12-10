@@ -29,9 +29,19 @@ public sealed class ScopeSelectionTest
     {
         return new Published(
             new($"{s_nodes}/{s_receiver}/ReceiveLocation/tcp", HealthState.Fine, 0, "", s_now),
-            new($"{s_nodes}/{s_receiver}/ReceiveLocation/file", HealthState.Stressed, 55, "slow", s_now),
+            new(
+                $"{s_nodes}/{s_receiver}/ReceiveLocation/file",
+                HealthState.Stressed,
+                55,
+                "slow",
+                s_now),
             new($"{s_nodes}/{s_longer}/ReceiveLocation/tcp", HealthState.Fine, 0, "", s_now),
-            new($"{s_nodes}/{s_processor}/Subscription/json", HealthState.Done, 90, "refused", s_now),
+            new(
+                $"{s_nodes}/{s_processor}/Subscription/json",
+                HealthState.Done,
+                90,
+                "refused",
+                s_now),
             new($"{s_nodes}/{s_sender}/SendPort/tcp", HealthState.Fine, 0, "", s_now));
     }
 

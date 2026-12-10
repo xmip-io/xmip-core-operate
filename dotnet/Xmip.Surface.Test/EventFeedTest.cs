@@ -21,7 +21,8 @@ public sealed class EventFeedTest
     private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // Where a raised Event sits beneath its scope: the sending node's send stage.
-    private static readonly string s_sent = $"/node/{s_cluster.WithRole("sending")}/SendPort/party-x";
+    private static readonly string s_sent =
+        $"/node/{s_cluster.WithRole("sending")}/SendPort/party-x";
 
     static EventFeedTest()
     {

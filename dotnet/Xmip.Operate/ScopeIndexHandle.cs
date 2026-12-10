@@ -10,12 +10,16 @@ namespace Xmip.Operate;
 /// </summary>
 public sealed class ScopeIndexHandle : SafeHandle
 {
-    private readonly delegate* unmanaged[Cdecl]<nint, void> _free;
-
-    internal ScopeIndexHandle(nint index, delegate* unmanaged[Cdecl]<nint, void> free)
+    /// <summary>None yet: the call that builds one sets it.</summary>
+    public ScopeIndexHandle()
         : base(0, ownsHandle: true)
     {
-        _free = free;
+    }
+
+    // An index another section handed over (section 28.2's surfaces).
+    internal ScopeIndexHandle(nint index)
+        : this()
+    {
         SetHandle(index);
     }
 
@@ -27,7 +31,7 @@ public sealed class ScopeIndexHandle : SafeHandle
     {
         unsafe
         {
-            _free(handle);
+            RuntimeExports.ScopeIndexFree(handle);
         }
 
         return true;

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Xmip.Operate;
 
 /// <summary>
@@ -197,129 +195,92 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
         WorkProcesses.SelectMany(process => process.Instances);
 
     /// <summary>The list section 29 wrote.</summary>
-    public static WorkProcessInstanceList Parse(ReadOnlyMemory<byte> json)
+    public static WorkProcessInstanceList Parse(ReadOnlySpan<byte> json)
     {
-        using JsonDocument answer = JsonDocument.Parse(json);
+        InstancesWire wire = OperateJson.Read(json, OperateJson.Default.InstancesWire);
 
-        return new WorkProcessInstanceList(
-        [
-            .. answer.RootElement.GetProperty("work_process_instances")
-                .EnumerateArray()
-                .Select(Process),
-        ]);
+        return new WorkProcessInstanceList([.. wire.WorkProcessInstances.Select(Process)]);
     }
 
-    private static WorkProcessInstances Process(JsonElement process)
+    private static WorkProcessInstances Process(WorkProcessWire process)
     {
-        string node = Text(process, "node");
-        string kind = Text(process, "kind");
-        string name = Text(process, "work_process");
+        string node = OperateJson.Text(process.Node);
+        string kind = OperateJson.Text(process.Kind);
+        string name = OperateJson.Text(process.WorkProcess);
 
         return new WorkProcessInstances(
             node,
             kind,
-            Text(process, "kind_name"),
+            OperateJson.Text(process.KindName),
             name,
-            Text(process, "port"),
-            Text(process, "uri"),
-            Steps(process),
-            process.GetProperty("failed_count").GetUInt64(),
+            OperateJson.Text(process.Port),
+            OperateJson.Text(process.Uri),
+            Steps(process.UriSteps),
+            process.FailedCount,
             [
-                .. process.GetProperty("failed").EnumerateArray().Select(failed =>
-                    new FailedMessageRecord(
-                        node,
-                        string.Empty,
-                        Text(failed, "journey"),
-                        failed.GetProperty("sequence").GetUInt64(),
-                        Text(failed, "reason"))),
+                .. process.Failed.Select(failed =>
+                    FailedMessageList.Record(node, string.Empty, failed)),
             ],
-            [.. process.GetProperty("instances").EnumerateArray().Select(one => Instance(
-                (node, kind, name), one))]);
+            [.. process.Instances.Select(one => Instance((node, kind, name), one))]);
     }
 
     private static WorkProcessInstanceRecord Instance(
-        (string Node, string Kind, string Name) of, JsonElement one)
+        (string Node, string Kind, string Name) of, InstanceWire one)
     {
-        JsonElement until = one.GetProperty("until_unix_nanos");
-        JsonElement stopped = one.GetProperty("stopped_unix_nanos");
-
         return new WorkProcessInstanceRecord(
             of.Node,
             of.Kind,
             of.Name,
-            Text(one, "instance"),
-            Text(one, "uri"),
-            Steps(one),
-            Text(one, "state"),
-            Text(one, "waits_for"),
-            until.ValueKind == JsonValueKind.Number ? Operator.FromNanos(until.GetInt64()) : null,
-            Pairs(one.GetProperty("correlations")),
-            Text(one, "code"),
-            Text(one, "reason"),
-            Text(one, "failed_by"),
-            Pairs(one.GetProperty("values")),
+            OperateJson.Text(one.Instance),
+            OperateJson.Text(one.Uri),
+            Steps(one.UriSteps),
+            OperateJson.Text(one.State),
+            OperateJson.Text(one.WaitsFor),
+            one.UntilUnixNanos is long until ? Operator.FromNanos(until) : null,
+            OperateJson.Pairs(one.Correlations),
+            OperateJson.Text(one.Code),
+            OperateJson.Text(one.Reason),
+            OperateJson.Text(one.FailedBy),
+            OperateJson.Pairs(one.Values),
             [
-                .. one.GetProperty("history").EnumerateArray().Select(entry =>
-                    new InstanceHandledRecord(
-                        Operator.FromNanos(entry.GetProperty("at_unix_nanos").GetInt64()),
-                        Text(entry, "what"),
-                        Text(entry, "message"),
-                        Text(entry, "journey"))),
+                .. one.History.Select(entry => new InstanceHandledRecord(
+                    Operator.FromNanos(entry.AtUnixNanos),
+                    OperateJson.Text(entry.What),
+                    OperateJson.Text(entry.Message),
+                    OperateJson.Text(entry.Journey))),
             ],
-            one.GetProperty("earlier").GetUInt64(),
+            one.Earlier,
             [
-                .. one.GetProperty("path").EnumerateArray().Select(hop =>
-                    new InstanceHopRecord(
-                        Text(hop, "step"),
-                        Text(hop, "node"),
-                        Text(hop, "definition"),
-                        Optional(hop, "port"),
-                        Text(hop, "message"),
-                        Optional(hop, "journey"),
-                        Operator.FromNanos(hop.GetProperty("at_unix_nanos").GetInt64()),
-                        Text(hop, "said"),
-                        Text(hop, "uri"))),
+                .. one.Path.Select(hop => new InstanceHopRecord(
+                    OperateJson.Text(hop.Step),
+                    OperateJson.Text(hop.Node),
+                    OperateJson.Text(hop.Definition),
+                    OperateJson.Text(hop.Port),
+                    OperateJson.Text(hop.Message),
+                    OperateJson.Text(hop.Journey),
+                    Operator.FromNanos(hop.AtUnixNanos),
+                    OperateJson.Text(hop.Said),
+                    OperateJson.Text(hop.Uri))),
             ],
-            Text(one, "path_shown"),
-            Text(one, "path_title"),
-            Operator.FromNanos(one.GetProperty("updated_unix_nanos").GetInt64()),
-            Operator.FromNanos(one.GetProperty("started_unix_nanos").GetInt64()),
-            stopped.ValueKind == JsonValueKind.Number
-                ? Operator.FromNanos(stopped.GetInt64())
-                : null,
-            TimeSpan.FromTicks((long)(one.GetProperty("duration_nanos").GetUInt64() / 100)),
-            Text(one, "duration"));
+            OperateJson.Text(one.PathShown),
+            OperateJson.Text(one.PathTitle),
+            Operator.FromNanos(one.UpdatedUnixNanos),
+            Operator.FromNanos(one.StartedUnixNanos),
+            one.StoppedUnixNanos is long stopped ? Operator.FromNanos(stopped) : null,
+            TimeSpan.FromTicks((long)(one.DurationNanos / 100)),
+            OperateJson.Text(one.Duration));
     }
 
     // A URI's steps, top first: what a list and an Instance carry.
-    private static UriStepRecord[] Steps(JsonElement element)
+    private static UriStepRecord[] Steps(IReadOnlyList<UriStepWire> steps)
     {
         return
         [
-            .. element.GetProperty("uri_steps").EnumerateArray().Select(step =>
-                new UriStepRecord(
-                    Text(step, "kind"),
-                    Text(step, "shown"),
-                    Text(step, "uri"),
-                    Text(step, "title"))),
+            .. steps.Select(step => new UriStepRecord(
+                OperateJson.Text(step.Kind),
+                OperateJson.Text(step.Shown),
+                OperateJson.Text(step.Uri),
+                OperateJson.Text(step.Title))),
         ];
-    }
-
-    private static string Text(JsonElement element, string name)
-    {
-        return element.GetProperty(name).GetString() ?? string.Empty;
-    }
-
-    // A member section 29 may leave out where it holds nothing.
-    private static string Optional(JsonElement element, string name)
-    {
-        return element.TryGetProperty(name, out JsonElement value)
-            ? value.GetString() ?? string.Empty
-            : string.Empty;
-    }
-
-    private static KeyValuePair<string, string>[] Pairs(JsonElement pairs)
-    {
-        return DeadMessageList.Pairs(pairs);
     }
 }

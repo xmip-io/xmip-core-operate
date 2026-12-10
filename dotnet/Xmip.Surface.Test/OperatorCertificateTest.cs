@@ -15,7 +15,7 @@ public sealed class OperatorCertificateTest
 {
     private const string Person = "alice@example.org";
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     private static RuntimeCertificates Certificates => RuntimeLibrary.Rules.Certificates;
 
@@ -37,7 +37,7 @@ public sealed class OperatorCertificateTest
         Assert.True(signed.Ok, signed.Refused);
         Assert.Equal(signed.Chain, File.ReadAllText(chain));
 
-        string node = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
+        string node = $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
         using ServedNode served = RemoteOperatorTest.Serve(
             authority, RemoteOperatorTest.Fixture("snapshot.xmip"));
         using RemoteOperator phone = new(

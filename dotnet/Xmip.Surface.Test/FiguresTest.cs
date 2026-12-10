@@ -12,7 +12,7 @@ namespace Xmip.Surface.Test;
 public sealed class FiguresTest
 {
     // A node of the test cluster, beneath the root.
-    private static readonly string Node = ScopeTree.Root + TestCluster.Read().Nodes[0];
+    private static readonly string s_node = ScopeTree.Root + TestCluster.Read().Nodes[0];
 
     [Fact]
     public void ASumAddsWhatWasPublishedAndKeepsWhatNobodyPublishedAbsent()
@@ -56,7 +56,7 @@ public sealed class FiguresTest
     {
         IOperatorSurface surface = new FakeSurface(new Dictionary<Counted, ulong>());
 
-        Figures figures = surface.Figures(Node);
+        Figures figures = surface.Figures(s_node);
 
         Assert.False(figures.HasValues);
         Assert.Null(figures.Observed);
@@ -68,7 +68,7 @@ public sealed class FiguresTest
         IOperatorSurface surface = new FakeSurface(
             new Dictionary<Counted, ulong> { [Counted.Streams] = 3 });
 
-        ScopeItem row = surface.Describe($"{Node}/ReceiveLocation/orders");
+        ScopeItem row = surface.Describe($"{s_node}/ReceiveLocation/orders");
 
         Assert.Equal("ReceiveLocation/orders", row.Name);
         Assert.False(row.IsContainer);
@@ -81,19 +81,19 @@ public sealed class FiguresTest
     {
         IOperatorSurface surface = new FakeSurface(new Dictionary<Counted, ulong>());
 
-        ScopeOperation paused = surface.Control(Node, ScopeAction.Pause, "test", caller: null);
-        ScopeOperation resumed = surface.Control(Node, ScopeAction.Resume, "test", caller: null);
+        ScopeOperation paused = surface.Control(s_node, ScopeAction.Pause, "test", caller: null);
+        ScopeOperation resumed = surface.Control(s_node, ScopeAction.Resume, "test", caller: null);
 
         Assert.True(paused.Applied);
-        Assert.Equal($"paused {Node} by test", paused.Result);
+        Assert.Equal($"paused {s_node} by test", paused.Result);
         Assert.Equal(ScopeAction.Resume, resumed.Action);
-        Assert.Equal($"resumed {Node}", resumed.Result);
+        Assert.Equal($"resumed {s_node}", resumed.Result);
     }
 
     private sealed class FakeSurface(IReadOnlyDictionary<Counted, ulong> values)
         : IOperatorSurface
     {
-        private static readonly DateTimeOffset Now =
+        private static readonly DateTimeOffset s_now =
             new(2026, 9, 12, 12, 0, 0, TimeSpan.Zero);
 
         public string Source => "test";
@@ -106,7 +106,7 @@ public sealed class FiguresTest
         public MeasurementRecord? Measure(string scope, Counted counted)
         {
             return values.TryGetValue(counted, out ulong value)
-                ? new MeasurementRecord(scope, counted, value, Now, Now, Now)
+                ? new MeasurementRecord(scope, counted, value, s_now, s_now, s_now)
                 : null;
         }
 

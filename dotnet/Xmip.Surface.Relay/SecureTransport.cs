@@ -28,18 +28,18 @@ public sealed class SecureTransport(
     Protection protection, SecureSurface surface, Action<string>? refused)
     : IConnectionListenerFactory, IConnectionListenerFactorySelector
 {
-    private readonly List<SecureEndPoint> bound = [];
+    private readonly List<SecureEndPoint> _bound = [];
 
-    private readonly Lock gate = new();
+    private readonly Lock _gate = new();
 
     /// <summary>Every address bound, the port each was given.</summary>
     public IReadOnlyList<SecureEndPoint> Bound
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                return [.. bound];
+                return [.. _bound];
             }
         }
     }
@@ -65,29 +65,70 @@ public sealed class SecureTransport(
 
         (string? certificate, string? key, string? anchors) = surface.Paths;
 
-        if (certificate is null || key is null || anchors is null)
+        return certificate is null || key is null || anchors is null
+            ? throw new InvalidOperationException(
+                $"REFUSED. {asked.Url.OriginalString} needs {SecureSurface.CertificateKey}, "
+                + $"{SecureSurface.PrivateKeyKey} and {SecureSurface.TrustAnchorKey} (ADR-0063)")
+            : BindingAsync(asked, certificate, key, anchors, cancellationToken);
+    }
+
+    // The files read without holding a thread — the private key into bytes
+    // pinned and wiped as the runtime has them, never a string — and the
+    // runtime's listener bound on them.
+    private async ValueTask<IConnectionListener> BindingAsync(
+        SecureEndPoint asked,
+        string certificate,
+        string key,
+        string anchors,
+        CancellationToken cancellationToken)
+    {
+        if (!RuntimeLibrary.TryGetSection(
+            static rules => rules.Hosting,
+            RuntimeSecureSurface.Entrypoints,
+            out RuntimeSecureSurface? hosting,
+            out string? missing))
         {
-            throw new InvalidOperationException(
-                $"REFUSED. {asked.Url} needs {SecureSurface.CertificateKey}, "
-                + $"{SecureSurface.PrivateKeyKey} and {SecureSurface.TrustAnchorKey} (ADR-0063)");
+            throw new InvalidOperationException($"FAILED. {asked.Url.OriginalString}: {missing}");
         }
 
-        SecureSurfaceListener listener = RuntimeLibrary.Rules.Hosting.Open(
-            protection, asked.Listen, File.ReadAllText(certificate), File.ReadAllText(key),
-            File.ReadAllText(anchors), out string reason)
-            ?? throw new InvalidOperationException($"FAILED. {asked.Url}: {reason}");
+        string presented = await File.ReadAllTextAsync(certificate, cancellationToken)
+            .ConfigureAwait(false);
+        string trusted = await File.ReadAllTextAsync(anchors, cancellationToken)
+            .ConfigureAwait(false);
+        SecureSurfaceListener? listener;
+
+        // The key is wiped as the block ends, refused or opened.
+        using (PinnedSecret pinned = await PinnedSecret.ReadAsync(key, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            if (!hosting.TryOpen(
+                protection,
+                asked.Listen,
+                presented,
+                pinned.Utf8,
+                trusted,
+                out listener,
+                out string? reason))
+            {
+                throw new InvalidOperationException(
+                    $"FAILED. {asked.Url.OriginalString}: {reason}");
+            }
+        }
+
+        string address = listener.Address;
         int port = int.Parse(
-            listener.Address[(listener.Address.LastIndexOf(':') + 1)..],
+            address.AsSpan(address.LastIndexOf(':') + 1),
             System.Globalization.CultureInfo.InvariantCulture);
         SecureEndPoint given = new(asked.Host, port);
 
-        lock (gate)
+        lock (_gate)
         {
-            bound.Add(given);
+            _bound.Add(given);
         }
 
-        return ValueTask.FromResult<IConnectionListener>(
-            new SecureListener(listener, given, refused));
+#pragma warning disable CA2000 // Kestrel owns the listener returned, and it the runtime's
+        return new SecureListener(listener, given, refused);
+#pragma warning restore CA2000
     }
 
     /// <summary>
@@ -105,7 +146,7 @@ public sealed class SecureTransport(
         [
             .. urls.Select(url => ours.FirstOrDefault(
                     end => string.Equals(url, $"http://{end}", StringComparison.Ordinal))
-                is { } end ? end.Url : url),
+                is { } end ? end.Url.OriginalString : url),
         ];
     }
 }

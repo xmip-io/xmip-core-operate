@@ -33,7 +33,9 @@ public sealed class LocalAnswerCostTest(ITestOutputHelper output)
         using ServedNode served = LocalOperatorTest.Serve(SnapshotReadCostTest.Publication(1));
         using LocalOperator held = new(served.Address);
         held.Hold();
+#pragma warning disable CA1859 // Asked as every view asks a surface, through its interface
         IOperatorSurface surface = held;
+#pragma warning restore CA1859
         Assert.True(held.Connect(), held.Reason);
 
         Stopwatch first = Stopwatch.StartNew();

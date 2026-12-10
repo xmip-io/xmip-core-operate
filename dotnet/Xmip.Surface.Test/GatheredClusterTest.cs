@@ -13,24 +13,24 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class GatheredClusterTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     [Fact]
     public async Task ANodeThatGathersItsClusterIsFollowedForTheWholeCluster()
     {
-        string words = $"{Cluster.Name}, gathered by a monitoring node: 3 of 3 nodes reached";
+        string words = $"{s_cluster.Name}, gathered by a monitoring node: 3 of 3 nodes reached";
         string gathered = Gathered(words);
         using ServedNode served = Serve(Fixture("snapshot.xmip"));
         served.PostCluster(gathered);
         using LocalOperator local = new(served.Address);
         IOperatorSurface surface = local;
-        SnapshotOperator cluster = new(FixturePath("cluster.xmip"));
+        using SnapshotOperator cluster = new(FixturePath("cluster.xmip"));
 
         Assert.True(local.Connect(), local.Reason);
         Assert.True(local.Gathers);
         Assert.Equal($"LOCAL — {served.Address} — {words}", surface.Source);
         Assert.Equal(cluster.Health(ScopeTree.Root), surface.Health(ScopeTree.Root));
-        Assert.Equal(Cluster.Name, ClusterSurfaces.NameOf(surface));
+        Assert.Equal(s_cluster.Name, ClusterSurfaces.NameOf(surface));
 
         // Told as the gathered view advances, and read from it after.
         using CancellationTokenSource patience = new(TimeSpan.FromSeconds(30));
@@ -54,8 +54,10 @@ public sealed class GatheredClusterTest
     {
         using ServedNode served = Serve(Fixture("snapshot.xmip"));
         using LocalOperator local = new(served.Address);
+#pragma warning disable CA1859 // Asked as every view asks a surface, through its interface
         IOperatorSurface surface = local;
-        SnapshotOperator own = new(FixturePath("snapshot.xmip"));
+#pragma warning restore CA1859
+        using SnapshotOperator own = new(FixturePath("snapshot.xmip"));
 
         Assert.True(local.Connect(), local.Reason);
         Assert.False(local.Gathers);
@@ -69,7 +71,7 @@ public sealed class GatheredClusterTest
         // A watch begun before the node answers is told it is unreachable;
         // the runtime's follow tries it again on its own loop, its answer
         // decides what is followed as it connects, and the watch is told.
-        string words = $"{Cluster.Name}, gathered by a monitoring node: 3 of 3 nodes reached";
+        string words = $"{s_cluster.Name}, gathered by a monitoring node: 3 of 3 nodes reached";
         string endpoint = TestEndpoint.Named("gathered-late");
         using LocalOperator local = new(endpoint);
         IOperatorSurface surface = local;
@@ -124,11 +126,14 @@ public sealed class GatheredClusterTest
     // publication; under a random name, so nothing is read from one.
     private static ServedNode Serve(string publication, string? endpoint = null)
     {
-        using HeldCaller me = RuntimeLibrary.Rules.SecurityRoles.Process(out string refused)
-            ?? throw new InvalidOperationException(refused);
-        ServedNode served = RuntimeLibrary.Rules.Remotes.ServeLocal(
+        using HeldCaller me = TestCaller.Process();
+        if (!RuntimeLibrary.Rules.Remotes.TryServeLocal(
             endpoint ?? TestEndpoint.Named("gathered"), [me.Name], [], [],
-            "gathered-test", out string reason) ?? throw new InvalidOperationException(reason);
+            "gathered-test", out ServedNode? served, out string? reason))
+        {
+            throw new InvalidOperationException(reason);
+        }
+
         served.Post(publication);
         return served;
     }

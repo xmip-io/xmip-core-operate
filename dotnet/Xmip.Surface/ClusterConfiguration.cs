@@ -18,7 +18,7 @@ public sealed class ClusterConfiguration
 {
     // The errno flock refuses a lock already held with, EWOULDBLOCK, which is
     // EAGAIN: 11 on Linux and Android, 35 on macOS and the BSDs (Held).
-    private static readonly int WouldBlock =
+    private static readonly int s_wouldBlock =
         (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) ? 11 : 35;
 
     // Begun here: there was no file, or nothing in it, so it is a cluster's
@@ -111,13 +111,13 @@ public sealed class ClusterConfiguration
             return false;
         }
 
-        if (!edit.TryApply(Text, out string answer))
+        if (!edit.TryApply(Text, out string? edited, out string? refused))
         {
-            refusal = answer;
+            refusal = refused;
             return false;
         }
 
-        Text = answer;
+        Text = edited;
         Changed = true;
         Read();
         refusal = string.Empty;
@@ -222,7 +222,7 @@ public sealed class ClusterConfiguration
     {
         int code = failed.HResult & 0xFFFF;
         return code is 32 or 33
-            || (!OperatingSystem.IsWindows() && code == WouldBlock)
+            || (!OperatingSystem.IsWindows() && code == s_wouldBlock)
             || File.Exists($"{path}.lock");
     }
 

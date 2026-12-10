@@ -60,7 +60,9 @@ public sealed class RoleAssignment(Role? stated, IDirectory? directory)
     /// </summary>
     public static HeldCaller? ProcessCaller()
     {
-        return RuntimeLibrary.Rules.SecurityRoles.Process(out _);
+        return RuntimeLibrary.Rules.SecurityRoles.TryProcess(out HeldCaller? caller, out _)
+            ? caller
+            : null;
     }
 
     // The name the runtime proved this process's account by, for the tester

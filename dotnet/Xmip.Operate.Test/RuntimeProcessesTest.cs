@@ -1,5 +1,3 @@
-using Xmip.Abi.Module;
-
 namespace Xmip.Operate.Test;
 
 /// <summary>
@@ -15,13 +13,18 @@ public sealed class RuntimeProcessesTest
     [Fact]
     public void ADeclarationMadeFromDotNetIsReadBackWhole()
     {
-        RuntimeProcesses processes = RuntimeRulesTest.Rules.Processes;
+        RuntimeProcesses processes = RuntimeRulesTest.Processes;
         string location = TestCluster.Read().Scope;
 
-        XmipStatus status = processes.Declare(
-            "xmip-operate-test", location, "test", [new("stress", "calm")], out string file);
-
-        Assert.True(status == XmipStatus.Ok, file);
+        Assert.True(
+            processes.TryDeclare(
+                "xmip-operate-test",
+                location,
+                "test",
+                [new("stress", "calm")],
+                out string? file,
+                out string? refusal),
+            refusal);
 
         try
         {
@@ -37,8 +40,7 @@ public sealed class RuntimeProcessesTest
         }
         finally
         {
-            Assert.Equal(XmipStatus.Ok, processes.Undeclare(file, out string said));
-            Assert.Empty(said);
+            Assert.True(processes.TryUndeclare(file, out refusal), refusal);
         }
 
         Assert.False(File.Exists(file), "taken away through the runtime");
@@ -51,20 +53,18 @@ public sealed class RuntimeProcessesTest
         string stranger = folder.Inside("other.toml");
         File.WriteAllText(stranger, "kept");
 
-        Assert.Equal(
-            XmipStatus.Invalid,
-            RuntimeRulesTest.Rules.Processes.Undeclare(stranger, out string refusal));
+        Assert.False(RuntimeRulesTest.Processes.TryUndeclare(stranger, out string? refusal));
         Assert.StartsWith("REFUSED", refusal, StringComparison.Ordinal);
         Assert.True(File.Exists(stranger), "not a declaration's, so left where it is");
     }
 
     [Fact]
-    public void APurposeThatIsNoWordIsRefusedInTheRuntimesWords()
+    public void APurposeThatIsNoWordIsTheCallersDefectInTheRuntimesWords()
     {
-        Assert.Equal(
-            XmipStatus.Invalid,
-            RuntimeRulesTest.Rules.Processes.Declare(
-                "xmip-operate-test", string.Empty, "production", null, out string refusal));
-        Assert.StartsWith("REFUSED", refusal, StringComparison.Ordinal);
+        ArgumentException refused = Assert.Throws<ArgumentException>(
+            () => RuntimeRulesTest.Processes.TryDeclare(
+                "xmip-operate-test", string.Empty, "production", null, out _, out _));
+        Assert.StartsWith("REFUSED", refused.Message, StringComparison.Ordinal);
+        Assert.Equal("purpose", refused.ParamName);
     }
 }

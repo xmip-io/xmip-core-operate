@@ -1,3 +1,5 @@
+using Xmip.Abi.Operate;
+
 namespace Xmip.Surface;
 
 /// <summary>
@@ -13,8 +15,8 @@ namespace Xmip.Surface;
 /// <param name="Outcome">Taken, asked or refused.</param>
 /// <param name="Said">The node's sentence, or why it was not asked.</param>
 public sealed record ObjectActed(
-    string Node, string Target, string Type, string Action, ActOutcome Outcome, string Said)
+    string Node, string Target, string Type, string Action, Acted Outcome, string Said)
 {
     /// <summary>Whether the node took it.</summary>
-    public bool Applied => Outcome == ActOutcome.Taken;
+    public bool Applied => Outcome == Acted.Taken;
 }

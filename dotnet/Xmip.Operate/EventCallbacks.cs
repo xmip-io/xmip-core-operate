@@ -60,20 +60,33 @@ internal static class EventCallbacks
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void Heard(void* context, XmipEvent* raised)
     {
-        // The context is the handle the subscription keeps, and the Event is
-        // borrowed for this call.
-        object? held;
-
-        unsafe
+        // Everything in one try, the handle's lookup too: nothing may unwind
+        // into Rust, and a context freed beneath a late callback throws.
+        try
         {
-            held = GCHandle.FromIntPtr((nint)context).Target;
+            // The context is the handle the subscription keeps, and the Event
+            // is borrowed for this call.
+            unsafe
+            {
+                if (GCHandle.FromIntPtr((nint)context).Target is EventListening listening)
+                {
+                    Hear(listening, raised);
+                }
+            }
         }
-
-        if (held is not EventListening listening)
+#pragma warning disable CA1031 // Whatever it is, it must not unwind into Rust.
+        catch (Exception)
+#pragma warning restore CA1031
         {
-            return;
+            // No listening to keep it on: the context itself failed.
         }
+    }
 
+    // A listening subscription's handler called with the Event, and what it
+    // threw kept for the program to read. Unsafe: the caller promises the
+    // borrow is live.
+    private static unsafe void Hear(EventListening listening, XmipEvent* raised)
+    {
         try
         {
             unsafe

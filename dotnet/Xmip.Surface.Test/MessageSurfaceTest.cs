@@ -1,3 +1,4 @@
+using Xmip.Abi.Operate;
 using Xmip.Operate;
 
 namespace Xmip.Surface.Test;
@@ -15,7 +16,7 @@ namespace Xmip.Surface.Test;
 public sealed class MessageSurfaceTest : IDisposable
 {
     // The caller the runtime proved, this process's account, as it names it.
-    private static readonly string Me = RoleAssignment.ProcessCaller()?.Name ?? "nobody";
+    private static readonly string s_me = RoleAssignment.ProcessCaller()?.Name ?? "nobody";
 
     // The name a caller claims, which no act may carry.
     private const string Claimed = "claimed-by-the-caller";
@@ -23,31 +24,32 @@ public sealed class MessageSurfaceTest : IDisposable
     // A Journey's identifier as the node publishes it at its Send Port.
     private const string Journey = "01928f6e-7c1a-7d3e-9a4b-5c6d7e8f9a0b";
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's sending node, by what it declares, and a Send Port on it.
-    private static readonly string Sender = Cluster.WithRole("sending");
-    private static readonly string Sending = $"{Cluster.Scope}/node/{Sender}";
-    private static readonly string Port = $"{Sending}/SendPort/invoices";
+    private static readonly string s_sender = s_cluster.WithRole("sending");
+    private static readonly string s_sending = $"{s_cluster.Scope}/node/{s_sender}";
+    private static readonly string s_port = $"{s_sending}/SendPort/invoices";
 
     // The Message of the Journey, failed at the Send Port.
-    private static readonly FailedMessageRecord Failed =
-        new(Sending, "invoices", Journey, 0, "every Send Location failed its tries");
+    private static readonly FailedMessageRecord s_failed =
+        new(s_sending, "invoices", Journey, 0, "every Send Location failed its tries");
 
-    private readonly TestFolder scratch = new("journey");
+    private readonly TestFolder _scratch = new("journey");
 
-    private string Audit => scratch.Inside("audit");
+    private string Audit => _scratch.Inside("audit");
 
     [Theory]
     [InlineData("resume")]
     [InlineData("dismiss")]
     public void ASnapshotDeclinesEitherActionOfTheJourney(string word)
     {
-        ObjectActed declined = Assert.Single(Over().Act(
-            TestActions.Of(ObjectTypeNumber.Journey, word), [Failed], "alice", caller: null));
+        using SnapshotOperator surface = Over();
+        ObjectActed declined = Assert.Single(surface.Act(
+            TestActions.Of(ObjectTypeNumber.Journey, word), [s_failed], "alice", caller: null));
 
         Assert.False(declined.Applied);
-        Assert.Equal((Sending, Journey), (declined.Node, declined.Target));
+        Assert.Equal((s_sending, Journey), (declined.Node, declined.Target));
         Assert.Equal("Journey", declined.Type);
         Assert.Equal(SnapshotOperator.NotActed, declined.Said);
     }
@@ -65,18 +67,19 @@ public sealed class MessageSurfaceTest : IDisposable
         Assert.DoesNotContain(journey.Actions, action => action.Word == "retry");
         Assert.Equal(
             (ObjectTypeNumber.Journey, Journey, ObjectState.Failed),
-            (Failed.TypeNumber, Failed.Target, Failed.State));
-        Assert.Equal(Sending, ScopeTree.NodeScope(Port));
+            (s_failed.TypeNumber, s_failed.Target, s_failed.State));
+        Assert.Equal(s_sending, ScopeTree.NodeScope(s_port));
     }
 
     [Fact]
     public void APreviewGreysAJourneyThatIsNotFailedAndSaysWhy()
     {
         uint resume = TestActions.Of(ObjectTypeNumber.Journey, "resume");
-        ScopeObject running = new(ObjectTypeNumber.Journey, Sending, "j-running", "Running");
-        IOperatorSurface surface = Over();
+        ScopeObject running = new(ObjectTypeNumber.Journey, s_sending, "j-running", "Running");
+        using SnapshotOperator snapshot = Over();
+        IOperatorSurface surface = snapshot;
 
-        ActionPreview preview = surface.Preview(resume, [Failed, running]);
+        ActionPreview preview = surface.Preview(resume, [s_failed, running]);
 
         Assert.Equal((resume, ActionKind.Act, 1), (preview.Action, preview.Kind, preview.Acts));
         Assert.NotEmpty(preview.Asks);
@@ -101,41 +104,40 @@ public sealed class MessageSurfaceTest : IDisposable
     public void TheGateRefusesAnObserverAndAnUnprovenCallerAndTakesAnOperatorAsProven()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
-        SnapshotOperator inner = Over();
+        using SnapshotOperator inner = Over();
         uint resume = TestActions.Of(ObjectTypeNumber.Journey, "resume");
         uint dismiss = TestActions.Of(ObjectTypeNumber.Journey, "dismiss");
 
-        ObjectActed observed = Assert.Single(new GatedOperator(
-                inner, new RoleContext(Role.Observer, RoleAssignment.ProcessCaller()), audit)
-            .Act(resume, [Failed], Claimed, caller: null));
-        ObjectActed unproven = Assert.Single(new GatedOperator(
-                inner, new RoleContext(Role.Operator, null), audit)
-            .Act(dismiss, [Failed], Claimed, caller: null));
+        using RoleContext observing = new(Role.Observer, RoleAssignment.ProcessCaller());
+        using RoleContext unproved = new(Role.Operator, null);
+        using RoleContext operating = new(Role.Operator, RoleAssignment.ProcessCaller());
+        ObjectActed observed = Assert.Single(new GatedOperator(inner, observing, audit)
+            .Act(resume, [s_failed], Claimed, caller: null));
+        ObjectActed unproven = Assert.Single(new GatedOperator(inner, unproved, audit)
+            .Act(dismiss, [s_failed], Claimed, caller: null));
 
         Assert.All([observed, unproven], refused =>
         {
-            Assert.Equal(ActOutcome.Refused, refused.Outcome);
+            Assert.Equal(Acted.Refused, refused.Outcome);
             Assert.Equal(("Journey", Journey), (refused.Type, refused.Target));
             Assert.StartsWith("REFUSED. ", refused.Said, StringComparison.Ordinal);
         });
 
         // Every role sees every action: an Observer is shown the preview.
-        IOperatorSurface seen = new GatedOperator(
-            inner, new RoleContext(Role.Observer, RoleAssignment.ProcessCaller()), audit);
-        Assert.Equal(1, seen.Preview(resume, [Failed]).Acts);
+        IOperatorSurface seen = new GatedOperator(inner, observing, audit);
+        Assert.Equal(1, seen.Preview(resume, [s_failed]).Acts);
 
         // Admitted, the action reaches the surface beneath the gate - a
         // snapshot, which declines it in its own words - as the proven
         // caller, audited so.
-        ObjectActed taken = Assert.Single(new GatedOperator(
-                inner, new RoleContext(Role.Operator, RoleAssignment.ProcessCaller()), audit)
-            .Act(resume, [Failed], Claimed, caller: null));
+        ObjectActed taken = Assert.Single(new GatedOperator(inner, operating, audit)
+            .Act(resume, [s_failed], Claimed, caller: null));
 
         Assert.Equal(SnapshotOperator.NotActed, taken.Said);
         IReadOnlyList<AuditEntry> audited = audit
             .Read(new AuditQuery { Order = "ascending" }).Records;
         Assert.Contains(audited, record => record.Message?.StartsWith(
-            $"{Me} asked to resume", StringComparison.Ordinal) == true);
+            $"{s_me} asked to resume", StringComparison.Ordinal) == true);
         Assert.DoesNotContain(audited, record => record.Message?.Contains(
             Claimed, StringComparison.Ordinal) == true
             || record.Properties.Values.Contains(Claimed));
@@ -145,11 +147,12 @@ public sealed class MessageSurfaceTest : IDisposable
     public void TheGateDecidesAndAuditsEachObjectAndKeepsTheirOrder()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
-        FailedMessageRecord second = Failed with { Journey = "j-2", Sequence = 1 };
+        FailedMessageRecord second = s_failed with { Journey = "j-2", Sequence = 1 };
 
-        IReadOnlyList<ObjectActed> answered = new GatedOperator(
-                Over(), new RoleContext(Role.Operator, RoleAssignment.ProcessCaller()), audit)
-            .Act(TestActions.Of(ObjectTypeNumber.Journey, "dismiss"), [Failed, second],
+        using SnapshotOperator inner = Over();
+        using RoleContext operating = new(Role.Operator, RoleAssignment.ProcessCaller());
+        IReadOnlyList<ObjectActed> answered = new GatedOperator(inner, operating, audit)
+            .Act(TestActions.Of(ObjectTypeNumber.Journey, "dismiss"), [s_failed, second],
                 Claimed, caller: null);
 
         Assert.Equal([Journey, "j-2"], answered.Select(one => one.Target));
@@ -163,14 +166,14 @@ public sealed class MessageSurfaceTest : IDisposable
 
     public void Dispose()
     {
-        scratch.Dispose();
+        _scratch.Dispose();
     }
 
     // A publication of the test cluster.
     private SnapshotOperator Over()
     {
-        string file = scratch.Inside($"snapshot-{Guid.NewGuid():N}.xmip");
-        File.WriteAllText(file, $"node = \"{Cluster.Scope}\"\n");
+        string file = _scratch.Inside($"snapshot-{Guid.NewGuid():N}.xmip");
+        File.WriteAllText(file, $"node = \"{s_cluster.Scope}\"\n");
 
         return new SnapshotOperator(file);
     }

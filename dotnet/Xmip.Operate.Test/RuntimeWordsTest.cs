@@ -14,19 +14,19 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeWordsTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     private static RuntimeWords Words => RuntimeRulesTest.Rules.Sentences;
 
     [Fact]
     public void AKnownCodeCarriesTheHeadersNameAndItsEnglish()
     {
-        StatusMeaning timeout = Words.Meaning((int)XmipStatus.Timeout);
+        StatusMeaning timeout = Words.Meaning(XmipStatus.Timeout);
 
         Assert.True(timeout.Known);
         Assert.Equal("Timeout", timeout.Name);
         Assert.NotEmpty(timeout.Meaning);
-        Assert.Equal(timeout.Meaning, RuntimeWords.Explain((int)XmipStatus.Timeout));
+        Assert.Equal(timeout.Meaning, RuntimeWords.Explain(XmipStatus.Timeout));
         Assert.True(timeout.Retryable);
         Assert.False(timeout.Terminal);
     }
@@ -34,7 +34,7 @@ public sealed class RuntimeWordsTest
     [Fact]
     public void ATerminalCodeIsNeverRetryable()
     {
-        StatusMeaning panic = Words.Meaning((int)XmipStatus.Panic);
+        StatusMeaning panic = Words.Meaning(XmipStatus.Panic);
 
         Assert.True(panic.Terminal);
         Assert.False(panic.Retryable);
@@ -43,11 +43,11 @@ public sealed class RuntimeWordsTest
     [Fact]
     public void ACodeTheHeaderDoesNotDefineIsUnknownInLowerCaseAndNothingElse()
     {
-        StatusMeaning stranger = Words.Meaning(4711);
+        StatusMeaning stranger = Words.Meaning((XmipStatus)4711);
 
         Assert.False(stranger.Known);
         Assert.Equal(StatusMeaning.Unknown, stranger.Name);
-        Assert.Equal(4711, stranger.Code);
+        Assert.Equal((XmipStatus)4711, stranger.Code);
         Assert.False(stranger.Retryable);
         Assert.False(stranger.Terminal);
         Assert.Equal("not a status this build knows", stranger.Meaning);
@@ -70,13 +70,13 @@ public sealed class RuntimeWordsTest
     [Fact]
     public void TheFixedWordsAreReadOnceAndSayTheOutcomes()
     {
-        Assert.Equal("taken", Words.OutcomeWord(OperateAbi.Outcome.Taken));
-        Assert.Equal("asked", Words.OutcomeWord(OperateAbi.Outcome.Asked));
-        Assert.Equal("refused", Words.OutcomeWord(OperateAbi.Outcome.Refused));
+        Assert.Equal("taken", Words.OutcomeWord(Acted.Taken));
+        Assert.Equal("asked", Words.OutcomeWord(Acted.Asked));
+        Assert.Equal("refused", Words.OutcomeWord(Acted.Refused));
         Assert.Equal(
-            (OperateAbi.Outcome.Asked, "asked"), Words.ActOutcome((int)XmipStatus.Again));
-        Assert.Equal("subscription", Words.Columns(OperateAbi.List.Subscriptions)[0]);
-        Assert.Equal("received", Words.Columns(OperateAbi.List.DeadMessages)[0]);
+            (Acted.Asked, "asked"), Words.ActOutcome(XmipStatus.Again));
+        Assert.Equal("subscription", Words.Columns(NounList.Subscriptions)[0]);
+        Assert.Equal("received", Words.Columns(NounList.DeadMessages)[0]);
     }
 
     [Fact]
@@ -84,23 +84,26 @@ public sealed class RuntimeWordsTest
     {
         string list = $$"""
             {"subscriptions":[
-              {"node":"{{Cluster.NodeScope(1)}}","name":"Orders"},
-              {"node":"{{Cluster.NodeScope(0)}}","name":"billing"},
-              {"node":"{{Cluster.NodeScope(0)}}","name":"Audit"}]}
+              {"node":"{{s_cluster.NodeScope(1)}}","name":"Orders"},
+              {"node":"{{s_cluster.NodeScope(0)}}","name":"billing"},
+              {"node":"{{s_cluster.NodeScope(0)}}","name":"Audit"}]}
             """;
 
-        using JsonDocument ordinal = Words.ListQuery(OperateAbi.List.Subscriptions, list, "{}");
+        Assert.True(
+            Words.TryListQuery(
+                NounList.Subscriptions, list, "{}", out JsonDocument? ordinal, out string? refused),
+            refused);
+        using JsonDocument read = ordinal;
         int[] places =
         [
-            .. ordinal.RootElement.GetProperty("places").EnumerateArray()
+            .. read.RootElement.GetProperty("places").EnumerateArray()
                 .Select(at => at.GetInt32()),
         ];
-        ArgumentException refused = Assert.Throws<ArgumentException>(
-            () => Words.ListQuery(OperateAbi.List.Subscriptions, list, """{"sort":"colour"}"""));
 
         Assert.Equal([2, 0, 1], places);
-        Assert.StartsWith(
-            "REFUSED: 'colour' is no column", refused.Message, StringComparison.Ordinal);
+        Assert.False(Words.TryListQuery(
+            NounList.Subscriptions, list, """{"sort":"colour"}""", out _, out refused));
+        Assert.StartsWith("REFUSED: 'colour' is no column", refused, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -108,14 +111,14 @@ public sealed class RuntimeWordsTest
     {
         string longer = new('x', 1000);
 
-        string node = Cluster.NodeScope(0);
+        string node = s_cluster.NodeScope(0);
 
         Assert.Equal(
             $"{node}/subscription/Orders",
-            Words.ListWord(OperateAbi.ListWord.SubscriptionScope, node, "Orders"));
-        Assert.Equal("party", Words.ListWord(OperateAbi.ListWord.EventWho, string.Empty, "party"));
+            Words.ListWord(ListWord.SubscriptionScope, node, "Orders"));
+        Assert.Equal("party", Words.ListWord(ListWord.EventWho, string.Empty, "party"));
         Assert.Contains(
-            longer, Words.ActSaid(OperateAbi.Outcome.Refused, longer), StringComparison.Ordinal);
+            longer, Words.ActSaid(Acted.Refused, longer), StringComparison.Ordinal);
         Assert.Equal("someone", Words.Who("someone", "user"));
         Assert.Equal("user", Words.Who(null, "user"));
     }

@@ -30,7 +30,7 @@ namespace Xmip.Operate;
 public sealed record ScopePlacement(
     string Scope,
     string Label,
-    int[] Leaves,
+    IReadOnlyList<int> Leaves,
     long Own,
     HealthState? Mood,
     HealthState? RowMood,
@@ -38,4 +38,4 @@ public sealed record ScopePlacement(
     bool IsContainer,
     bool BeginsStage,
     string Stage,
-    ulong?[] Sums);
+    IReadOnlyList<ulong?> Sums);

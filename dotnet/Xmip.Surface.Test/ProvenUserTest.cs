@@ -17,16 +17,16 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ProvenUserTest : IDisposable
 {
-    private readonly TestAuthority authority = new("proven-user");
+    private readonly TestAuthority _authority = new("proven-user");
 
     // What a test opened — sessions and certificates — ended with it.
-    private readonly List<IDisposable> opened = [];
+    private readonly List<IDisposable> _opened = [];
 
     public void Dispose()
     {
-        opened.Reverse();
-        opened.ForEach(one => one.Dispose());
-        authority.Dispose();
+        _opened.Reverse();
+        _opened.ForEach(one => one.Dispose());
+        _authority.Dispose();
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class ProvenUserTest : IDisposable
     // the runtime took for certificate, a session of its own each time.
     private ClaimsPrincipal User(X509Certificate2? certificate)
     {
-        ProvenSession session = Opened(new ProvenSession(authority, certificate));
+        ProvenSession session = Opened(new ProvenSession(_authority, certificate));
         DefaultHttpContext request = new();
         request.Features.Set(new ProvenConnection(session.Session.Caller));
         ProvenCaller.Prove(request);
@@ -63,13 +63,13 @@ public sealed class ProvenUserTest : IDisposable
 
     private X509Certificate2 Certificate(string name)
     {
-        return Opened(ProvenSession.Presentable(authority.Client(name)));
+        return Opened(ProvenSession.Presentable(_authority.Client(name)));
     }
 
     private T Opened<T>(T one)
         where T : IDisposable
     {
-        opened.Add(one);
+        _opened.Add(one);
         return one;
     }
 }

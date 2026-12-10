@@ -41,7 +41,7 @@ public sealed class BrowserOverTlsTest
 
                 told.Release();
             }).ConfigureAwait(true);
-        Uri https = new(secured.Services.GetRequiredService<SecureTransport>().Bound[0].Url);
+        Uri https = secured.Services.GetRequiredService<SecureTransport>().Bound[0].Url;
         Assert.Equal(
             [https.AbsoluteUri.TrimEnd('/')],
             secured.Services.GetRequiredService<SecureTransport>().Shown(secured.Urls));
@@ -75,7 +75,7 @@ public sealed class BrowserOverTlsTest
         await using WebApplication secured = await Serve(
             TestHost.Tls(authority, authority.Server())).ConfigureAwait(true);
         Uri page = new(
-            new Uri(secured.Services.GetRequiredService<SecureTransport>().Bound[0].Url),
+            secured.Services.GetRequiredService<SecureTransport>().Bound[0].Url,
             "page");
         using HttpClient watching = Browser(authority, null);
         CancellationToken cancelled = TestContext.Current.CancellationToken;

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Xmip.Operate;
 
 namespace Xmip.Surface.Test;
 
@@ -19,32 +20,32 @@ internal sealed class TestAuthority : IDisposable
     /// <summary>The purpose a client's certificate is for.</summary>
     public const string ClientAuthentication = "1.3.6.1.5.5.7.3.2";
 
-    private readonly ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
-    private readonly X509Certificate2 anchor;
+    private readonly X509Certificate2 _anchor;
 
-    private readonly TestFolder place;
+    private readonly TestFolder _place;
 
     public TestAuthority(string name)
     {
-        place = new TestFolder($"tls-{name}");
+        _place = new TestFolder($"tls-{name}");
 
         CertificateRequest request =
-            new($"CN=Xmip test anchor {name}", key, HashAlgorithmName.SHA256);
+            new($"CN=Xmip test anchor {name}", _key, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
             X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         request.CertificateExtensions.Add(
             new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        anchor = request.CreateSelfSigned(
+        _anchor = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddDays(1));
 
         Anchor = Path.Combine(Directory, "anchor.pem");
-        File.WriteAllText(Anchor, anchor.ExportCertificatePem());
+        File.WriteAllText(Anchor, _anchor.ExportCertificatePem());
     }
 
     /// <summary>Where this authority's files are.</summary>
-    public string Directory => place.Path;
+    public string Directory => _place.Path;
 
     /// <summary>The anchor's PEM, what a peer trusts.</summary>
     public string Anchor { get; }
@@ -83,16 +84,16 @@ internal sealed class TestAuthority : IDisposable
             Path.Combine(Directory, "config")).FullName;
         string kept = System.IO.Directory.CreateDirectory(
             Path.Combine(folder, "authority")).FullName;
-        File.WriteAllText(Path.Combine(kept, "authority.pem"), anchor.ExportCertificatePem());
-        File.WriteAllText(Path.Combine(kept, "authority.key"), key.ExportPkcs8PrivateKeyPem());
+        File.WriteAllText(Path.Combine(kept, "authority.pem"), _anchor.ExportCertificatePem());
+        File.WriteAllText(Path.Combine(kept, "authority.key"), _key.ExportPkcs8PrivateKeyPem());
 
-        const string cluster = "[service]\nname = \"n\"\n\n[nodes.d.provision.operator]\n"
+        const string Cluster = "[service]\nname = \"n\"\n\n[nodes.d.provision.operator]\n"
             + "authority = \"authority\"\nlifetime = \"1h\"\n";
+        RuntimeDesign design = RuntimeLibrary.Section(
+            static rules => rules.Design, RuntimeDesign.Entrypoints);
         Assert.True(
-            RuntimeLibrary.Rules.Design.TrySignedSlice(
-                cluster, "d", "c", kept,
-                out string answer),
-            answer);
+            design.TrySignedSlice(Cluster, "d", "c", kept, out string? answer, out string? refused),
+            refused);
         using System.Text.Json.JsonDocument signed = System.Text.Json.JsonDocument.Parse(answer);
         string configuration = Path.Combine(folder, "node.xmip");
         File.WriteAllText(configuration, signed.RootElement.GetProperty("text").GetString());
@@ -101,9 +102,9 @@ internal sealed class TestAuthority : IDisposable
 
     public void Dispose()
     {
-        anchor.Dispose();
-        key.Dispose();
-        place.Dispose();
+        _anchor.Dispose();
+        _key.Dispose();
+        _place.Dispose();
     }
 
     private (string Certificate, string PrivateKey) Issue(string name, string purpose)
@@ -120,10 +121,10 @@ internal sealed class TestAuthority : IDisposable
         request.CertificateExtensions.Add(
             new X509EnhancedKeyUsageExtension([new Oid(purpose)], false));
         request.CertificateExtensions.Add(
-            X509AuthorityKeyIdentifierExtension.CreateFromCertificate(anchor, true, false));
+            X509AuthorityKeyIdentifierExtension.CreateFromCertificate(_anchor, true, false));
 
         using X509Certificate2 issued = request.Create(
-            anchor,
+            _anchor,
             DateTimeOffset.UtcNow.AddMinutes(-30),
             DateTimeOffset.UtcNow.AddHours(12),
             RandomNumberGenerator.GetBytes(16));

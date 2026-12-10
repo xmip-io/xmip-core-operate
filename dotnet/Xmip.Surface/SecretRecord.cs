@@ -20,35 +20,22 @@ public sealed record SecretRecord(string Name, string Kind, DateTimeOffset Set, 
     {
         ArgumentNullException.ThrowIfNull(json);
 
-        using JsonDocument document = JsonDocument.Parse(json);
+        SecretsAnswer? listing =
+            JsonSerializer.Deserialize(json, SurfaceJson.Default.SecretsAnswer);
 
-        return document.RootElement.TryGetProperty("secrets", out JsonElement secrets)
-            ?
-            [
-                .. secrets.EnumerateArray().Select(secret => new SecretRecord(
-                    secret.GetProperty("name").GetString() ?? string.Empty,
-                    secret.GetProperty("kind").GetString() ?? string.Empty,
-                    DateTimeOffset.UnixEpoch.AddTicks(
-                        (long)(secret.GetProperty("set_unix_nanos").GetUInt64() / 100)),
-                    secret.GetProperty("set_by").GetString() ?? string.Empty)),
-            ]
-            : [];
+        return
+        [
+            .. (listing?.Secrets ?? []).OfType<SecretAnswer>().Select(secret => new SecretRecord(
+                secret.Name ?? string.Empty,
+                secret.Kind ?? string.Empty,
+                DateTimeOffset.UnixEpoch.AddTicks((long)(secret.SetUnixNanos / 100)),
+                secret.SetBy ?? string.Empty)),
+        ];
     }
-}
 
-/// <summary>
-/// What came of setting the secret <paramref name="Name"/> through the node
-/// at <paramref name="Node"/>: whether it was set, and what was said — never
-/// its value.
-/// </summary>
-public sealed record SecretOperation(string Node, string Name, bool Applied, string Result)
-{
-    /// <summary>The act's word, as the node's audit records it.</summary>
-    public const string Act = "set";
+    // A secrets listing as the runtime writes it.
+    internal sealed record SecretsAnswer(SecretAnswer?[]? Secrets);
 
-    /// <summary>Not set, with why.</summary>
-    public static SecretOperation Declined(string node, string name, string why)
-    {
-        return new SecretOperation(node, name, false, why);
-    }
+    internal sealed record SecretAnswer(
+        string? Name, string? Kind, ulong SetUnixNanos, string? SetBy);
 }

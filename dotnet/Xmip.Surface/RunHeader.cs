@@ -35,14 +35,7 @@ public sealed record RunHeader(
     public IReadOnlyList<string> RealNodes => Real ?? [];
 
     /// <summary>Whether the publisher said anything.</summary>
-    public bool Said
-    {
-        get
-        {
-            JsonElement said = Asked();
-            return said.GetProperty("said").GetBoolean();
-        }
-    }
+    public bool Said => Asked().Said;
 
     /// <summary>
     /// What one node was started with, by name — its roles in
@@ -54,26 +47,18 @@ public sealed record RunHeader(
     /// </summary>
     public NodeCapability Capability(string node)
     {
-        JsonElement said = Asked();
-
-        foreach (JsonElement started in said.GetProperty("started").EnumerateArray())
+        foreach (StartedSaid started in Asked().Started ?? [])
         {
-            if (string.Equals(Text(started, "node"), node, StringComparison.Ordinal))
+            if (string.Equals(started.Node ?? string.Empty, node, StringComparison.Ordinal))
             {
-                IReadOnlyList<string> roles =
-                [
-                    .. started.GetProperty("roles").EnumerateArray()
-                        .Select(role => role.GetString() ?? string.Empty),
-                ];
-                IReadOnlyList<string> capabilities =
-                [
-                    .. started.GetProperty("capabilities").EnumerateArray()
-                        .Select(capability => capability.GetString() ?? string.Empty),
-                ];
-
-                return new NodeCapability(node, roles, capabilities, false, string.Empty)
+                return new NodeCapability(
+                    node,
+                    SurfaceJson.Words(started.Roles),
+                    SurfaceJson.Words(started.Capabilities),
+                    false,
+                    string.Empty)
                 {
-                    Refusal = Text(started, "refusal"),
+                    Refusal = started.Refusal ?? string.Empty,
                 };
             }
         }
@@ -94,8 +79,7 @@ public sealed record RunHeader(
     /// </summary>
     public string Line()
     {
-        JsonElement said = Asked();
-        return Text(said, "line");
+        return Asked().Line ?? string.Empty;
     }
 
     /// <summary>The run a publication says it was started with, as the
@@ -112,44 +96,37 @@ public sealed record RunHeader(
 
     // The runtime's answer, asked once per record: a record does not change,
     // and a view asks it each time it is drawn.
-    private static readonly ConditionalWeakTable<RunHeader, StrongBox<JsonElement>> Answers = [];
+    private static readonly ConditionalWeakTable<RunHeader, RunSaid> s_answers = [];
 
     // The run as the runtime says it, from its observe::Run JSON.
-    private JsonElement Asked()
+    private RunSaid Asked()
     {
-        return Answers.GetValue(this, static held => held.Ask()).Value;
+        return s_answers.GetValue(this, static held => held.Ask());
     }
 
-    private StrongBox<JsonElement> Ask()
+    private RunSaid Ask()
     {
         string run = JsonText.Document(writer =>
         {
             writer.WriteString("cluster", Cluster);
-            Write(writer, "tests", Tests);
-            Write(writer, "nodes", Nodes);
-            Write(writer, "roles", Roles);
-            Write(writer, "capabilities", Capabilities);
-            Write(writer, "real", RealNodes);
+            writer.WriteStrings("tests", Tests);
+            writer.WriteStrings("nodes", Nodes);
+            writer.WriteStrings("roles", Roles);
+            writer.WriteStrings("capabilities", Capabilities);
+            writer.WriteStrings("real", RealNodes);
             writer.WriteString("stress", Stress);
         });
 
-        using JsonDocument said = JsonDocument.Parse(RuntimeLibrary.Rules.Sentences.RunSaid(run));
-        return new StrongBox<JsonElement>(said.RootElement.Clone());
+        return JsonSerializer.Deserialize(
+                RuntimeLibrary.Rules.Sentences.RunSaid(run), SurfaceJson.Default.RunSaid)
+            ?? new RunSaid(false, null, null);
     }
 
-    private static void Write(Utf8JsonWriter writer, string name, IReadOnlyList<string> texts)
-    {
-        writer.WriteStartArray(name);
-        foreach (string text in texts)
-        {
-            writer.WriteStringValue(text);
-        }
+    // What the runtime says of a run: whether it said anything, its line,
+    // and what it started each node with.
+    internal sealed record RunSaid(bool Said, string? Line, StartedSaid[]? Started);
 
-        writer.WriteEndArray();
-    }
-
-    private static string Text(JsonElement said, string name)
-    {
-        return said.GetProperty(name).GetString() ?? string.Empty;
-    }
+    // One node as the run started it.
+    internal sealed record StartedSaid(
+        string? Node, string?[]? Roles, string?[]? Capabilities, string? Refusal);
 }

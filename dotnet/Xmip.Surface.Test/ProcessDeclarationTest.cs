@@ -50,14 +50,15 @@ public sealed class ProcessDeclarationTest
             "xmip-surface-test", string.Empty, "test");
 
         Assert.NotNull(declared);
-        Assert.Equal(Abi.Module.XmipStatus.Ok, ProcessDeclaration.Undeclare(declared.File));
+        Assert.True(ProcessDeclaration.TryUndeclare(declared.File, out _));
         Assert.False(File.Exists(declared.File), "taken away by the runtime");
-        Assert.Equal(Abi.Module.XmipStatus.Ok, ProcessDeclaration.Undeclare(declared.File));
+        Assert.True(ProcessDeclaration.TryUndeclare(declared.File, out _));
 
         string stranger = folder.Inside("other.toml");
         File.WriteAllText(stranger, "kept");
 
-        Assert.Equal(Abi.Module.XmipStatus.Invalid, ProcessDeclaration.Undeclare(stranger));
+        Assert.False(ProcessDeclaration.TryUndeclare(stranger, out string? refused));
+        Assert.NotEmpty(refused);
         Assert.True(File.Exists(stranger), "no declaration's file, so not removed");
     }
 

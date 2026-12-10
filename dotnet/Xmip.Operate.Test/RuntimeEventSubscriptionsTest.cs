@@ -1,5 +1,3 @@
-using Xmip.Abi.Module;
-
 namespace Xmip.Operate.Test;
 
 /// <summary>
@@ -14,11 +12,13 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeEventSubscriptionsTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's receiving and sending nodes, by what each declares.
-    private static readonly string Node = $"{Cluster.Scope}/node/{Cluster.WithRole("receiving")}";
-    private static readonly string Sending = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
+    private static readonly string s_node =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("receiving")}";
+    private static readonly string s_sending =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
 
     private static RuntimeRules Rules => RuntimeRulesTest.Rules;
 
@@ -27,39 +27,37 @@ public sealed class RuntimeEventSubscriptionsTest
     {
         using Audited audited = new();
 
-        Assert.Throws<UnauthorizedAccessException>(() => Rules.Events.Subscribe(
+        Assert.Throws<UnauthorizedAccessException>(() => RuntimeRulesTest.Events.Subscribe(
             "Xmip.Operate.Test", audited.Directory, new EventFilter { Scope = audited.Scope }));
 
         Assert.DoesNotContain(
-            Rules.EventSubscriptions.Standing(Node).EventSubscriptions,
+            RuntimeRulesTest.EventSubscriptions.Standing(s_node).EventSubscriptions,
             entry => entry.Scope == audited.Scope);
         uint pause = Rules.Actions.Named(ObjectTypeNumber.EventSubscription, "pause")!.Id;
-        Assert.Equal(
-            XmipStatus.NotFound,
-            Rules.EventSubscriptions.Act(ulong.MaxValue, pause, "alice", out string said));
-        Assert.StartsWith("REFUSED", said, StringComparison.Ordinal);
+        Assert.False(RuntimeRulesTest.EventSubscriptions.TryAct(
+            ulong.MaxValue, pause, "alice", out _, out string? refusal));
+        Assert.StartsWith("REFUSED", refusal, StringComparison.Ordinal);
 
         // An action of another type is no action of an Event subscription's.
         uint replay = Rules.Actions.Named(ObjectTypeNumber.Message, "replay")!.Id;
-        Assert.Equal(
-            XmipStatus.Invalid,
-            Rules.EventSubscriptions.Act(ulong.MaxValue, replay, "alice", out said));
+        Assert.False(RuntimeRulesTest.EventSubscriptions.TryAct(
+            ulong.MaxValue, replay, "alice", out _, out refusal));
+        Assert.NotEmpty(refusal);
     }
 
     [Fact]
     public void APublicationsEventSubscriptionsAreRead()
     {
         string text =
-            $"node = \"{Cluster.Scope}\"\n"
-            + $"[[event_subscriptions]]\nnode = \"{Sending}\"\nid = 2\n"
+            $"node = \"{s_cluster.Scope}\"\n"
+            + $"[[event_subscriptions]]\nnode = \"{s_sending}\"\nid = 2\n"
             + "subscriber = \"operations\"\nparty = \"0199a0a0-0000-7000-8000-000000000001\"\n"
             + "action = \"every Event\"\nstate = \"paused\"\nqueued = 5\n";
 
-        Publication read = Rules.Publications.Read(text, out _)
-            ?? throw new InvalidOperationException("no publication");
+        Publication read = RuntimeRulesTest.Published(text);
         EventSubscriptionRecord held = Assert.Single(read.EventSubscriptions.EventSubscriptions);
 
-        Assert.Equal((Sending, 2ul, true, 5ul), (held.Node, held.Id, held.Paused, held.Queued));
+        Assert.Equal((s_sending, 2ul, true, 5ul), (held.Node, held.Id, held.Paused, held.Queued));
         Assert.Equal(
             ("operations", "0199a0a0-0000-7000-8000-000000000001"), (held.Subscriber, held.Party));
     }

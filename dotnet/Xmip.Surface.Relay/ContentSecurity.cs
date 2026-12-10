@@ -18,7 +18,7 @@ public static class ContentSecurity
 
     // HttpContext.Items' key: an object of its own, which no other
     // middleware can name.
-    private static readonly object Key = new();
+    private static readonly object s_key = new();
 
     /// <summary>
     /// This response's nonce: what an inline script the page writes — the
@@ -29,7 +29,7 @@ public static class ContentSecurity
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return context.Items[Key] as string ?? string.Empty;
+        return context.Items[s_key] as string ?? string.Empty;
     }
 
     /// <summary>The policy for a response whose nonce is
@@ -51,9 +51,11 @@ public static class ContentSecurity
         // asks a nonce to be unguessable at; only the source, no algorithm.
         // Base64url, which CSP's grammar takes, so no character of it is one
         // a page's HTML escapes.
-        string nonce = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+        Span<byte> random = stackalloc byte[16];
+        RandomNumberGenerator.Fill(random);
+        string nonce = Base64Url.EncodeToString(random);
 
-        context.Items[Key] = nonce;
+        context.Items[s_key] = nonce;
         context.Response.OnStarting(() =>
         {
             context.Response.Headers[Header] = Policy(nonce);

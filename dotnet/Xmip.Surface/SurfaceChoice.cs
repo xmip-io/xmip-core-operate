@@ -1,7 +1,7 @@
-using System.Globalization;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
+using Xmip.Operate;
 
 namespace Xmip.Surface;
 
@@ -26,17 +26,8 @@ public static partial class SurfaceChoice
     /// <summary>The key naming the surface.</summary>
     public const string SurfaceKey = Table + ":" + SurfaceLeaf;
 
-    /// <summary>The key naming the snapshot file, when the surface is one.
-    /// One path, one cluster; several clusters are <see cref="ClustersKey"/>'s
-    /// (ADR-0052, amendment 2026-11-13).</summary>
-    public const string SnapshotKey = Table + ":" + SnapshotLeaf;
-
     /// <summary>The word for the surface over a node on this machine.</summary>
     public const string Local = "local";
-
-    /// <summary>The key naming the node's local endpoint, a name or a path,
-    /// when the surface is local.</summary>
-    public const string LocalKey = Table + ":" + LocalLeaf;
 
     /// <summary>The word for the surface over a published snapshot.</summary>
     public const string Snapshot = "snapshot";
@@ -63,16 +54,6 @@ public static partial class SurfaceChoice
     private const string LocalLeaf = "Local";
     private const string AddressLeaf = "Address";
 
-    /// <summary>Whether the configuration names a surface at all. A host
-    /// whose line may name none — a command, a cmdlet, the prompt — asks this
-    /// before <see cref="Open"/>, so that nothing configured is said as such
-    /// rather than refused.</summary>
-    public static bool IsChosen(IConfiguration configuration)
-    {
-        return !string.IsNullOrWhiteSpace(configuration[SurfaceKey])
-            || Clusters(configuration).Length > 0;
-    }
-
     /// <summary>Open the surface the configuration names. Relative paths
     /// resolve against <paramref name="basePath"/>, the directory the
     /// configuration's paths are written from. A remote surface presents a
@@ -87,7 +68,22 @@ public static partial class SurfaceChoice
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        return Opened(new JsonObject { ["asked"] = "host" }, configuration, basePath, keeper);
+        return Opened(
+            static asked => asked.WriteString("asked", "host"), configuration, basePath, keeper);
+    }
+
+    // The one surface `asked` names over the document, refused in the
+    // runtime's words; TryOpened says how.
+    private static IOperatorSurface Opened(
+        Action<Utf8JsonWriter> asked,
+        IConfiguration document,
+        string basePath,
+        IOperatorKeeper? keeper)
+    {
+        return TryOpened(
+            asked, document, basePath, keeper, out IOperatorSurface? surface, out string? refusal)
+            ? surface
+            : throw new InvalidOperationException(refusal);
     }
 
     // The one surface `asked` names over the document — the line's, [Xmip]
@@ -96,83 +92,47 @@ public static partial class SurfaceChoice
     // keys; opened here, where a keeper is .NET's to hold. What a remote
     // presents and trusts is the host's, read from the document: one host,
     // one identity.
-    private static IOperatorSurface Opened(
-        JsonObject asked, IConfiguration document, string basePath, IOperatorKeeper? keeper)
+    private static bool TryOpened(
+        Action<Utf8JsonWriter> asked,
+        IConfiguration document,
+        string basePath,
+        IOperatorKeeper? keeper,
+        [NotNullWhen(true)] out IOperatorSurface? surface,
+        [NotNullWhen(false)] out string? refusal)
     {
-        asked["kept"] = keeper is not null;
-        asked["base"] = basePath;
-        asked["environment"] = SecureSurface.HostEnvironment();
+        surface = null;
 
-        if (!RuntimeLibrary.Rules.Surfaces.Decided(
-            asked.ToJsonString(), TableOf(document), out string answer))
+        if (!RuntimeLibrary.TryGetRules(out RuntimeRules? rules, out refusal))
         {
-            throw new InvalidOperationException(answer);
+            return false;
         }
 
-        using JsonDocument decided = JsonDocument.Parse(answer);
-        JsonElement choice = decided.RootElement;
-        string? Text(string name) => choice.GetProperty(name).GetString();
+        string question = JsonText.Document(writer =>
+        {
+            asked(writer);
+            writer.WriteBoolean("kept", keeper is not null);
+            writer.WriteString("base", basePath);
+            SecureSurface.HostEnvironment(writer);
+        });
+
+        if (!rules.Surfaces.TryDecided(
+            question, TableOf(document), out string? answer, out refusal))
+        {
+            return false;
+        }
+
+        ChoiceAnswer? choice = JsonSerializer.Deserialize(answer, SurfaceJson.Default.ChoiceAnswer);
 
         // A local surface naming no endpoint names no node, and says so on
         // every answer (LocalOperator.Unnamed), as a command naming none does.
-        return Text("surface") switch
+        surface = choice?.Surface switch
         {
-            Snapshot => new SnapshotOperator(Text("path") ?? string.Empty),
-            Local => new LocalOperator(Text("endpoint")),
+            Snapshot => new SnapshotOperator(choice?.Path ?? string.Empty),
+            Local => new LocalOperator(choice?.Endpoint),
             _ => new RemoteOperator(
-                Text("address") ?? string.Empty,
-                choice.GetProperty("kept").GetBoolean() && keeper is not null
-                    ? SecureSurface.Kept(Text("certificate")!, Text("anchors"), keeper)
-                    : SecureSurface.Checked(Text("certificate"), Text("key"), Text("anchors"))),
+                choice?.Address ?? string.Empty, SecureSurface.Presented(choice, keeper)),
         };
-    }
-
-    // The host's [Xmip] table as the runtime takes one, JSON: IConfiguration
-    // is .NET's, and reads a document, a line and the environment alike; the
-    // runtime decides over what it read. A section whose keys are 0, 1, …
-    // is an array, as IConfiguration lays out TOML's.
-    internal static string TableOf(IConfiguration document)
-    {
-        return (Node(document.GetSection(Table)) ?? new JsonObject()).ToJsonString();
-    }
-
-    private static JsonNode? Node(IConfigurationSection section)
-    {
-        IConfigurationSection[] children = [.. section.GetChildren()];
-
-        if (children.Length == 0)
-        {
-            return section.Value is { } value ? JsonValue.Create(value) : null;
-        }
-
-        if (children.All(child => int.TryParse(
-            child.Key, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
-        {
-            JsonArray listed = [];
-
-            foreach (IConfigurationSection child in children.OrderBy(
-                child => int.Parse(child.Key, CultureInfo.InvariantCulture)))
-            {
-                if (Node(child) is { } item)
-                {
-                    listed.Add(item);
-                }
-            }
-
-            return listed;
-        }
-
-        JsonObject table = [];
-
-        foreach (IConfigurationSection child in children)
-        {
-            if (Node(child) is { } item)
-            {
-                table[child.Key] = item;
-            }
-        }
-
-        return table;
+        return true;
     }
 
     /// <summary>
@@ -203,8 +163,11 @@ public static partial class SurfaceChoice
 
         return clusters.Length == 0
             ? ClusterSurfaces.Over(Open(configuration, basePath, keeper))
-            : Held(Enumerable.Range(0, clusters.Length).Select<int, Func<IOperatorSurface>>(
-                at => () => Opened(Cluster(at), configuration, basePath, keeper)));
+            : TryHeld(
+                clusters.Length, configuration, basePath, keeper,
+                out ClusterSurfaces? held, out string? refusal)
+                ? held
+                : throw new InvalidOperationException(refusal);
     }
 
     /// <summary>
@@ -260,30 +223,60 @@ public static partial class SurfaceChoice
                     : null;
     }
 
-    // Each surface opened in turn and held as one set, followed; where one
-    // is refused, or two name one cluster, every one opened is let go.
-    private static ClusterSurfaces Held(IEnumerable<Func<IOperatorSurface>> opening)
+    // Each of the document's clusters opened in turn and held as one set,
+    // followed; where one is refused, or two name one cluster, every one
+    // opened is let go.
+    private static bool TryHeld(
+        int clusters,
+        IConfiguration document,
+        string basePath,
+        IOperatorKeeper? keeper,
+        [NotNullWhen(true)] out ClusterSurfaces? held,
+        [NotNullWhen(false)] out string? refusal)
     {
         List<IOperatorSurface> opened = [];
+        held = null;
 
         try
         {
-            foreach (Func<IOperatorSurface> open in opening)
+            for (int at = 0; at < clusters; at++)
             {
-                opened.Add(open());
+                int cluster = at;
+
+                // Owned by opened, which the finally disposes unless held.
+#pragma warning disable CA2000 // opened owns it from here
+                if (!TryOpened(
+                    writer => Cluster(writer, cluster),
+                    document,
+                    basePath,
+                    keeper,
+                    out IOperatorSurface? surface,
+                    out refusal))
+                {
+                    return false;
+                }
+
+                opened.Add(surface);
+#pragma warning restore CA2000
             }
 
-            return ClusterSurfaces.Over(opened).Follow();
+            if (!ClusterSurfaces.TryOver(opened, out ClusterSurfaces? set, out refusal))
+            {
+                return false;
+            }
+
+            held = set.Follow();
+            return true;
         }
-        catch (Exception refused) when (refused is InvalidOperationException
-            or ArgumentException)
+        finally
         {
-            foreach (IOperatorSurface surface in opened)
+            if (held is null)
             {
-                (surface as IDisposable)?.Dispose();
+                foreach (IOperatorSurface surface in opened)
+                {
+                    (surface as IDisposable)?.Dispose();
+                }
             }
-
-            throw;
         }
     }
 
@@ -310,12 +303,25 @@ public static partial class SurfaceChoice
 
         return clusters.Length == 0
             ? Open(configuration, basePath)
-            : Opened(Cluster(0), configuration, basePath, keeper: null);
+            : Opened(static asked => Cluster(asked, 0), configuration, basePath, keeper: null);
     }
 
     // The cluster at `at` of Clusters, as the runtime is asked for it.
-    private static JsonObject Cluster(int at)
+    private static void Cluster(Utf8JsonWriter asked, int at)
     {
-        return new JsonObject { ["asked"] = "cluster", ["cluster"] = at };
+        asked.WriteString("asked", "cluster");
+        asked.WriteNumber("cluster", at);
     }
+
+    // What the runtime decides a surface is (operate::surface::choice): its
+    // word and where it reads, and what a remote presents and trusts.
+    internal sealed record ChoiceAnswer(
+        string? Surface,
+        string? Path,
+        string? Endpoint,
+        string? Address,
+        bool Kept,
+        string? Certificate,
+        string? Key,
+        string? Anchors);
 }

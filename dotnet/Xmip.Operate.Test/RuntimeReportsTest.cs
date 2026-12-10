@@ -14,15 +14,15 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeReportsTest
 {
-    private static RuntimeReports Reports => RuntimeRulesTest.Rules.Reports;
+    private static RuntimeReports Reports => RuntimeRulesTest.Reports;
 
     [Fact]
     public void TheListComesBackAsTheHeadersJsonEachKindTheHeadersNumber()
     {
         using TestFolder directory = new("operate-reports");
 
-        using JsonDocument listed = JsonDocument.Parse(Reports.Ask(
-            "list", new JsonObject { ["directory"] = directory.Path }.ToJsonString()));
+        using JsonDocument listed = JsonDocument.Parse(Asked(
+            Reports, "list", new JsonObject { ["directory"] = directory.Path }.ToJsonString()));
         JsonElement[] kinds = [.. listed.RootElement.GetProperty("kinds").EnumerateArray()];
         JsonElement[] reports =
             [.. listed.RootElement.GetProperty("reports").EnumerateArray()];
@@ -45,10 +45,10 @@ public sealed class RuntimeReportsTest
         using TestFolder directory = new("operate-reports-room");
 
         string arguments = new JsonObject { ["directory"] = directory.Path }.ToJsonString();
-        string whole = Reports.Ask("list", arguments);
+        string whole = Asked(Reports, "list", arguments);
 
         Assert.True(whole.Length > 16, whole);
-        Assert.Equal(whole, Reports.Starting(16).Ask("list", arguments));
+        Assert.Equal(whole, Asked(RuntimeReports.Starting(16), "list", arguments));
     }
 
     [Fact]
@@ -57,8 +57,8 @@ public sealed class RuntimeReportsTest
         using TestFolder directory = new("operate-reports-once");
         TestCluster cluster = TestCluster.Read();
 
-        string listed = Reports.Ask(
-            "list", new JsonObject { ["directory"] = directory.Path }.ToJsonString());
+        string listed = Asked(
+            Reports, "list", new JsonObject { ["directory"] = directory.Path }.ToJsonString());
         using JsonDocument list = JsonDocument.Parse(listed);
         JsonElement quest = list.RootElement.GetProperty("reports").EnumerateArray().First(
             report => report.GetProperty("kind").GetInt32() == (int)ReportKind.Quest
@@ -79,7 +79,8 @@ public sealed class RuntimeReportsTest
         }
 
         using JsonDocument probed =
-            JsonDocument.Parse(Reports.Starting(16).Ask("open", arguments.ToJsonString()));
+            JsonDocument.Parse(
+                Asked(RuntimeReports.Starting(16), "open", arguments.ToJsonString()));
 
         Assert.True(probed.RootElement.TryGetProperty("took_ms", out _));
         Assert.Equal(
@@ -94,8 +95,8 @@ public sealed class RuntimeReportsTest
         using TestFolder directory = new("operate-reports-crossings");
         TestCluster cluster = TestCluster.Read();
 
-        using JsonDocument list = JsonDocument.Parse(Reports.Ask(
-            "list", new JsonObject { ["directory"] = directory.Path }.ToJsonString()));
+        using JsonDocument list = JsonDocument.Parse(Asked(
+            Reports, "list", new JsonObject { ["directory"] = directory.Path }.ToJsonString()));
         JsonElement quest = list.RootElement.GetProperty("reports").EnumerateArray().First(
             report => report.GetProperty("kind").GetInt32() == (int)ReportKind.Quest
                 && report.GetProperty("available").GetBoolean()
@@ -110,7 +111,7 @@ public sealed class RuntimeReportsTest
         };
 
         using JsonDocument probed =
-            JsonDocument.Parse(Reports.Ask("open", arguments.ToJsonString()));
+            JsonDocument.Parse(Asked(Reports, "open", arguments.ToJsonString()));
         JsonElement root = probed.RootElement;
         JsonElement[] rows = [.. root.GetProperty("rows").EnumerateArray()];
         string[] members = ["name", "detail", "state"];
@@ -126,10 +127,15 @@ public sealed class RuntimeReportsTest
     [Fact]
     public void ARefusalIsCarriedAsTheRuntimesSentence()
     {
-        InvalidOperationException refused =
-            Assert.Throws<InvalidOperationException>(() => Reports.Ask("nothing", "{}"));
+        Assert.False(Reports.TryAsk("nothing", "{}", out _, out string? refused));
+        Assert.StartsWith("REFUSED:", refused, StringComparison.Ordinal);
+        Assert.Contains("\"nothing\"", refused, StringComparison.Ordinal);
+    }
 
-        Assert.StartsWith("REFUSED:", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("\"nothing\"", refused.Message, StringComparison.Ordinal);
+    private static string Asked(RuntimeReports reports, string act, string arguments)
+    {
+        return reports.TryAsk(act, arguments, out string? answer, out string? refused)
+            ? answer
+            : throw new InvalidOperationException(refused);
     }
 }

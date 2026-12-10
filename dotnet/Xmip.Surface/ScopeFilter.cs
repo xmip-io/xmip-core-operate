@@ -22,16 +22,16 @@ public sealed class ScopeFilter
     /// <summary>No pattern: everything is shown, and nothing is said.</summary>
     public static readonly ScopeFilter None = new(string.Empty, [], 0);
 
-    private readonly HashSet<string> matched;
+    private readonly HashSet<string> _matched;
 
-    private readonly HashSet<string> onTheWay;
+    private readonly HashSet<string> _onTheWay;
 
     private ScopeFilter(string pattern, IReadOnlyList<string> matched, int published)
     {
         Pattern = pattern;
         Published = published;
-        this.matched = [with(StringComparer.Ordinal), .. matched];
-        onTheWay = [with(StringComparer.Ordinal)];
+        _matched = [with(StringComparer.Ordinal), .. matched];
+        _onTheWay = [with(StringComparer.Ordinal)];
 
         foreach (string scope in matched)
         {
@@ -39,11 +39,11 @@ public sealed class ScopeFilter
                 above != ScopeTree.Root;
                 above = ScopeTree.Parent(above))
             {
-                onTheWay.Add(above);
+                _onTheWay.Add(above);
             }
         }
 
-        onTheWay.Add(ScopeTree.Root);
+        _onTheWay.Add(ScopeTree.Root);
     }
 
     /// <summary>The pattern as the operator typed it; empty when there is none.</summary>
@@ -53,7 +53,7 @@ public sealed class ScopeFilter
     public bool Filtering => Pattern.Length > 0;
 
     /// <summary>How many scopes the pattern named.</summary>
-    public int Matched => matched.Count;
+    public int Matched => _matched.Count;
 
     /// <summary>How many scopes the publication holds, branches included.</summary>
     public int Published { get; }
@@ -75,6 +75,8 @@ public sealed class ScopeFilter
     /// <summary>The pattern over one publication's scopes.</summary>
     public static ScopeFilter Over(ScopeIndex index, string? pattern)
     {
+        ArgumentNullException.ThrowIfNull(index);
+
         string typed = pattern?.Trim() ?? string.Empty;
 
         return typed.Length == 0
@@ -85,7 +87,7 @@ public sealed class ScopeFilter
     /// <summary>Whether the pattern itself named this scope.</summary>
     public bool IsMatch(string scope)
     {
-        return matched.Contains(ScopePattern.Normal(scope));
+        return _matched.Contains(ScopePattern.Normal(scope));
     }
 
     /// <summary>Whether a view shows this scope: it matched, it stands on the
@@ -95,7 +97,7 @@ public sealed class ScopeFilter
     public bool Shows(string scope)
     {
         return !Filtering
-            || onTheWay.Contains(ScopePattern.Normal(scope))
+            || _onTheWay.Contains(ScopePattern.Normal(scope))
             || Holds(scope);
     }
 
@@ -116,13 +118,13 @@ public sealed class ScopeFilter
             above != ScopeTree.Root;
             above = ScopeTree.Parent(above))
         {
-            if (matched.Contains(above))
+            if (_matched.Contains(above))
             {
                 return true;
             }
         }
 
-        return matched.Contains(ScopeTree.Root);
+        return _matched.Contains(ScopeTree.Root);
     }
 
     /// <summary>The branches a view still shows.</summary>
@@ -144,6 +146,8 @@ public sealed class ScopeFilter
     /// points at nothing.</summary>
     public TopologySnapshot Only(TopologySnapshot snapshot)
     {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
         if (!Filtering)
         {
             return snapshot;

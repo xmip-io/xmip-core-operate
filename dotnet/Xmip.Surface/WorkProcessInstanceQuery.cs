@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
@@ -14,8 +15,7 @@ namespace Xmip.Surface;
 /// — any step of an Instance's URI, a cluster, a node, a Port, a Definition
 /// or one Instance, and every Instance at or beneath it (ADR-0066, amendment
 /// 2026-12-09) — the kind, the Definition, one Instance and the order:
-/// written once, in the
-/// runtime
+/// written once, in the runtime
 /// (<c>operate::surface::instance_query</c>), which <c>xmip instances</c>
 /// asks and every .NET surface asks here. Newest started first unless asked
 /// otherwise, the identifier breaking a tie (ADR-0066, amendment 2026-12-08;
@@ -27,7 +27,7 @@ public sealed record WorkProcessInstanceQuery
     /// them; the first, when each started, is the default, newest first. The
     /// runtime's (<c>xmip_list_columns_v1</c>).</summary>
     public static IReadOnlyList<string> Columns =>
-        RuntimeLibrary.Rules.Sentences.Columns(OperateAbi.List.Instances);
+        RuntimeLibrary.Rules.Sentences.Columns(NounList.Instances);
 
     /// <summary>Where the drill stands: any step of an Instance's URI
     /// (<see cref="UriStepRecord.Uri"/>), and every Instance at or beneath it;
@@ -59,74 +59,104 @@ public sealed record WorkProcessInstanceQuery
     /// the order listed, each with only the Instance it names where it names
     /// one, its Instances in the order asked; a Work Process left with none
     /// of it is left out. The runtime's choice (<c>XMIP_LIST_INSTANCES</c>).
+    /// False, with its REFUSED sentence in <paramref name="refusal"/>, for a
+    /// sort that is no column or an order that is neither word.
     /// </summary>
-    /// <exception cref="ArgumentException">REFUSED: a sort that is no column or
-    /// an order that is neither word.</exception>
-    public IReadOnlyList<WorkProcessInstances> Apply(WorkProcessInstanceList listed)
+    public bool TryApply(
+        WorkProcessInstanceList listed,
+        [NotNullWhen(true)] out IReadOnlyList<WorkProcessInstances>? chosen,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(listed);
 
         IReadOnlyList<WorkProcessInstances> processes = listed.WorkProcesses;
-        Answered chosen = Asked(processes);
 
-        return [.. chosen.Places.Select(one => Narrowed(processes[one.Place], one.Instances))];
+        if (!TryAsked(processes, out Answered? answered, out refusal))
+        {
+            chosen = null;
+            return false;
+        }
+
+        chosen =
+            [.. answered.Places.Select(one => Narrowed(processes[one.Place], one.Instances))];
+        return true;
     }
 
     /// <summary>
     /// Every Instance of <paramref name="listed"/> this query selects, with its
     /// Work Process, in the order asked, across Work Processes and nodes: the
     /// one table every surface lists them in. The runtime's order
-    /// (<c>XMIP_LIST_INSTANCES</c>).
+    /// (<c>XMIP_LIST_INSTANCES</c>). False, with its REFUSED sentence in
+    /// <paramref name="refusal"/>, as <see cref="TryApply"/>.
     /// </summary>
-    /// <exception cref="ArgumentException">REFUSED: a sort that is no column or
-    /// an order that is neither word.</exception>
-    public IReadOnlyList<(WorkProcessInstances Process, WorkProcessInstanceRecord Instance)>
-        Ordered(WorkProcessInstanceList listed)
+    public bool TryOrdered(
+        WorkProcessInstanceList listed,
+        [NotNullWhen(true)]
+        out IReadOnlyList<(WorkProcessInstances Process, WorkProcessInstanceRecord Instance)>?
+            ordered,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(listed);
 
         IReadOnlyList<WorkProcessInstances> processes = listed.WorkProcesses;
 
-        return
+        if (!TryAsked(processes, out Answered? answered, out refusal))
+        {
+            ordered = null;
+            return false;
+        }
+
+        ordered =
         [
-            .. Asked(processes).Ordered.Select(at =>
+            .. answered.Ordered.Select(at =>
                 (processes[at.Place], processes[at.Place].Instances[at.Instance])),
         ];
+        return true;
     }
 
     /// <summary>The column <paramref name="listed"/> is ordered by as this
     /// query asks, and whether greatest first: the runtime's, which knows each
-    /// column's own direction.</summary>
-    /// <exception cref="ArgumentException">REFUSED: a sort that is no column or
-    /// an order that is neither word.</exception>
-    public (string Column, bool Descending) SortedAs(WorkProcessInstanceList listed)
+    /// column's own direction. False, with its REFUSED sentence in
+    /// <paramref name="refusal"/>, as <see cref="TryApply"/>.</summary>
+    public bool TrySortedAs(
+        WorkProcessInstanceList listed,
+        out (string Column, bool Descending) sorted,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(listed);
 
-        Answered answered = Asked(listed.WorkProcesses);
-        return (answered.Column, answered.Descending);
+        if (!TryAsked(listed.WorkProcesses, out Answered? answered, out refusal))
+        {
+            sorted = default;
+            return false;
+        }
+
+        sorted = (answered.Column, answered.Descending);
+        return true;
     }
 
     /// <summary>The one Instance this query names among
     /// <paramref name="listed"/>, with its Work Process; null where it names
-    /// none or none is listed.</summary>
+    /// none, none is listed, or the query is refused.</summary>
     public (WorkProcessInstances Process, WorkProcessInstanceRecord Instance)? One(
         WorkProcessInstanceList listed)
     {
-        return string.IsNullOrWhiteSpace(Instance)
-            ? null
-            : Apply(listed)
-                .Select(process => (process, process.Instances[0]))
-                .Cast<(WorkProcessInstances, WorkProcessInstanceRecord)?>()
-                .FirstOrDefault();
+        return !string.IsNullOrWhiteSpace(Instance)
+            && TryApply(listed, out IReadOnlyList<WorkProcessInstances>? chosen, out _)
+            && chosen.Count > 0
+                ? (chosen[0], chosen[0].Instances[0])
+                : null;
     }
 
     // The runtime's answer over `processes`: each chosen Work Process with its
     // chosen Instances in the order asked, and every chosen Instance in it.
-    private Answered Asked(IReadOnlyList<WorkProcessInstances> processes)
+    private bool TryAsked(
+        IReadOnlyList<WorkProcessInstances> processes,
+        [NotNullWhen(true)] out Answered? answered,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return ListQuery.Answer<WorkProcessInstances, Answered>(
-            OperateAbi.List.Instances,
+        return ListQuery.TryAnswer<WorkProcessInstances, Answered>(
+            NounList.Instances,
             (processes, [.. processes]),
             ("work_process_instances", Write),
             writer =>
@@ -138,7 +168,9 @@ public sealed record WorkProcessInstanceQuery
                 ListQuery.Text(writer, "sort", Sort);
                 ListQuery.Text(writer, "order", Order);
             },
-            Read);
+            Read,
+            out answered,
+            out refusal);
     }
 
     // A Work Process with the Instances chosen of it, in the order asked.

@@ -45,31 +45,20 @@ public sealed record NodeCapability(
     /// <summary>The roles as <c>--role</c> and <c>[run]</c> write them:
     /// <c>receiving+work-processing</c>, or the empty string when none is
     /// declared.</summary>
-    public string Words => Text("words");
+    public string Words => Asked().Words ?? string.Empty;
 
     /// <summary>The stages of the message path the node's roles serve, in path
     /// order: <c>node::NodeRole::stages</c> for each role.</summary>
-    public IReadOnlyList<string> Stages
-    {
-        get
-        {
-            JsonElement said = Asked();
-            return
-            [
-                .. said.GetProperty("stages").EnumerateArray()
-                    .Select(stage => stage.GetString() ?? string.Empty),
-            ];
-        }
-    }
+    public IReadOnlyList<string> Stages => SurfaceJson.Words(Asked().Stages);
 
     /// <summary>Its Node capabilities in one phrase, <c>online, erp-direct</c>,
     /// or <c>no Node capability</c>.</summary>
-    public string Named => Text("named");
+    public string Named => Asked().Named ?? string.Empty;
 
     /// <summary>Where the declaration came from, which is never the same
     /// question as what it says: a node publishes its capability, and
     /// <c>[run]</c> only says what the node was started with.</summary>
-    public string Origin => Text("origin");
+    public string Origin => Asked().Origin ?? string.Empty;
 
     /// <summary>What every surface says of one node, in one phrase:
     /// <c>receiving+work-processing · online, erp-direct</c>. A node declaring
@@ -77,7 +66,7 @@ public sealed record NodeCapability(
     /// absence. A refused declaration says its refusal instead.</summary>
     public string Line()
     {
-        return Text("line");
+        return Asked().Line ?? string.Empty;
     }
 
     /// <summary>What the node is for, by the roles it declares — each with its
@@ -89,7 +78,7 @@ public sealed record NodeCapability(
     /// not a node declaring no role.</summary>
     public string Purpose()
     {
-        return Text("purpose");
+        return Asked().Purpose ?? string.Empty;
     }
 
     /// <summary>What a node published of itself, when the record at
@@ -145,7 +134,15 @@ public sealed record NodeCapability(
     {
         ArgumentNullException.ThrowIfNull(said);
 
-        return RuntimeLibrary.Rules.Declared(said, out refusal);
+        if (RuntimeLibrary.Rules.TryDeclared(
+            said, out IReadOnlyList<string>? roles, out string? refused))
+        {
+            refusal = string.Empty;
+            return roles;
+        }
+
+        refusal = refused;
+        return [];
     }
 
     /// <summary>The words a node may declare, its roles:
@@ -154,47 +151,38 @@ public sealed record NodeCapability(
 
     // The runtime's answer, asked once per record: a record does not change,
     // and a view asks it each time it is drawn.
-    private static readonly ConditionalWeakTable<NodeCapability, StrongBox<JsonElement>>
-        Answers = [];
+    private static readonly ConditionalWeakTable<NodeCapability, CapabilitySaid> s_answers = [];
 
     // The declaration as the runtime says it (xmip_capability_said_v1,
     // operate::surface::node_capability).
-    private JsonElement Asked()
+    private CapabilitySaid Asked()
     {
-        return Answers.GetValue(this, static held => held.Ask()).Value;
+        return s_answers.GetValue(this, static held => held.Ask());
     }
 
-    private StrongBox<JsonElement> Ask()
+    private CapabilitySaid Ask()
     {
         string declared = JsonText.Document(writer =>
         {
             writer.WriteString("node", Node);
-            writer.WriteStartArray("roles");
-            foreach (string role in Roles)
-            {
-                writer.WriteStringValue(role);
-            }
-
-            writer.WriteEndArray();
-            writer.WriteStartArray("capabilities");
-            foreach (string capability in Capabilities)
-            {
-                writer.WriteStringValue(capability);
-            }
-
-            writer.WriteEndArray();
+            writer.WriteStrings("roles", Roles);
+            writer.WriteStrings("capabilities", Capabilities);
             writer.WriteBoolean("published", Published);
             writer.WriteString("refusal", Refusal);
         });
 
-        using JsonDocument said =
-            JsonDocument.Parse(RuntimeLibrary.Rules.Sentences.CapabilitySaid(declared));
-        return new StrongBox<JsonElement>(said.RootElement.Clone());
+        return JsonSerializer.Deserialize(
+                RuntimeLibrary.Rules.Sentences.CapabilitySaid(declared),
+                SurfaceJson.Default.CapabilitySaid)
+            ?? new CapabilitySaid(null, null, null, null, null, null);
     }
 
-    private string Text(string name)
-    {
-        JsonElement said = Asked();
-        return said.GetProperty(name).GetString() ?? string.Empty;
-    }
+    // What the runtime says of a declaration, every phrase a surface shows.
+    internal sealed record CapabilitySaid(
+        string? Words,
+        string?[]? Stages,
+        string? Named,
+        string? Origin,
+        string? Line,
+        string? Purpose);
 }

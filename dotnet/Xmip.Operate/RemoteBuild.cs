@@ -28,16 +28,14 @@ internal static class RemoteBuild
         return Missing(library, entrypoints) is null;
     }
 
-    /// <summary>The refusal of a call into a binding whose
+    /// <summary>The words a call into a binding whose
     /// <paramref name="entrypoints"/> <paramref name="library"/> does not
-    /// all export, naming the first it lacks.</summary>
-    internal static InvalidOperationException Refused(
-        nint library, IReadOnlyList<string> entrypoints)
+    /// all export is refused in, naming the first it lacks.</summary>
+    internal static string Refusal(nint library, IReadOnlyList<string> entrypoints)
     {
         string missing = Missing(library, entrypoints) ?? entrypoints[0];
 
-        return new InvalidOperationException(
-            $"{Sentence}: it does not export {missing}, which only a node's build carries.");
+        return $"{Sentence}: it does not export {missing}, which only a node's build carries.";
     }
 
     private static string? Missing(nint library, IReadOnlyList<string> entrypoints)

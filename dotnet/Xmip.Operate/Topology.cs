@@ -79,10 +79,19 @@ public sealed record TopologySnapshot(
     IReadOnlyDictionary<string, FromTo>? Paths = null,
     IReadOnlyDictionary<string, IReadOnlyList<TopologyPlace>>? Places = null)
 {
-    /// <summary>An empty snapshot from a surface that publishes no topology.</summary>
+    /// <summary>An empty snapshot from a surface that publishes no topology,
+    /// observed now by the system clock.</summary>
     public static TopologySnapshot Empty(string source)
     {
-        return new TopologySnapshot([], [], DateTimeOffset.UtcNow, source);
+        return Empty(source, TimeProvider.System);
+    }
+
+    /// <summary>An empty snapshot from a surface that publishes no topology,
+    /// observed now by <paramref name="clock"/>.</summary>
+    public static TopologySnapshot Empty(string source, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        return new TopologySnapshot([], [], clock.GetUtcNow(), source);
     }
 
     /// <summary>Where each thing beneath <paramref name="focus"/> stands, as the

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Xmip.Surface;
 
 /// <summary>
@@ -26,24 +28,33 @@ namespace Xmip.Surface;
 /// </remarks>
 public sealed class ClusterSurfaces : IDisposable
 {
-    private readonly IOperatorSurface[] surfaces;
+    private readonly IOperatorSurface[] _surfaces;
 
-    private readonly string[] clusters;
+    private readonly string[] _clusters;
 
     // Which clusters had published nothing when the set was opened — a node
     // not reached yet — each named by the first publication it says one in.
-    private readonly bool[] unnamed;
+    private readonly bool[] _unnamed;
 
-    private readonly Lock naming = new();
+    private readonly Lock _naming = new();
 
     // Ends every follow this set started, when the set is disposed.
-    private readonly CancellationTokenSource following = new();
+#pragma warning disable CA2213 // disposed by the work Dispose leaves, once every follow ended
+    private readonly CancellationTokenSource _following = new();
+#pragma warning restore CA2213
+
+    // Set once disposed.
+    private bool _disposed;
+
+    // Each follow this set started, kept so the source is disposed only
+    // once every one has ended (Drained).
+    private Task[] _follows = [];
 
     private ClusterSurfaces(string[] clusters, IOperatorSurface[] surfaces)
     {
-        this.clusters = clusters;
-        this.surfaces = surfaces;
-        unnamed = [.. surfaces.Select((surface, at) => Silent(clusters[at], surface))];
+        _clusters = clusters;
+        _surfaces = surfaces;
+        _unnamed = [.. surfaces.Select((surface, at) => Silent(clusters[at], surface))];
     }
 
     /// <summary>Every cluster this face holds, in the order it was given
@@ -53,7 +64,7 @@ public sealed class ClusterSurfaces : IDisposable
     public IReadOnlyList<string> Clusters => Named();
 
     /// <summary>How many clusters are held.</summary>
-    public int Count => surfaces.Length;
+    public int Count => _surfaces.Length;
 
     /// <summary>Whether there is more than one held to move between — what a
     /// face asks before it draws a chooser at all.</summary>
@@ -61,13 +72,17 @@ public sealed class ClusterSurfaces : IDisposable
 
     /// <summary>The one a face shows when nothing said which: the first given.
     /// A set is never empty, so this always answers.</summary>
-    public IOperatorSurface First => surfaces[0];
+    public IOperatorSurface First => _surfaces[0];
 
     /// <summary>Where the records come from, for a process that declares
     /// itself (ADR-0053) and for anything that wants one line.</summary>
     public string Source => Count > 1
         ? $"{Count} clusters — {string.Join(", ", Named())}"
         : First.Source;
+
+    /// <summary>The work that disposes the follows' source once every
+    /// follow has ended: complete when the set is disposed and drained.</summary>
+    internal Task Drained { get; private set; } = Task.CompletedTask;
 
     /// <summary>One surface, held as a set of one. Every face reads a set, so
     /// a host over a single snapshot and a host over two are the same face.</summary>
@@ -89,6 +104,25 @@ public sealed class ClusterSurfaces : IDisposable
     /// nothing: it is named by its first publication.</exception>
     public static ClusterSurfaces Over(IEnumerable<IOperatorSurface> surfaces)
     {
+        return TryOver(surfaces, out ClusterSurfaces? set, out string? refusal)
+            ? set
+            : throw new InvalidOperationException(refusal);
+    }
+
+    /// <summary>
+    /// A set over several surfaces, each named by its own publication; false,
+    /// with <paramref name="refusal"/> beginning REFUSED and naming the
+    /// cluster, where two of them name one cluster. A surface that has
+    /// published nothing yet names none and is refused with nothing: it is
+    /// named by its first publication.
+    /// </summary>
+    /// <exception cref="ArgumentException">No surface at all: a face with
+    /// nothing to read is not a set, and whoever opened it says so instead.</exception>
+    public static bool TryOver(
+        IEnumerable<IOperatorSurface> surfaces,
+        [NotNullWhen(true)] out ClusterSurfaces? set,
+        [NotNullWhen(false)] out string? refusal)
+    {
         ArgumentNullException.ThrowIfNull(surfaces);
 
         IOperatorSurface[] held = [.. surfaces];
@@ -109,13 +143,16 @@ public sealed class ClusterSurfaces : IDisposable
                 if (!silent[first] && !silent[later]
                     && string.Equals(named[first], named[later], StringComparison.Ordinal))
                 {
-                    throw new InvalidOperationException(
-                        Twice(named[later], held[first], held[later]));
+                    set = null;
+                    refusal = Twice(named[later], held[first], held[later]);
+                    return false;
                 }
             }
         }
 
-        return new ClusterSurfaces(named, held);
+        set = new ClusterSurfaces(named, held);
+        refusal = null;
+        return true;
     }
 
     /// <summary>
@@ -156,7 +193,7 @@ public sealed class ClusterSurfaces : IDisposable
     /// </summary>
     public IOperatorSurface For(string? cluster)
     {
-        return surfaces[Chosen(cluster)];
+        return _surfaces[Chosen(cluster)];
     }
 
     /// <summary>
@@ -166,7 +203,7 @@ public sealed class ClusterSurfaces : IDisposable
     /// </summary>
     public string Showing(string? cluster)
     {
-        return clusters[Chosen(cluster)];
+        return _clusters[Chosen(cluster)];
     }
 
     /// <summary>
@@ -178,7 +215,7 @@ public sealed class ClusterSurfaces : IDisposable
     {
         int held = Array.IndexOf(Named(), cluster);
 
-        return held >= 0 && surfaces[held].Index().Leaves > 0;
+        return held >= 0 && _surfaces[held].Index().Leaves > 0;
     }
 
     // The names held, each cluster that had published nothing when the set
@@ -187,25 +224,25 @@ public sealed class ClusterSurfaces : IDisposable
     // cluster holds already is not taken, so no face holds one twice.
     private string[] Named()
     {
-        lock (naming)
+        lock (_naming)
         {
-            for (int at = 0; at < unnamed.Length; at++)
+            for (int at = 0; at < _unnamed.Length; at++)
             {
-                if (!unnamed[at] || surfaces[at].Index().Leaves == 0)
+                if (!_unnamed[at] || _surfaces[at].Index().Leaves == 0)
                 {
                     continue;
                 }
 
-                unnamed[at] = false;
-                string said = NameOf(surfaces[at]);
+                _unnamed[at] = false;
+                string said = NameOf(_surfaces[at]);
 
-                if (Array.IndexOf(clusters, said) < 0)
+                if (Array.IndexOf(_clusters, said) < 0)
                 {
-                    clusters[at] = said;
+                    _clusters[at] = said;
                 }
             }
 
-            return clusters;
+            return _clusters;
         }
     }
 
@@ -236,36 +273,57 @@ public sealed class ClusterSurfaces : IDisposable
     /// </summary>
     public ClusterSurfaces Follow()
     {
-        foreach (IOperatorSurface surface in surfaces)
-        {
-            _ = Task.Run(() => Following(surface, following.Token));
-        }
+        // The token is taken here, never by the queued work, so no follow
+        // reads the source after it is disposed.
+        CancellationToken stop = _following.Token;
+
+        _follows =
+        [
+            .. _follows,
+            .. _surfaces.Select(surface => Task.Run(
+                () => FollowingAsync(surface, stop), CancellationToken.None)),
+        ];
 
         return this;
     }
 
-    private static async Task Following(IOperatorSurface surface, CancellationToken stop)
+    // A surface's change feed read to its end: a watch ends on its stop,
+    // without an exception (IOperatorSurface.WatchAsync).
+    private static async Task FollowingAsync(
+        IOperatorSurface surface, CancellationToken cancellationToken)
     {
-        try
+        await foreach (SurfaceChange _ in surface.WatchAsync(cancellationToken)
+            .ConfigureAwait(false))
         {
-            await foreach (SurfaceChange _ in surface.WatchAsync(stop).ConfigureAwait(false))
-            {
-                // Reading the feed is the point: the surface reads before it announces.
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Disposing the set ends its follows.
+            // Reading the feed is the point: the surface reads before it announces.
         }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        following.Cancel();
-        following.Dispose();
+        // Disposal a second time does nothing: a disposed source throws on
+        // Cancel, and a surface is disposed once.
+        if (Interlocked.Exchange(ref _disposed, true))
+        {
+            return;
+        }
 
-        foreach (IOperatorSurface surface in surfaces)
+        // Every follow ends on its stop; the source goes once they all have,
+        // each follow's end observed, so nothing queued reads a disposed one.
+        _following.Cancel();
+        Drained = Task.WhenAll(_follows).ContinueWith(
+            static (ended, source) =>
+            {
+                _ = ended.Exception;
+                (source as CancellationTokenSource)?.Dispose();
+            },
+            _following,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        foreach (IOperatorSurface surface in _surfaces)
         {
             (surface as IDisposable)?.Dispose();
         }

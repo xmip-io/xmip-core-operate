@@ -28,11 +28,19 @@ public static class RuntimeLibrary
     /// <summary>The environment variable an operator sets once per machine.</summary>
     public const string EnvironmentVariable = "XMIP_RUNTIME_LIBRARY";
 
-    private static readonly Lock Gate = new();
+    private static readonly Lock s_gate = new();
 
-    private static volatile RuntimeRules? loaded;
+    // Published once under s_gate and read freely after: a reference write
+    // is seen whole, so no volatile is needed for a field set once.
+    private static RuntimeRules? s_loaded;
 
-    private static string? preferred;
+    private static string? s_preferred;
+
+    // The libraries a load last failed at, and why: asked again over the
+    // same paths, the failure is answered without touching a file.
+    private static string[]? s_failedAt;
+
+    private static string? s_failure;
 
     /// <summary>
     /// Where this build of the surface lies — beside the executable for the
@@ -66,44 +74,138 @@ public static class RuntimeLibrary
     /// </summary>
     /// <exception cref="InvalidOperationException">No runtime library could be
     /// loaded; the message says where it looked and how to put one there.</exception>
-    public static RuntimeRules Rules
+    public static RuntimeRules Rules =>
+        // Asked thousands of times a render; loaded once, then read freely.
+        s_loaded ?? (TryGetRules(out RuntimeRules? rules, out string? refusal)
+            ? rules
+            : throw new InvalidOperationException(refusal));
+
+    /// <summary>
+    /// The runtime's rules as <see cref="Rules"/> answers them; false, with
+    /// where it looked and how to put a library there in
+    /// <paramref name="refusal"/>, where no runtime library could be loaded —
+    /// what a program that still runs without one asks. A failed load is
+    /// remembered: asked again while the same libraries are named, it is
+    /// answered at once, and a library named elsewhere since is tried.
+    /// </summary>
+    public static bool TryGetRules(
+        [NotNullWhen(true)] out RuntimeRules? rules, [NotNullWhen(false)] out string? refusal)
     {
-        get
+        refusal = null;
+        rules = s_loaded;
+
+        if (rules is not null)
         {
-            // Asked thousands of times a render; loaded once, then read freely.
-            if (loaded is { } ready)
+            return true;
+        }
+
+        lock (s_gate)
+        {
+            rules = s_loaded;
+
+            if (rules is not null)
             {
-                return ready;
+                return true;
             }
 
-            lock (Gate)
+            string[] paths = Candidates();
+
+            if (s_failure is { } failure && s_failedAt.AsSpan().SequenceEqual(paths))
             {
-                if (loaded is not null)
-                {
-                    return loaded;
-                }
-
-                string fallback = Choose(
-                    Environment.GetEnvironmentVariable(EnvironmentVariable), Beside);
-                string reason = string.Empty;
-
-                foreach (string path in new[] { preferred, fallback }.OfType<string>().Distinct())
-                {
-                    loaded = RuntimeRules.Load(path, out reason);
-
-                    if (loaded is not null)
-                    {
-                        return loaded;
-                    }
-                }
-
-                throw new InvalidOperationException(
-                    $"The runtime's rules are not loaded: {reason}. Build it (cargo build in " +
-                    $"module/core/operation/operate), or set {EnvironmentVariable}.");
+                refusal = failure;
+                return false;
             }
+
+            string? reason = null;
+
+            foreach (string path in paths)
+            {
+                if (RuntimeRules.TryLoad(path, out rules, out reason))
+                {
+                    s_loaded = rules;
+                    s_failedAt = null;
+                    s_failure = null;
+                    return true;
+                }
+            }
+
+            refusal = $"The runtime's rules are not loaded: {reason}. Build it "
+                + "(Build-XmipRuntimeLibrary in a clone of the estate, or cargo build in "
+                + $"module/core/operation/operate), or set {EnvironmentVariable}.";
+            s_failedAt = paths;
+            s_failure = refusal;
+            return false;
         }
     }
 
+    /// <summary>
+    /// The section of the runtime's rules <paramref name="section"/> picks,
+    /// where the library loaded carries it; false, with why in
+    /// <paramref name="refusal"/> — no library, or one without the
+    /// <paramref name="entrypoints"/> the section needs, in
+    /// <see cref="RuntimeRules.Refusal"/>'s words — where it does not. The
+    /// one check every surface asking a section makes.
+    /// </summary>
+    public static bool TryGetSection<T>(
+        Func<RuntimeRules, T?> section,
+        IReadOnlyList<string> entrypoints,
+        [NotNullWhen(true)] out T? value,
+        [NotNullWhen(false)] out string? refusal)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        ArgumentNullException.ThrowIfNull(entrypoints);
+
+        if (!TryGetRules(out RuntimeRules? rules, out refusal))
+        {
+            value = null;
+            return false;
+        }
+
+        value = section(rules);
+
+        if (value is null)
+        {
+            refusal = rules.Refusal(entrypoints);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The runtime's section 10, a cluster's file read, edited and
+    /// sliced, as <see cref="TryGetSection"/> answers it.</summary>
+    internal static bool TryGetDesign(
+        [NotNullWhen(true)] out RuntimeDesign? design, [NotNullWhen(false)] out string? refusal)
+    {
+        return TryGetSection(
+            static rules => rules.Design, RuntimeDesign.Entrypoints, out design, out refusal);
+    }
+
+    /// <summary>As <see cref="TryGetSection"/>, for a caller that cannot go
+    /// on without the section.</summary>
+    /// <exception cref="InvalidOperationException">No runtime library could be
+    /// loaded, or the one loaded does not carry the section; the message says
+    /// which.</exception>
+    public static T Section<T>(Func<RuntimeRules, T?> section, IReadOnlyList<string> entrypoints)
+        where T : class
+    {
+        return TryGetSection(section, entrypoints, out T? value, out string? refusal)
+            ? value
+            : throw new InvalidOperationException(refusal);
+    }
+
+    // The libraries a load tries, in order: the one stated for this
+    // invocation, then the rule with nothing stated.
+    private static string[] Candidates()
+    {
+        string fallback = Choose(Environment.GetEnvironmentVariable(EnvironmentVariable), Beside);
+
+        return s_preferred is { } preferred
+            && !string.Equals(preferred, fallback, StringComparison.Ordinal)
+            ? [preferred, fallback]
+            : [fallback];
+    }
 
     /// <summary>
     /// The library an operator stated, over the rule: a path typed for this
@@ -137,11 +239,11 @@ public static class RuntimeLibrary
     // (ProgramAudit) states its library through here too.
     internal static string Prefer(string path)
     {
-        lock (Gate)
+        lock (s_gate)
         {
-            if (loaded is null)
+            if (s_loaded is null)
             {
-                preferred ??= path;
+                s_preferred ??= path;
             }
         }
 

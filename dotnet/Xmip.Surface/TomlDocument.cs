@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 
@@ -15,7 +16,7 @@ namespace Xmip.Surface;
 /// </summary>
 /// <remarks>
 /// A surface that edits a document — the Desktop's preferences — sets one key
-/// of its text here (<see cref="Set"/>): the value is replaced in place and
+/// of its text here (<see cref="TrySet"/>): the value is replaced in place and
 /// everything else, comments, blank lines and the order of keys and tables
 /// included, is written back exactly as it was read, the comment trailing
 /// the old value trailing the new one. Keys are matched whole, and strings
@@ -45,18 +46,27 @@ public static class TomlDocument
     /// The document <paramref name="text"/> with the key
     /// <paramref name="key"/> of the table <paramref name="table"/> names set
     /// to the string <paramref name="value"/>, or removed where it is null;
-    /// everything else as written. A table missing on the way is added when a
-    /// value is set.
+    /// everything else as written, in <paramref name="written"/>. A table
+    /// missing on the way is added when a value is set. A text that is not
+    /// TOML, or a key on the way that holds a value, is refused, never
+    /// thrown: false, with why in the reader's words in
+    /// <paramref name="refusal"/>.
     /// </summary>
-    /// <exception cref="FormatException">The text is not TOML, or a key on
-    /// the way holds a value; the message says why, in the reader's
-    /// words.</exception>
-    public static string Set(string text, IReadOnlyList<string> table, string key, string? value)
+    public static bool TrySet(
+        string text,
+        IReadOnlyList<string> table,
+        string key,
+        string? value,
+        [NotNullWhen(true)] out string? written,
+        [NotNullWhen(false)] out string? refusal)
     {
         return RuntimeLibrary.Rules.Documents.TrySet(
-            text, table, key, value is null ? null : JsonValue.Create(value), out string answer)
-            ? answer
-            : throw new FormatException(answer);
+            text,
+            table,
+            key,
+            value is null ? null : JsonValue.Create(value),
+            out written,
+            out refusal);
     }
 
     /// <summary>A path a document names: absolute as written, relative joined

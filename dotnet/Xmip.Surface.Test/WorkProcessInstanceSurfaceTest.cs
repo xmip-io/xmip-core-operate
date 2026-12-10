@@ -17,28 +17,29 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class WorkProcessInstanceSurfaceTest : IDisposable
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's processing and receiving nodes, by what each declares.
-    private static readonly string Processing =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("work-processing")}";
-    private static readonly string Receiving =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("receiving")}";
+    private static readonly string s_processing =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("work-processing")}";
+    private static readonly string s_receiving =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("receiving")}";
 
-    private readonly TestFolder scratch = new("instances");
+    private readonly TestFolder _scratch = new("instances");
 
-    private string Audit => scratch.Inside("audit");
+    private string Audit => _scratch.Inside("audit");
 
     [Fact]
     public void ASnapshotListsWhatItsPublicationCarries()
     {
-        WorkProcessInstanceList listed = Over().WorkProcessInstances();
+        using SnapshotOperator snapshot = Over();
+        WorkProcessInstanceList listed = snapshot.WorkProcessInstances();
 
         WorkProcessInstances order = listed.WorkProcesses.Single(process =>
             process.WorkProcess == "Order in parts");
-        Assert.Equal((Processing, 1ul), (order.Node, order.FailedCount));
+        Assert.Equal((s_processing, 1ul), (order.Node, order.FailedCount));
         Assert.Equal(["i-1", "i-2"], order.Instances.Select(one => one.Instance));
-        string orderUri = $"{Processing}/WorkProcess/Order%20in%20parts";
+        string orderUri = $"{s_processing}/WorkProcess/Order%20in%20parts";
         Assert.Equal(orderUri, order.Uri);
         Assert.Equal(
             [$"{orderUri}/Instance/i-1", $"{orderUri}/Instance/i-2"],
@@ -57,16 +58,17 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     [Fact]
     public void TheQueryNarrowsByWhereWorkProcessAndInstance()
     {
-        WorkProcessInstanceList listed = Over().WorkProcessInstances();
+        using SnapshotOperator snapshot = Over();
+        WorkProcessInstanceList listed = snapshot.WorkProcessInstances();
 
-        Assert.Equal(2, new WorkProcessInstanceQuery().Apply(listed).Count);
+        Assert.Equal(2, Applied(new WorkProcessInstanceQuery(), listed).Count);
         Assert.Equal(
             ["Order in parts"],
-            new WorkProcessInstanceQuery { Location = Processing }.Apply(listed)
+            Applied(new WorkProcessInstanceQuery { Location = s_processing }, listed)
                 .Select(process => process.WorkProcess));
         Assert.Equal(
             ["Returns"],
-            new WorkProcessInstanceQuery { WorkProcess = "Returns" }.Apply(listed)
+            Applied(new WorkProcessInstanceQuery { WorkProcess = "Returns" }, listed)
                 .Select(process => process.WorkProcess));
         (WorkProcessInstances process, WorkProcessInstanceRecord one) =
             new WorkProcessInstanceQuery { Instance = "i-2" }.One(listed)
@@ -75,73 +77,105 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
         Assert.Null(new WorkProcessInstanceQuery { Instance = "none" }.One(listed));
         WorkProcessInstanceQuery elsewhere = new()
         {
-            Location = Receiving,
+            Location = s_receiving,
             WorkProcess = "Order in parts",
         };
-        Assert.Empty(elsewhere.Apply(listed));
+        Assert.Empty(Applied(elsewhere, listed));
     }
 
     [Fact]
     public void InstancesAreNewestStartedFirstOrAsAColumnSortsThemTheIdentifierLast()
     {
-        WorkProcessInstanceList listed = Over().WorkProcessInstances();
-        string[] Ids(WorkProcessInstanceQuery query) =>
-            [.. query.Ordered(listed).Select(one => one.Instance.Instance)];
+        using SnapshotOperator snapshot = Over();
+        WorkProcessInstanceList listed = snapshot.WorkProcessInstances();
+        string[] Ids(WorkProcessInstanceQuery query)
+        {
+            Assert.True(
+                query.TryOrdered(
+                    listed,
+                    out IReadOnlyList<
+                        (WorkProcessInstances Process, WorkProcessInstanceRecord Instance)>?
+                        ordered,
+                    out string? no),
+                no);
+            return [.. ordered.Select(one => one.Instance.Instance)];
+        }
+
+        (string, bool) Sorted(WorkProcessInstanceQuery query)
+        {
+            Assert.True(
+                query.TrySortedAs(listed, out (string, bool) sorted, out string? no), no);
+            return sorted;
+        }
 
         WorkProcessInstanceQuery newest = new();
         Assert.Equal(["i-2", "i-3", "i-1"], Ids(newest));
-        Assert.Equal(("started", true), newest.SortedAs(listed));
+        Assert.Equal(("started", true), Sorted(newest));
         WorkProcessInstanceQuery byName = new() { Sort = "name" };
         Assert.Equal(["i-1", "i-2", "i-3"], Ids(byName));
-        Assert.Equal(("name", false), byName.SortedAs(listed));
+        Assert.Equal(("name", false), Sorted(byName));
         Assert.Equal(
             ["i-1", "i-3", "i-2"],
             Ids(new WorkProcessInstanceQuery { Sort = "duration" }));
         WorkProcessInstanceQuery oldest = new() { Sort = "started", Order = "ascending" };
         Assert.Equal(
             ["i-1", "i-2"],
-            oldest.Apply(listed)[0].Instances.Select(one => one.Instance));
+            Applied(oldest, listed)[0].Instances.Select(one => one.Instance));
         WorkProcessInstanceRecord failed = listed.Instances.Single(one => one.Instance == "i-2");
         Assert.Equal((TimeSpan.FromSeconds(1), "1s"), (failed.Duration, failed.DurationSaid));
-        Assert.Throws<ArgumentException>(() =>
-            new WorkProcessInstanceQuery { Sort = "turns" }.Ordered(listed));
+        Assert.False(new WorkProcessInstanceQuery { Sort = "turns" }
+            .TryOrdered(listed, out _, out string? refused));
+        Assert.StartsWith("REFUSED", refused, StringComparison.Ordinal);
+    }
+
+    // What the query chooses of listed, asserted to be chosen.
+    private static IReadOnlyList<WorkProcessInstances> Applied(
+        WorkProcessInstanceQuery query, WorkProcessInstanceList listed)
+    {
+        Assert.True(
+            query.TryApply(listed, out IReadOnlyList<WorkProcessInstances>? chosen, out string? no),
+            no);
+        return chosen;
     }
 
     [Fact]
     public void TheQueryChoosesAKindByItsWordAndASendLocationsInstanceSaysItsPath()
     {
         string sent =
-            $"[[work_process_instances]]\nnode = \"{Processing}\"\nkind = \"send-location\"\n"
+            $"[[work_process_instances]]\nnode = \"{s_processing}\"\nkind = \"send-location\"\n"
             + "work_process = \"BillingHttps\"\nport = \"Billing\"\n"
             + Instance("j-9", "state = \"completed\"\nstarted_unix_nanos = 500000000\n"
                 + "stopped_unix_nanos = 600000000\n")
             + "[[work_process_instances.instances.path]]\nstep = \"sent\"\n"
-            + $"node = \"{Processing}\"\ndefinition = \"BillingHttps\"\nport = \"Billing\"\n"
+            + $"node = \"{s_processing}\"\ndefinition = \"BillingHttps\"\nport = \"Billing\"\n"
             + "message = \"m-9\"\njourney = \"j-9\"\nat_unix_nanos = 600000000\n";
-        WorkProcessInstanceList listed = Over(sent).WorkProcessInstances();
+        using SnapshotOperator snapshot = Over(sent);
+        WorkProcessInstanceList listed = snapshot.WorkProcessInstances();
         string[] Names(string? kind) =>
-            [.. new WorkProcessInstanceQuery { Kind = kind }.Apply(listed)
+            [.. Applied(new WorkProcessInstanceQuery { Kind = kind }, listed)
                 .Select(process => process.WorkProcess)];
 
         Assert.Equal(["Order in parts", "Returns", "BillingHttps"], Names(null));
         Assert.Equal(["Order in parts", "Returns"], Names("work-process"));
         Assert.Equal(["BillingHttps"], Names("send-location"));
         Assert.Empty(Names("receive-location"));
-        Assert.Throws<ArgumentException>(() => Names("dead-message"));
+        Assert.False(new WorkProcessInstanceQuery { Kind = "dead-message" }
+            .TryApply(listed, out _, out string? refused));
+        Assert.StartsWith("REFUSED", refused, StringComparison.Ordinal);
         WorkProcessInstances billing = listed.WorkProcesses[2];
         Assert.Equal(("send-location", "Send Location"), (billing.Kind, billing.KindName));
         WorkProcessInstanceRecord one = Assert.Single(billing.Instances);
-        string name = Processing[(Processing.LastIndexOf('/') + 1)..];
-        string billingUri = $"{Processing}/SendPort/Billing/SendLocation/BillingHttps";
+        string name = s_processing[(s_processing.LastIndexOf('/') + 1)..];
+        string billingUri = $"{s_processing}/SendPort/Billing/SendLocation/BillingHttps";
         Assert.Equal(($"{billingUri}/Instance/j-9", name), (one.Uri, one.PathShown));
         Assert.Equal($"sent by Billing through BillingHttps on {name}", one.PathTitle);
         InstanceHopRecord hop = Assert.Single(one.Path);
         Assert.Equal(("Billing", billingUri), (hop.Port, hop.Uri));
         UriStepRecord port = one.UriSteps[2];
-        Assert.Equal(("SendPort", $"{Processing}/SendPort/Billing"), (port.Kind, port.Uri));
+        Assert.Equal(("SendPort", $"{s_processing}/SendPort/Billing"), (port.Kind, port.Uri));
         Assert.StartsWith("The Send Port Billing", port.Title, StringComparison.Ordinal);
         Assert.Equal(
-            [Cluster.Scope, Processing, port.Uri, billingUri, one.Uri],
+            [s_cluster.Scope, s_processing, port.Uri, billingUri, one.Uri],
             one.UriSteps.Select(step => step.Uri));
     }
 
@@ -149,23 +183,23 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     public void TheGatePassesTheListAndAFailedMessageTakesTheJourneysResume()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
-        SnapshotOperator inner = Over();
-        GatedOperator gated = new(
-            inner, new RoleContext(Role.Operator, RoleAssignment.ProcessCaller()), audit);
+        using SnapshotOperator inner = Over();
+        using RoleContext operating = new(Role.Operator, RoleAssignment.ProcessCaller());
+        GatedOperator gated = new(inner, operating, audit);
 
         Assert.Equal(
             inner.WorkProcessInstances().Instances.Count(),
             gated.WorkProcessInstances().Instances.Count());
 
-        ObjectActed taken = TestActions.Resume(gated, Processing, "j-1", "operator");
+        ObjectActed taken = TestActions.Resume(gated, s_processing, "j-1", "operator");
         Assert.Equal(SnapshotOperator.NotActed, taken.Said);
-        Assert.Empty(new SnapshotOperator(scratch.Inside("absent.xmip")).WorkProcessInstances()
-            .WorkProcesses);
+        using SnapshotOperator absent = new(_scratch.Inside("absent.xmip"));
+        Assert.Empty(absent.WorkProcessInstances().WorkProcesses);
     }
 
     public void Dispose()
     {
-        scratch.Dispose();
+        _scratch.Dispose();
     }
 
     // Order in parts on the work processing node: one Instance waiting, one failed
@@ -173,11 +207,11 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
     // `more`, where a test adds to them.
     private SnapshotOperator Over(string more = "")
     {
-        string file = scratch.Inside($"snapshot-{Guid.NewGuid():N}.xmip");
+        string file = _scratch.Inside($"snapshot-{Guid.NewGuid():N}.xmip");
         File.WriteAllText(
             file,
-            $"node = \"{Cluster.Scope}\"\n"
-            + $"[[work_process_instances]]\nnode = \"{Processing}\"\n"
+            $"node = \"{s_cluster.Scope}\"\n"
+            + $"[[work_process_instances]]\nnode = \"{s_processing}\"\n"
             + "work_process = \"Order in parts\"\nfailed_count = 1\n"
             + Instance("i-1", "state = \"waiting\"\nwaits_for = \"message or time\"\n"
                 + "until_unix_nanos = 9000000000\ncorrelations = [[\"Order\", \"A-1001\"]]\n"
@@ -189,7 +223,7 @@ public sealed class WorkProcessInstanceSurfaceTest : IDisposable
                 + "started_unix_nanos = 3000000000\nstopped_unix_nanos = 4000000000\n")
             + "[[work_process_instances.failed]]\njourney = \"j-1\"\nsequence = 7\n"
             + "reason = \"Order in parts threw offline\"\n"
-            + $"[[work_process_instances]]\nnode = \"{Receiving}\"\nwork_process = \"Returns\"\n"
+            + $"[[work_process_instances]]\nnode = \"{s_receiving}\"\nwork_process = \"Returns\"\n"
             + Instance("i-3", "state = \"completed\"\nstarted_unix_nanos = 2000000000\n"
                 + "stopped_unix_nanos = 5000000000\n")
             + more);

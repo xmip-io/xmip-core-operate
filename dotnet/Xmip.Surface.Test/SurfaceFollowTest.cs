@@ -9,7 +9,7 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class SurfaceFollowTest
 {
-    private static readonly string Fixture =
+    private static readonly string s_fixture =
         Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip");
 
     [Fact]
@@ -17,9 +17,9 @@ public sealed class SurfaceFollowTest
     {
         using TestFolder folder = new("follow");
         string copy = folder.Inside("snapshot.xmip");
-        File.Copy(Fixture, copy);
+        File.Copy(s_fixture, copy);
 
-        SnapshotOperator surface = new(copy);
+        using SnapshotOperator surface = new(copy);
         ScopeSelection chosen = ScopeSelection.Exactly(ScopeTree.Root);
         using CancellationTokenSource patience = new(TimeSpan.FromSeconds(30));
 
@@ -35,7 +35,11 @@ public sealed class SurfaceFollowTest
         Assert.True(await answers.MoveNextAsync().ConfigureAwait(true));
         Assert.Equal(5, answers.Current.Count);
 
-        File.WriteAllText(copy, $"node = \"{TestCluster.Read().Scope}\"\n");
+        await File.WriteAllTextAsync(
+                copy,
+                $"node = \"{TestCluster.Read().Scope}\"\n",
+                TestContext.Current.CancellationToken)
+            .ConfigureAwait(true);
         File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddSeconds(5));
 
         Assert.True(await answers.MoveNextAsync().ConfigureAwait(true));

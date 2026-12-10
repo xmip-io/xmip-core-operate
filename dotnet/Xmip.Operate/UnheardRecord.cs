@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Xmip.Operate;
 
 /// <summary>
@@ -17,17 +15,17 @@ namespace Xmip.Operate;
 public sealed record UnheardRecord(
     string By, string Node, DateTimeOffset Since, string Why, string Said)
 {
-    /// <summary>The members a JSON array section 11 wrote names.</summary>
-    public static IReadOnlyList<UnheardRecord> Read(JsonElement list)
+    /// <summary>The members section 11 wrote it does not hear.</summary>
+    internal static IReadOnlyList<UnheardRecord> Read(IReadOnlyList<UnheardWire> list)
     {
         return
         [
-            .. list.EnumerateArray().Select(entry => new UnheardRecord(
-                entry.GetProperty("by").GetString() ?? string.Empty,
-                entry.GetProperty("node").GetString() ?? string.Empty,
-                Operator.FromNanos(entry.GetProperty("since_unix_nanos").GetInt64()),
-                entry.GetProperty("why").GetString() ?? string.Empty,
-                entry.GetProperty("said").GetString() ?? string.Empty)),
+            .. list.Select(entry => new UnheardRecord(
+                OperateJson.Text(entry.By),
+                OperateJson.Text(entry.Node),
+                Operator.FromNanos(entry.SinceUnixNanos),
+                OperateJson.Text(entry.Why),
+                OperateJson.Text(entry.Said))),
         ];
     }
 }

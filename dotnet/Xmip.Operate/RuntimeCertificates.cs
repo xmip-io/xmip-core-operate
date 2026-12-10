@@ -1,6 +1,5 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using System.Text.Json;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -14,13 +13,13 @@ namespace Xmip.Operate;
 /// <c>[provision.operator]</c> names, which only a node's build carries —
 /// asked of a remote build, it is refused in words (<see cref="RemoteBuild"/>).
 /// Where the key never leaves its platform's keeper, the request is made in
-/// two halves around the keeper's signature, <see cref="Information"/> and
-/// <see cref="Assemble"/>, which every build carries too, so no surface
+/// two halves around the keeper's signature, <see cref="TryInformation"/> and
+/// <see cref="TryAssemble"/>, which every build carries too, so no surface
 /// writes DER. Section 22 beside it: a node's key and certificate issued by
-/// the cluster's own authority, <see cref="Issue"/>, a node's build only.
+/// the cluster's own authority, <see cref="TryIssue"/>, a node's build only.
 /// Section 23 beside them: the authority kept in a folder and a node's
-/// certificate carried across an air gap, <see cref="Authority"/>, a node's
-/// build only.
+/// certificate carried across an air gap, <see cref="TryAuthority"/>, a
+/// node's build only.
 /// The rules are <c>xmip-core-provision</c>'s; nothing here keeps one.
 /// </summary>
 /// <remarks>Pure in the header's sense: one instance serves a whole process
@@ -28,51 +27,22 @@ namespace Xmip.Operate;
 public sealed partial class RuntimeCertificates
 {
     private readonly nint _library;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _request;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _sign;
 
-    // A xmip_slice of bytes has the layout of a xmip_str (the header's
-    // typedef), so the two halves cross as XmipStr over bytes.
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _information;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _assemble;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte, byte*, nuint, nuint*, int>
-        _keep;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int> _issue;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _authority;
+    // What only a node's build exports, each looked for once at load.
+    private readonly bool _signs;
+    private readonly bool _issues;
+    private readonly bool _keepsAuthority;
+    private readonly bool _signsFiles;
+    private readonly bool _names;
 
     internal RuntimeCertificates(nint library)
     {
         _library = library;
-        _request = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.OperatorRequestEntrypoint);
-        _information = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.OperatorInformationEntrypoint);
-        _assemble = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.OperatorAssembleEntrypoint);
-        _keep = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.OperatorKeepEntrypoint);
-        bool signs = NativeLibrary.TryGetExport(
-            library, OperateAbi.OperatorSignEntrypoint, out nint sign);
-        _sign = signs
-            ? (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>)sign
-            : null;
-        bool issues = NativeLibrary.TryGetExport(
-            library, OperateAbi.NodeIssueEntrypoint, out nint issue);
-        _issue = issues
-            ? (delegate* unmanaged[Cdecl]<
-                XmipStr, XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int>)issue
-            : null;
-        bool kept = NativeLibrary.TryGetExport(
-            library, OperateAbi.AuthorityEntrypoint, out nint authority);
-        _authority = kept
-            ? (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>)authority
-            : null;
+        _signs = RemoteBuild.Carries(library, [OperateAbi.OperatorSignEntrypoint]);
+        _issues = RemoteBuild.Carries(library, [OperateAbi.NodeIssueEntrypoint]);
+        _keepsAuthority = RemoteBuild.Carries(library, [OperateAbi.AuthorityEntrypoint]);
+        _signsFiles = RemoteBuild.Carries(library, [OperateAbi.OperatorSignFileEntrypoint]);
+        _names = RemoteBuild.Carries(library, [OperateAbi.AuthorityNameEntrypoint]);
     }
 
     /// <summary>The symbols every build exports.</summary>
@@ -98,38 +68,36 @@ public sealed partial class RuntimeCertificates
     /// the two files: <paramref name="key"/>, <c>PRIVATE KEY</c> PEM, and
     /// <paramref name="request"/>, <c>CERTIFICATE REQUEST</c> PEM. Or, where
     /// the runtime refuses the name or a file is there already, false with
-    /// its sentence in <paramref name="refused"/> and nothing written.
+    /// its sentence in <paramref name="refusal"/> and nothing written.
     /// </summary>
-    public bool Request(
-        string person, string folder, out string key, out string request, out string refused)
+    public bool TryRequest(
+        string person,
+        string folder,
+        [NotNullWhen(true)] out string? key,
+        [NotNullWhen(true)] out string? request,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(person);
         ArgumentNullException.ThrowIfNull(folder);
 
-        int status;
-        string text;
+        key = null;
+        request = null;
 
-        // Bound once at load; the strings are the pack's, pinned for the call.
-        unsafe
+        XmipStatus status = Written(
+            (Person: person, Folder: folder),
+            static (asked, into, out length) => RuntimeExports.OperatorRequest(
+                asked.Person, asked.Folder, into, (nuint)into.Length, out length),
+            out string text);
+
+        if (!Answer(status, text, out string? answer, out refusal))
         {
-            (status, text) = Answer(
-                [person, folder], (pack, data, written, cap, length) =>
-                    _request(pack.Borrow(data, 0), pack.Borrow(data, 1), written, cap, length));
-        }
-
-        key = string.Empty;
-        request = string.Empty;
-        refused = string.Empty;
-
-        if (status != 0)
-        {
-            refused = Refusal(status, text);
             return false;
         }
 
-        using JsonDocument answer = JsonDocument.Parse(text);
-        key = answer.RootElement.GetProperty("key").GetString() ?? string.Empty;
-        request = answer.RootElement.GetProperty("request").GetString() ?? string.Empty;
+        RequestWrittenWire written =
+            OperateJson.Read(answer, OperateJson.Default.RequestWrittenWire);
+        key = OperateJson.Text(written.Key);
+        request = OperateJson.Text(written.Request);
         return true;
     }
 
@@ -138,30 +106,33 @@ public sealed partial class RuntimeCertificates
     /// key its platform's keeper holds, DER: <paramref name="publicKey"/> as
     /// the keeper hands it — <c>SubjectPublicKeyInfo</c> DER, or the bare
     /// uncompressed point. The keeper signs these bytes and
-    /// <see cref="Assemble"/> makes the request; or false with the runtime's
-    /// sentence in <paramref name="refused"/>.
+    /// <see cref="TryAssemble"/> makes the request; or false with the
+    /// runtime's sentence in <paramref name="refusal"/>.
     /// </summary>
-    public bool Information(
-        string person, byte[] publicKey, out byte[] information, out string refused)
+    public bool TryInformation(
+        string person,
+        byte[] publicKey,
+        [NotNullWhen(true)] out byte[]? information,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(person);
         ArgumentNullException.ThrowIfNull(publicKey);
 
-        Utf8Pack pack = new([person]);
-        (int status, byte[] bytes) = Bytes(
-            publicKey, [], (key, _, written, cap, length) =>
-            {
-                fixed (byte* data = pack.Bytes)
-                {
-                    unsafe
-                    {
-                        return _information(pack.Borrow(data, 0), key, written, cap, length);
-                    }
-                }
-            });
-        information = status == 0 ? bytes : [];
-        refused = status == 0 ? string.Empty : Refusal(status, Encoding.UTF8.GetString(bytes));
-        return status == 0;
+        (XmipStatus status, byte[] bytes) = Bytes(
+            (Person: person, Key: publicKey),
+            static (asked, into, out length) => RuntimeExports.OperatorInformation(
+                asked.Person, asked.Key, into, (nuint)into.Length, out length));
+
+        if (status == XmipStatus.Ok)
+        {
+            information = bytes;
+            refusal = null;
+            return true;
+        }
+
+        information = null;
+        refusal = Refusal(status, Encoding.UTF8.GetString(bytes));
+        return false;
     }
 
     /// <summary>
@@ -170,27 +141,21 @@ public sealed partial class RuntimeCertificates
     /// <paramref name="signature"/> over it — ECDSA with SHA-256, DER — make,
     /// the signature verified first; or false with the runtime's sentence.
     /// </summary>
-    public bool Assemble(
-        byte[] information, byte[] signature, out string request, out string refused)
+    public bool TryAssemble(
+        byte[] information,
+        byte[] signature,
+        [NotNullWhen(true)] out string? request,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(information);
         ArgumentNullException.ThrowIfNull(signature);
 
-        int status;
-        byte[] bytes;
+        (XmipStatus status, string text) = Read(
+            (Information: information, Signature: signature),
+            static (asked, into, out length) => RuntimeExports.OperatorAssemble(
+                asked.Information, asked.Signature, into, (nuint)into.Length, out length));
 
-        // Bound once at load; the strings are the pack's, pinned for the call.
-        unsafe
-        {
-            (status, bytes) = Bytes(
-                information, signature, (first, second, written, cap, length) =>
-                    _assemble(first, second, written, cap, length));
-        }
-
-        string text = Encoding.UTF8.GetString(bytes);
-        request = status == 0 ? text : string.Empty;
-        refused = status == 0 ? string.Empty : Refusal(status, text);
-        return status == 0;
+        return Answer(status, text, out request, out refusal);
     }
 
     /// <summary>
@@ -199,61 +164,52 @@ public sealed partial class RuntimeCertificates
     /// by the runtime: written beside it and synced, then, where
     /// <paramref name="replace"/>, renamed over what was there; else never
     /// over a file already there. Or false with the runtime's sentence in
-    /// <paramref name="refused"/>.
+    /// <paramref name="refusal"/>.
     /// </summary>
-    public bool Keep(string path, string text, bool replace, out string refused)
+    public bool TryKeep(
+        string path, string text, bool replace, [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(text);
 
-        byte over = replace ? (byte)1 : (byte)0;
-        int status;
-        string said;
+        XmipStatus status = Written(
+            (Path: path, Text: text, Replace: replace ? (byte)1 : (byte)0),
+            static (asked, into, out length) => RuntimeExports.OperatorKeep(
+                asked.Path, asked.Text, asked.Replace, into, (nuint)into.Length, out length),
+            out string said);
 
-        // Bound once at load; the strings are the pack's, pinned for the call.
-        unsafe
-        {
-            (status, said) = Answer(
-                [path, text], (pack, data, written, cap, length) =>
-                    _keep(pack.Borrow(data, 0), pack.Borrow(data, 1), over, written, cap, length));
-        }
-
-        refused = status == 0 ? string.Empty : Refusal(status, said);
-        return status == 0;
+        return Answer(status, said, out _, out refusal);
     }
 
     /// <summary>
     /// The chain, PEM, leaf first, for the request <paramref name="request"/>
     /// signed by the authority the node configuration at
     /// <paramref name="configuration"/> names; or false with the runtime's
-    /// sentence in <paramref name="refused"/>.
+    /// sentence in <paramref name="refusal"/>, a remote build's words
+    /// included.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The library is a remote
-    /// build, which signs nothing.</exception>
-    public bool Sign(string configuration, string request, out string chain, out string refused)
+    public bool TrySign(
+        string configuration,
+        string request,
+        [NotNullWhen(true)] out string? chain,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(request);
 
-        if (_sign is null)
+        chain = null;
+
+        if (Lacks(_signs, NodeEntrypoints, out refusal))
         {
-            throw RemoteBuild.Refused(_library, NodeEntrypoints);
+            return false;
         }
 
-        int status;
-        string text;
+        (XmipStatus status, string text) = Read(
+            (Configuration: configuration, Request: request),
+            static (asked, into, out length) => RuntimeExports.OperatorSign(
+                asked.Configuration, asked.Request, into, (nuint)into.Length, out length));
 
-        // Bound once at load; the strings are the pack's, pinned for the call.
-        unsafe
-        {
-            (status, text) = Answer(
-                [configuration, request], (pack, data, written, cap, length) =>
-                    _sign(pack.Borrow(data, 0), pack.Borrow(data, 1), written, cap, length));
-        }
-
-        chain = status == 0 ? text : string.Empty;
-        refused = status == 0 ? string.Empty : Refusal(status, text);
-        return status == 0;
+        return Answer(status, text, out chain, out refusal);
     }
 
     /// <summary>
@@ -264,13 +220,16 @@ public sealed partial class RuntimeCertificates
     /// runtime into <paramref name="folder"/> as <c>node.pem</c>,
     /// <c>node.key</c> and <c>anchors.pem</c>, private files, and their
     /// paths; or false with the runtime's sentence in
-    /// <paramref name="refused"/>.
+    /// <paramref name="refusal"/>, a remote build's words included.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The library is a remote
-    /// build, which issues nothing.</exception>
-    public bool Issue(
-        string authority, string name, string node, IReadOnlyList<string> names, string folder,
-        out NodeIssued issued, out string refused)
+    public bool TryIssue(
+        string authority,
+        string name,
+        string node,
+        IReadOnlyList<string> names,
+        string folder,
+        [NotNullWhen(true)] out NodeIssued? issued,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(authority);
         ArgumentNullException.ThrowIfNull(name);
@@ -278,37 +237,37 @@ public sealed partial class RuntimeCertificates
         ArgumentNullException.ThrowIfNull(names);
         ArgumentNullException.ThrowIfNull(folder);
 
-        if (_issue is null)
+        issued = null;
+
+        if (Lacks(_issues, NodeEntrypoints, out refusal))
         {
-            throw RemoteBuild.Refused(_library, NodeEntrypoints);
-        }
-
-        int status;
-        string text;
-
-        // Bound once at load; the strings are the pack's, pinned for the call.
-        unsafe
-        {
-            (status, text) = Answer(
-                [authority, name, node, string.Join(',', names), folder],
-                (pack, data, written, cap, length) => _issue(
-                    pack.Borrow(data, 0), pack.Borrow(data, 1), pack.Borrow(data, 2),
-                    pack.Borrow(data, 3), pack.Borrow(data, 4), written, cap, length));
-        }
-
-        issued = new NodeIssued(string.Empty, string.Empty, string.Empty);
-        refused = string.Empty;
-
-        if (status != 0)
-        {
-            refused = Refusal(status, text);
             return false;
         }
 
-        using JsonDocument answer = JsonDocument.Parse(text);
-        string Written(string file) =>
-            answer.RootElement.GetProperty(file).GetString() ?? string.Empty;
-        issued = new NodeIssued(Written("certificate"), Written("key"), Written("anchors"));
+        XmipStatus status = Written(
+            (Authority: authority, Name: name, Node: node, Names: string.Join(',', names),
+                Folder: folder),
+            static (asked, into, out length) => RuntimeExports.NodeIssue(
+                asked.Authority,
+                asked.Name,
+                asked.Node,
+                asked.Names,
+                asked.Folder,
+                into,
+                (nuint)into.Length,
+                out length),
+            out string text);
+
+        if (!Answer(status, text, out string? answer, out refusal))
+        {
+            return false;
+        }
+
+        NodeIssuedWire written = OperateJson.Read(answer, OperateJson.Default.NodeIssuedWire);
+        issued = new NodeIssued(
+            OperateJson.Text(written.Certificate),
+            OperateJson.Text(written.Key),
+            OperateJson.Text(written.Anchors));
         return true;
     }
 
@@ -317,34 +276,32 @@ public sealed partial class RuntimeCertificates
     /// node's certificate carried across an air gap, its
     /// <paramref name="arguments"/> a JSON object: the runtime's answer, JSON,
     /// in <paramref name="answer"/>; or false with its sentence in
-    /// <paramref name="refused"/> (section 23).
+    /// <paramref name="refusal"/>, a remote build's words included
+    /// (section 23).
     /// </summary>
-    /// <exception cref="InvalidOperationException">The library is a remote
-    /// build, which keeps no authority.</exception>
-    public bool Authority(
-        string act, string arguments, out string answer, out string refused)
+    public bool TryAuthority(
+        string act,
+        string arguments,
+        [NotNullWhen(true)] out string? answer,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(act);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        if (_authority is null)
+        answer = null;
+
+        if (Lacks(_keepsAuthority, NodeEntrypoints, out refusal))
         {
-            throw RemoteBuild.Refused(_library, NodeEntrypoints);
+            return false;
         }
 
-        int status;
-        string text;
+        // Asked again at its length as every read is: an inspect's register
+        // may outgrow the first room, and a set-up answers as inspect does.
+        (XmipStatus status, string text) = Read(
+            (Act: act, Arguments: arguments),
+            static (asked, into, out length) => RuntimeExports.Authority(
+                asked.Act, asked.Arguments, into, (nuint)into.Length, out length));
 
-        // Bound once at load; the strings are the pack's, pinned for the call.
-        unsafe
-        {
-            (status, text) = Answer(
-                [act, arguments], (pack, data, written, cap, length) =>
-                    _authority(pack.Borrow(data, 0), pack.Borrow(data, 1), written, cap, length));
-        }
-
-        answer = status == 0 ? text : string.Empty;
-        refused = status == 0 ? string.Empty : Refusal(status, text);
-        return status == 0;
+        return Answer(status, text, out answer, out refusal);
     }
 }

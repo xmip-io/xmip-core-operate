@@ -16,22 +16,22 @@ namespace Xmip.Surface.Relay;
 /// </summary>
 internal sealed class SecureListener : IConnectionListener
 {
-    private readonly SecureSurfaceListener listener;
+    private readonly SecureSurfaceListener _listener;
 
-    private readonly Action<string>? refused;
+    private readonly Action<string>? _refused;
 
-    private readonly Channel<SecureSurfaceSession> finished =
+    private readonly Channel<SecureSurfaceSession> _finished =
         Channel.CreateUnbounded<SecureSurfaceSession>(
             new UnboundedChannelOptions { SingleWriter = true });
 
-    private readonly TaskCompletionSource accepting =
+    private readonly TaskCompletionSource _accepting =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public SecureListener(
         SecureSurfaceListener listener, SecureEndPoint bound, Action<string>? refused)
     {
-        this.listener = listener;
-        this.refused = refused;
+        _listener = listener;
+        _refused = refused;
         EndPoint = bound;
 
         Thread thread = new(Accepting) { IsBackground = true, Name = "xmip-secure-accept" };
@@ -45,37 +45,40 @@ internal sealed class SecureListener : IConnectionListener
     public async ValueTask<ConnectionContext?> AcceptAsync(
         CancellationToken cancellationToken = default)
     {
-        try
+        ChannelReader<SecureSurfaceSession> reader = _finished.Reader;
+
+        while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            SecureSurfaceSession session =
-                await finished.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-            SecureConnection connection = new(session);
-            connection.Start();
-            return connection;
+#pragma warning disable CA2000 // Kestrel owns the connection returned, and it the session
+            if (reader.TryRead(out SecureSurfaceSession? session))
+            {
+                SecureConnection connection = new(session);
+#pragma warning restore CA2000
+                connection.Start();
+                return connection;
+            }
         }
-        catch (ChannelClosedException)
-        {
-            // Unbound: Kestrel's accept loop ends on null.
-            return null;
-        }
+
+        // Unbound, the channel completed: Kestrel's accept loop ends on null.
+        return null;
     }
 
     /// <inheritdoc />
     public ValueTask UnbindAsync(CancellationToken cancellationToken = default)
     {
-        listener.Stop();
+        _listener.Stop();
         return ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        listener.Stop();
-        await accepting.Task.ConfigureAwait(false);
-        listener.Dispose();
+        _listener.Stop();
+        await _accepting.Task.ConfigureAwait(false);
+        _listener.Dispose();
 
         // A session finished and never taken is closed here.
-        while (finished.Reader.TryRead(out SecureSurfaceSession? left))
+        while (_finished.Reader.TryRead(out SecureSurfaceSession? left))
         {
             left.Dispose();
         }
@@ -89,13 +92,13 @@ internal sealed class SecureListener : IConnectionListener
 
             while (open)
             {
-                open = Took(listener.Accept());
+                open = Took(_listener.Accept());
             }
         }
         finally
         {
-            finished.Writer.TryComplete();
-            accepting.TrySetResult();
+            _finished.Writer.TryComplete();
+            _accepting.TrySetResult();
         }
     }
 
@@ -105,17 +108,17 @@ internal sealed class SecureListener : IConnectionListener
     {
         return accepted switch
         {
-            SecureSurfaceAccepted.Accepted taken => Hand(taken.Session),
-            SecureSurfaceAccepted.Refused no => Tell(no.Said),
-            SecureSurfaceAccepted.Failed => true,
-            SecureSurfaceAccepted.Stopped => false,
+            HandshakeFinished taken => Hand(taken.Session),
+            BrowserRefused no => Tell(no.Said),
+            HandshakeFailed => true,
+            ListenerStopped => false,
             null => throw UnionDefault.Of<SecureSurfaceAccepted>(),
         };
     }
 
     private bool Hand(SecureSurfaceSession session)
     {
-        if (!finished.Writer.TryWrite(session))
+        if (!_finished.Writer.TryWrite(session))
         {
             session.Dispose();
         }
@@ -125,7 +128,7 @@ internal sealed class SecureListener : IConnectionListener
 
     private bool Tell(string said)
     {
-        refused?.Invoke(said);
+        _refused?.Invoke(said);
         return true;
     }
 }

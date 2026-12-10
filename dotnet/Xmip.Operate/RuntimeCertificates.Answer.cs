@@ -1,85 +1,76 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Xmip.Abi.Module;
-using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
 
-// How each of section 19's calls is asked: with room for its answer, and
-// again at the true length where it did not fit.
+// How each call of sections 19, 22 and 23 is asked, and what a refusal says.
 public sealed partial class RuntimeCertificates
 {
-    private delegate int Call(Utf8Pack pack, byte* data, byte* written, nuint cap, nuint* length);
+    // An answer of these sections fits this first: two or three paths, a
+    // chain, a sentence, what a request signs, or an authority's register.
+    private const int Answered = 16 * 1024;
 
-    // Asks once with room for any answer this section gives, and again with
-    // the true length where it did not fit.
-    private static (int Status, string Text) Answer(string[] texts, Call call)
+    // A call that writes files: asked once, as asking again would find its
+    // own files there.
+    private static XmipStatus Written<TState>(
+        TState state, NativeAnswer.Asking<TState, byte> ask, out string text)
+        where TState : allows ref struct
     {
-        Utf8Pack pack = new(texts);
-        byte[] room = new byte[RuntimeRemotes.Room];
-
-        while (true)
-        {
-            nuint length = 0;
-            int status;
-
-            fixed (byte* data = pack.Bytes)
-            fixed (byte* written = room)
-            {
-                status = call(pack, data, written, (nuint)room.Length, &length);
-            }
-
-            if (length <= (nuint)room.Length)
-            {
-                string text = Encoding.UTF8.GetString(room, 0, (int)length);
-                Array.Clear(room);
-                return (status, text);
-            }
-
-            Array.Clear(room);
-            room = new byte[(int)length];
-        }
+        return NativeOnce.Ask(state, Answered, ask, out text);
     }
 
-    private delegate int Lent(
-        XmipStr first, XmipStr second, byte* written, nuint cap, nuint* length);
-
-    // Two byte ranges lent for one call, asked again with the true length
-    // where the answer did not fit; the answer as the runtime wrote it.
-    private static (int Status, byte[] Bytes) Bytes(byte[] first, byte[] second, Lent call)
+    // A call that writes nothing: asked again at the true length where the
+    // answer did not fit.
+    private static (XmipStatus Status, string Text) Read<TState>(
+        TState state, NativeAnswer.Asking<TState, byte> ask)
+        where TState : allows ref struct
     {
-        byte[] room = new byte[RuntimeRemotes.Room];
-
-        while (true)
-        {
-            nuint length = 0;
-            int status;
-
-            fixed (byte* one = first)
-            fixed (byte* two = second)
-            fixed (byte* written = room)
-            {
-                unsafe
-                {
-                    status = call(
-                        new XmipStr(one, (nuint)first.Length),
-                        new XmipStr(two, (nuint)second.Length),
-                        written, (nuint)room.Length, &length);
-                }
-            }
-
-            if (length <= (nuint)room.Length)
-            {
-                return (status, room[..(int)length]);
-            }
-
-            room = new byte[(int)length];
-        }
+        return NativeAnswer.Ask(
+            state,
+            Answered,
+            ask,
+            static (_, status, said) => (status, Encoding.UTF8.GetString(said)));
     }
 
-    private static string Refusal(int status, string text)
+    // As Read, the answer the bytes the runtime wrote.
+    private static (XmipStatus Status, byte[] Bytes) Bytes<TState>(
+        TState state, NativeAnswer.Asking<TState, byte> ask)
+        where TState : allows ref struct
     {
-        return status == (int)XmipStatus.Invalid
-            ? text
-            : $"the runtime answered with {(XmipStatus)status}";
+        return NativeAnswer.Ask(
+            state, Answered, ask, static (_, status, said) => (status, said.ToArray()));
+    }
+
+    private static string Refusal(XmipStatus status, string text)
+    {
+        return status == XmipStatus.Invalid ? text : $"the runtime answered with {status}";
+    }
+
+    // The answer where the call answered OK, else what it refused with.
+    private static bool Answer(
+        XmipStatus status,
+        string text,
+        [NotNullWhen(true)] out string? answer,
+        [NotNullWhen(false)] out string? refusal)
+    {
+        if (status == XmipStatus.Ok)
+        {
+            answer = text;
+            refusal = null;
+            return true;
+        }
+
+        answer = null;
+        refusal = Refusal(status, text);
+        return false;
+    }
+
+    // Whether a remote build lacks the call, which it refuses in words then.
+    private bool Lacks(
+        bool carried, IReadOnlyList<string> entrypoints, [NotNullWhen(true)] out string? refusal)
+    {
+        refusal = carried ? null : RemoteBuild.Refusal(_library, entrypoints);
+        return refusal is not null;
     }
 }

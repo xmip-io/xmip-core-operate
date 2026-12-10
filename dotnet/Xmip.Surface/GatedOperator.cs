@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
 
@@ -205,7 +206,9 @@ public sealed class GatedOperator(
         string type = declared?.Type.Name ?? string.Empty;
         string name = declared?.Action.Name ?? string.Empty;
         string word = declared?.Action.Word ?? string.Empty;
-        ObjectActed?[] answered = new ObjectActed?[objects.Count];
+        // Every place is filled: refused here, or by the inner surface's
+        // answer at the place the object was admitted from.
+        ObjectActed[] answered = new ObjectActed[objects.Count];
         List<IActionable> admitted = [];
         List<int> places = [];
         string proven = string.Empty;
@@ -223,7 +226,7 @@ public sealed class GatedOperator(
             else
             {
                 answered[at] = new ObjectActed(
-                    one.Node, one.Target, type, name, ActOutcome.Refused, refused);
+                    one.Node, one.Target, type, name, Acted.Refused, refused);
             }
         }
 
@@ -237,26 +240,36 @@ public sealed class GatedOperator(
             }
         }
 
-        return [.. answered.Select(one => one!)];
+        return answered;
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<SecretRecord> Secrets(string node, HeldCaller? caller)
+    public bool TrySecrets(
+        string node,
+        HeldCaller? caller,
+        [NotNullWhen(true)] out IReadOnlyList<SecretRecord>? secrets,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return inner.Secrets(node, Holding);
+        return inner.TrySecrets(node, Holding, out secrets, out refusal);
     }
 
     /// <inheritdoc />
     public SecretOperation SetSecret(
-        string node, string name, string kind, string value, string who, HeldCaller? caller)
+        string node,
+        string name,
+        string kind,
+        ReadOnlySpan<byte> utf8,
+        string who,
+        HeldCaller? caller)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(name);
 
         string target = $"the secret '{name}' at {(node.Length == 0 ? "the node" : node)}";
 
+        // The bytes pass on as they came, never copied; the caller wipes them.
         return Admits(SecretOperation.Act, target, out string proven, out string refused)
-            ? inner.SetSecret(node, name, kind, value, proven, Holding)
+            ? inner.SetSecret(node, name, kind, utf8, proven, Holding)
             : SecretOperation.Declined(node, name, refused);
     }
 
@@ -309,7 +322,8 @@ public sealed class GatedOperator(
         // of every act that reaches it from another machine (ADR-0014,
         // amendment 2026-10-12).
         bool admitted = RuntimeLibrary.Rules.SecurityRoles.Admitted(
-            context.Caller, (int)role, act, target, out refused);
+            context.Caller, (int)role, act, target, out string? said);
+        refused = said ?? string.Empty;
 
         audit.Record(
             AuditAction,

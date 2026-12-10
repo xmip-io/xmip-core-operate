@@ -13,27 +13,26 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeInstancesTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's work processing node, by what it declares.
-    private static readonly string Node =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("work-processing")}";
-
-    private static RuntimeRules Rules => RuntimeRulesTest.Rules;
+    private static readonly string s_node =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("work-processing")}";
 
     [Fact]
     public void NoNodeRunsHereSoNoWorkProcessIsListed()
     {
-        Assert.Empty(Rules.Instances.Standing(Node, string.Empty, 0).WorkProcesses);
-        Assert.Empty(Rules.Instances.Standing(string.Empty, "Order in parts", 1).WorkProcesses);
+        Assert.Empty(RuntimeRulesTest.Instances.Standing(s_node, string.Empty, 0).WorkProcesses);
+        Assert.Empty(
+            RuntimeRulesTest.Instances.Standing(string.Empty, "Order in parts", 1).WorkProcesses);
     }
 
     [Fact]
     public void APublicationsInstancesAreRead()
     {
         string text =
-            $"node = \"{Cluster.Scope}\"\n"
-            + $"[[work_process_instances]]\nnode = \"{Node}\"\n"
+            $"node = \"{s_cluster.Scope}\"\n"
+            + $"[[work_process_instances]]\nnode = \"{s_node}\"\n"
             + "work_process = \"Order in parts\"\nfailed_count = 1\n"
             + "[[work_process_instances.instances]]\ninstance = \"i-1\"\nstate = \"waiting\"\n"
             + "waits_for = \"message or time\"\nuntil_unix_nanos = 9000000000\n"
@@ -44,41 +43,40 @@ public sealed class RuntimeInstancesTest
             + "[[work_process_instances.instances.history]]\nat_unix_nanos = 1000000000\n"
             + "what = \"started\"\nmessage = \"m-1\"\njourney = \"j-0\"\n"
             + "[[work_process_instances.instances.path]]\nstep = \"received\"\n"
-            + $"node = \"{Node}\"\ndefinition = \"OrdersIn\"\nport = \"Orders\"\n"
+            + $"node = \"{s_node}\"\ndefinition = \"OrdersIn\"\nport = \"Orders\"\n"
             + "message = \"m-1\"\nat_unix_nanos = 900000000\n"
             + "[[work_process_instances.instances.path]]\nstep = \"work-processed\"\n"
-            + $"node = \"{Node}\"\ndefinition = \"Order in parts\"\nmessage = \"m-1\"\n"
+            + $"node = \"{s_node}\"\ndefinition = \"Order in parts\"\nmessage = \"m-1\"\n"
             + "journey = \"j-0\"\nat_unix_nanos = 1000000000\n"
             + "[[work_process_instances.failed]]\njourney = \"j-1\"\nsequence = 7\n"
             + "reason = \"Order in parts threw offline\"\n"
-            + $"[[work_process_instances]]\nnode = \"{Node}\"\nkind = \"receive-location\"\n"
+            + $"[[work_process_instances]]\nnode = \"{s_node}\"\nkind = \"receive-location\"\n"
             + "work_process = \"OrdersIn\"\nport = \"Orders\"\n"
             + "[[work_process_instances.instances]]\ninstance = \"m-1\"\nstate = \"completed\"\n"
             + "started_unix_nanos = 900000000\nstopped_unix_nanos = 900000000\n";
 
-        Publication read = Rules.Publications.Read(text, out _)
-            ?? throw new InvalidOperationException("no publication");
+        Publication read = RuntimeRulesTest.Published(text);
         IReadOnlyList<WorkProcessInstances> lists = read.WorkProcessInstances.WorkProcesses;
         Assert.Equal(2, lists.Count);
         WorkProcessInstances process = lists[0];
         WorkProcessInstanceRecord one = Assert.Single(process.Instances);
         FailedMessageRecord failed = Assert.Single(process.Failed);
 
-        Assert.Equal((Node, "Order in parts", 1ul), (process.Node, process.WorkProcess,
+        Assert.Equal((s_node, "Order in parts", 1ul), (process.Node, process.WorkProcess,
             process.FailedCount));
         Assert.Equal(("work-process", "Work Process"), (process.Kind, process.KindName));
         Assert.Equal(("i-1", "waiting", "message or time"), (one.Instance, one.State,
             one.WaitsFor));
         // Named by the runtime: its complete Xmip URI, each step a place to
         // drill to with its tooltip (ADR-0066, amendment 2026-12-09).
-        string processUri = $"{Node}/WorkProcess/Order%20in%20parts";
+        string processUri = $"{s_node}/WorkProcess/Order%20in%20parts";
         Assert.Equal((processUri, string.Empty), (process.Uri, process.Port));
         Assert.Equal($"{processUri}/Instance/i-1", one.Uri);
         Assert.Equal(
             ["cluster", "node", "WorkProcess", "Instance"],
             one.UriSteps.Select(step => step.Kind));
         Assert.Equal(
-            [Cluster.Scope, Node, processUri, one.Uri],
+            [s_cluster.Scope, s_node, processUri, one.Uri],
             one.UriSteps.Select(step => step.Uri));
         Assert.Equal("WorkProcess/Order in parts", one.UriSteps[2].Shown);
         Assert.StartsWith(
@@ -94,7 +92,7 @@ public sealed class RuntimeInstancesTest
         Assert.Equal(("OrdersIn", string.Empty), (one.Path[0].Definition, one.Path[0].Journey));
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1), one.Path[1].At);
         Assert.Equal(one.PathTitle, string.Join(" › ", one.Path.Select(hop => hop.Said)));
-        string name = Node[(Node.LastIndexOf('/') + 1)..];
+        string name = s_node[(s_node.LastIndexOf('/') + 1)..];
         Assert.Equal($"{name} › {name}", one.PathShown);
         Assert.Equal(
             $"received at OrdersIn on {name} › work-processed by Order in parts on {name}",
@@ -110,7 +108,7 @@ public sealed class RuntimeInstancesTest
             failed.SendPort));
         WorkProcessInstanceRecord received = Assert.Single(lists[1].Instances);
         Assert.Equal(("receive-location", "Receive Location"), (lists[1].Kind, lists[1].KindName));
-        string ordersIn = $"{Node}/ReceivePort/Orders/ReceiveLocation/OrdersIn";
+        string ordersIn = $"{s_node}/ReceivePort/Orders/ReceiveLocation/OrdersIn";
         Assert.Equal($"{ordersIn}/Instance/m-1", received.Uri);
         Assert.Equal(ordersIn, one.Path[0].Uri);
         Assert.Equal(processUri, one.Path[1].Uri);

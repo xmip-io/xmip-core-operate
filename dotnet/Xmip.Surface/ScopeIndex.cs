@@ -18,25 +18,24 @@ namespace Xmip.Surface;
 /// </summary>
 public sealed class ScopeIndex
 {
-    private readonly ScopeIndexHandle handle;
-    private readonly IReadOnlyList<HealthRecord> records;
-    private readonly ConcurrentDictionary<string, ScopePlacement?> placed =
+    private readonly ScopeIndexHandle _handle;
+    private readonly IReadOnlyList<HealthRecord> _records;
+    private readonly ConcurrentDictionary<string, ScopePlacement?> _placed =
         new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, IReadOnlyList<Branch>> branches =
+    private readonly ConcurrentDictionary<string, IReadOnlyList<Branch>> _branches =
         new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> stages =
+    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> _stages =
         new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, string> labels = new(StringComparer.Ordinal);
-
-    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> configured =
+    private readonly ConcurrentDictionary<string, string> _labels = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> _configured =
         new(StringComparer.Ordinal);
-    private IReadOnlyList<string>? nodes;
-    private IReadOnlyList<NodeCapability>? declared;
+    private IReadOnlyList<string>? _nodes;
+    private IReadOnlyList<NodeCapability>? _declared;
 
     private ScopeIndex(ScopeIndexHandle handle, IReadOnlyList<HealthRecord> records)
     {
-        this.handle = handle;
-        this.records = records;
+        _handle = handle;
+        _records = records;
         (Revision, Leaves, Scopes, Observed, Source) = Runtime.Facts(handle);
     }
 
@@ -56,11 +55,6 @@ public sealed class ScopeIndex
     /// included — what a pattern is matched against.</summary>
     public int Scopes { get; }
 
-    /// <summary>A count at a scope, as a publication states it: the sum beneath
-    /// the scope is the index's to compute.</summary>
-    public sealed record Count(
-        string Scope, Counted Counted, ulong Value, DateTimeOffset? Observed);
-
     private static RuntimeScopeIndexes Runtime => RuntimeLibrary.Rules.ScopeIndexes;
 
     /// <summary>An index over nothing.</summary>
@@ -73,7 +67,10 @@ public sealed class ScopeIndex
     /// <paramref name="counts"/> make, built by the runtime, each record
     /// kept at its place.</summary>
     public static ScopeIndex Build(
-        IEnumerable<HealthRecord> records, IEnumerable<Count> counts, ulong revision, string source)
+        IEnumerable<HealthRecord> records,
+        IEnumerable<ScopeCount> counts,
+        ulong revision,
+        string source)
     {
         HealthRecord[] kept = [.. records];
         (string, Counted, ulong, DateTimeOffset?)[] counted =
@@ -109,7 +106,7 @@ public sealed class ScopeIndex
     /// <summary>Every node that published what it declares, by name.</summary>
     public IReadOnlyList<NodeCapability> Capabilities()
     {
-        return declared ??= Declared(Runtime.Capabilities(handle));
+        return _declared ??= Declared(Runtime.Capabilities(_handle));
     }
 
     /// <summary>
@@ -118,7 +115,7 @@ public sealed class ScopeIndex
     /// </summary>
     public IReadOnlyList<string> Matching(string pattern)
     {
-        return Runtime.List(handle, OperateAbi.ScopeListMatching, pattern);
+        return Runtime.List(_handle, OperateAbi.ScopeListMatching, pattern);
     }
 
     /// <summary>Whether the publication says anything at or beneath a scope.</summary>
@@ -131,19 +128,19 @@ public sealed class ScopeIndex
     /// within a mood, then by scope — the order every surface answers in.</summary>
     public IReadOnlyList<HealthRecord> Health(string scope)
     {
-        return Placed(scope) is { } at ? new PlacedRecords(records, at.Leaves) : [];
+        return Placed(scope) is { } at ? new PlacedRecords(_records, at.Leaves) : [];
     }
 
     /// <summary>The record at exactly this scope: a Location's own verdict.</summary>
     public HealthRecord? Own(string scope)
     {
-        return Placed(scope) is { Own: >= 0 } at ? records[(int)at.Own] : null;
+        return Placed(scope) is { Own: >= 0 } at ? _records[(int)at.Own] : null;
     }
 
     /// <summary>The worst leaf at or beneath a scope.</summary>
     public HealthRecord? Worst(string scope)
     {
-        return Placed(scope) is { Leaves.Length: > 0 } at ? records[at.Leaves[0]] : null;
+        return Placed(scope) is { Leaves.Count: > 0 } at ? _records[at.Leaves[0]] : null;
     }
 
     /// <summary>The rolled-up mood at a scope (ADR-0041): a leaf's own mood, a
@@ -168,23 +165,33 @@ public sealed class ScopeIndex
     /// publication has none of that kind beneath it.</summary>
     public MeasurementRecord? Measure(string scope, Counted counted)
     {
-        return Runtime.Measure(handle, scope, counted, DateTimeOffset.UtcNow);
+        return Measure(scope, counted, TimeProvider.System);
+    }
+
+    /// <summary>One count at a scope as a measurement taken now by
+    /// <paramref name="clock"/>, or null when the publication has none of
+    /// that kind beneath it.</summary>
+    public MeasurementRecord? Measure(string scope, Counted counted, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+
+        return Runtime.Measure(_handle, scope, counted, clock.GetUtcNow());
     }
 
     /// <summary>What sits directly beneath a scope, worst first: a child with
     /// nothing deeper is a leaf with its own mood; anything deeper rolls up.</summary>
     public IReadOnlyList<Branch> Branches(string scope)
     {
-        return branches.GetOrAdd(scope, at =>
+        return _branches.GetOrAdd(scope, at =>
         [
-            .. Runtime.Children(handle, at).Select(child => new Branch(
+            .. Runtime.Children(_handle, at).Select(child => new Branch(
                 child.Scope,
                 child.Label,
                 child.Mood ?? HealthState.Fine,
                 child.IsLeaf,
-                child.Leaves.Length,
-                child.Leaves.Length > 0
-                    ? records[child.Leaves[0]]
+                child.Leaves.Count,
+                child.Leaves.Count > 0
+                    ? _records[child.Leaves[0]]
                     : new HealthRecord(
                         child.Scope, HealthState.Fine, 0, string.Empty, DateTimeOffset.MinValue))),
         ]);
@@ -197,8 +204,8 @@ public sealed class ScopeIndex
     /// what a stage card sums (ADR-0027, amendment 2026-12-09).</summary>
     public IReadOnlyList<string> StageScopes(string stage)
     {
-        return stages.GetOrAdd(
-            stage, word => Runtime.List(handle, OperateAbi.ScopeListStageScopes, word));
+        return _stages.GetOrAdd(
+            stage, word => Runtime.List(_handle, OperateAbi.ScopeListStageScopes, word));
     }
 
     /// <summary>Every scope of the kind configured at a stage, ordinal: each
@@ -208,8 +215,8 @@ public sealed class ScopeIndex
     /// ADR-0027, amendment 2026-12-09).</summary>
     public IReadOnlyList<string> Configured(string stage)
     {
-        return configured.GetOrAdd(
-            stage, word => Runtime.List(handle, OperateAbi.ScopeListConfigured, word));
+        return _configured.GetOrAdd(
+            stage, word => Runtime.List(_handle, OperateAbi.ScopeListConfigured, word));
     }
 
     /// <summary>
@@ -222,7 +229,7 @@ public sealed class ScopeIndex
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        return labels.GetOrAdd(scope, at => Runtime.Label(handle, at));
+        return _labels.GetOrAdd(scope, at => Runtime.Label(_handle, at));
     }
 
     /// <summary>The worst leaf on a stage of the message path — receive, process
@@ -230,14 +237,14 @@ public sealed class ScopeIndex
     /// on it.</summary>
     public HealthRecord? WorstAtStage(string stage)
     {
-        long place = Runtime.WorstAtStage(handle, stage);
-        return place >= 0 ? records[(int)place] : null;
+        long place = Runtime.WorstAtStage(_handle, stage);
+        return place >= 0 ? _records[(int)place] : null;
     }
 
     /// <summary>The first segment beneath the root of every scope: the nodes.</summary>
     public IReadOnlyList<string> Nodes()
     {
-        return nodes ??= Runtime.List(handle, OperateAbi.ScopeListNodes, string.Empty);
+        return _nodes ??= Runtime.List(_handle, OperateAbi.ScopeListNodes, string.Empty);
     }
 
     /// <summary>A scope as the runtime's tree holds it, asked once; null where
@@ -246,7 +253,7 @@ public sealed class ScopeIndex
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        return placed.GetOrAdd(scope, at => Runtime.Placed(handle, at));
+        return _placed.GetOrAdd(scope, at => Runtime.Placed(_handle, at));
     }
 
     /// <summary>What <paramref name="pattern"/> selects among this tree's
@@ -254,46 +261,51 @@ public sealed class ScopeIndex
     /// refusal naming <paramref name="source"/>.</summary>
     internal ScopeSelection? Select(string pattern, string source, out string refusal)
     {
-        if (!Runtime.Select(handle, pattern, source, out string answer))
+        if (!Runtime.TrySelect(_handle, pattern, source, out string? answer, out string? refused))
         {
-            refusal = answer;
+            refusal = refused;
             return null;
         }
 
         refusal = string.Empty;
-        using JsonDocument chosen = JsonDocument.Parse(answer);
-        JsonElement root = chosen.RootElement;
+        SelectionAnswer? chosen =
+            JsonSerializer.Deserialize(answer, SurfaceJson.Default.SelectionAnswer);
 
         return new ScopeSelection(
-            root.GetProperty("argument").GetString() ?? pattern,
-            root.GetProperty("patterned").GetBoolean(),
-            [
-                .. root.GetProperty("scopes").EnumerateArray()
-                    .Select(at => at.GetString() ?? string.Empty),
-            ]);
+            chosen?.Argument ?? pattern,
+            chosen?.Patterned ?? false,
+            SurfaceJson.Words(chosen?.Scopes));
     }
 
     private static IReadOnlyList<NodeCapability> Declared(string json)
     {
-        using JsonDocument said = JsonDocument.Parse(json);
+        DeclaredAnswer?[] said =
+            JsonSerializer.Deserialize(json, SurfaceJson.Default.DeclaredAnswerArray) ?? [];
 
         return
         [
-            .. said.RootElement.EnumerateArray().Select(node => new NodeCapability(
-                node.GetProperty("node").GetString() ?? string.Empty,
-                [
-                    .. node.GetProperty("roles").EnumerateArray()
-                        .Select(role => role.GetString() ?? string.Empty),
-                ],
-                [
-                    .. node.GetProperty("capabilities").EnumerateArray()
-                        .Select(capability => capability.GetString() ?? string.Empty),
-                ],
-                node.GetProperty("published").GetBoolean(),
-                node.GetProperty("evidence").GetString() ?? string.Empty)
+            .. said.OfType<DeclaredAnswer>().Select(node => new NodeCapability(
+                node.Node ?? string.Empty,
+                SurfaceJson.Words(node.Roles),
+                SurfaceJson.Words(node.Capabilities),
+                node.Published,
+                node.Evidence ?? string.Empty)
             {
-                Refusal = node.GetProperty("refusal").GetString() ?? string.Empty,
+                Refusal = node.Refusal ?? string.Empty,
             }),
         ];
     }
+
+    // What the runtime answers a selection with: the argument as given,
+    // whether it was a pattern, and the scopes it selects.
+    internal sealed record SelectionAnswer(string? Argument, bool Patterned, string?[]? Scopes);
+
+    // One node's declaration as the capabilities answer lists it.
+    internal sealed record DeclaredAnswer(
+        string? Node,
+        string?[]? Roles,
+        string?[]? Capabilities,
+        bool Published,
+        string? Evidence,
+        string? Refusal);
 }

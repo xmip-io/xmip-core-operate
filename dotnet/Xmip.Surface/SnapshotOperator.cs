@@ -30,10 +30,18 @@ namespace Xmip.Surface;
 /// after each System Tests tick read the 2 MB snapshot itself (867 ms,
 /// measured 2026-10-02).
 /// </remarks>
-public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposable
+public sealed class SnapshotOperator(string path, TimeProvider clock)
+    : IOperatorSurface, IDisposable
 {
-    private readonly HeldSurface held =
-        new(RuntimeLibrary.Rules.Surfaces.Snapshot(path), readsAhead: true);
+    private readonly HeldSurface _held =
+        new(RuntimeLibrary.Rules.Surfaces.Snapshot(path), readsAhead: true, clock);
+
+    /// <summary>The surface over the snapshot at <paramref name="path"/>, a
+    /// change timed by the system's clock.</summary>
+    public SnapshotOperator(string path)
+        : this(path, TimeProvider.System)
+    {
+    }
 
     /// <summary>Why a snapshot takes no act, in the runtime's words.</summary>
     public static string NotActed => RuntimeLibrary.Rules.Surfaces.NotActed;
@@ -42,104 +50,104 @@ public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposabl
     public string Path { get; } = path;
 
     /// <summary>Whether there is a file to read.</summary>
-    public bool Exists => held.Node.Answers();
+    public bool Exists => _held.Node.Answers();
 
     /// <inheritdoc />
-    public string Source => held.Source;
+    public string Source => _held.Source;
 
     /// <inheritdoc />
     /// <remarks>The runtime's words for a snapshot, <see cref="NotActed"/>:
     /// it reports what was published and is never acted on.</remarks>
-    public string Declines => held.Declines;
+    public string Declines => _held.Declines;
 
     /// <inheritdoc />
     public ScopeIndex Index()
     {
-        return held.Read().Index;
+        return _held.Read().Index;
     }
 
     /// <inheritdoc />
     public IReadOnlyList<HealthRecord> Health(string scope)
     {
-        return held.Read().Index.Health(scope);
+        return _held.Read().Index.Health(scope);
     }
 
     /// <inheritdoc />
     public Figures Figures(string scope)
     {
-        return held.Read().Index.Figures(scope);
+        return _held.Read().Index.Figures(scope);
     }
 
     /// <inheritdoc />
     public MeasurementRecord? Measure(string scope, Counted counted)
     {
-        return held.Read().Index.Measure(scope, counted);
+        return _held.Read().Index.Measure(scope, counted);
     }
 
     /// <inheritdoc />
     public TopologySnapshot Topology()
     {
-        return held.Read().Topology;
+        return _held.Read().Topology;
     }
 
     /// <inheritdoc />
     public RunHeader Run()
     {
-        return held.Read().Run;
+        return _held.Read().Run;
     }
 
     /// <inheritdoc />
     public PublishedNaming Naming()
     {
-        return held.Read().Naming;
+        return _held.Read().Naming;
     }
 
     /// <inheritdoc />
     public string Published()
     {
-        return held.Node.Published();
+        return _held.Node.Published();
     }
 
     /// <inheritdoc />
     public string Root()
     {
-        return held.Read().Root;
+        return _held.Read().Root;
     }
 
     /// <inheritdoc />
     public IAsyncEnumerable<SurfaceChange> WatchAsync(CancellationToken stop = default)
     {
-        return held.WatchAsync(stop);
+        return _held.WatchAsync(stop);
     }
 
     /// <inheritdoc />
     public EventSubscriptionList EventSubscriptions()
     {
-        return held.Read().EventSubscriptions;
+        return _held.Read().EventSubscriptions;
     }
 
     /// <inheritdoc />
     public SubscriptionList Subscriptions()
     {
-        return held.Read().Subscriptions;
+        return _held.Read().Subscriptions;
     }
 
     /// <inheritdoc />
     public DeadMessageList DeadMessages()
     {
-        return held.Read().DeadMessages;
+        return _held.Read().DeadMessages;
     }
 
     /// <inheritdoc />
     public WorkProcessInstanceList WorkProcessInstances()
     {
-        return held.Read().WorkProcessInstances;
+        return _held.Read().WorkProcessInstances;
     }
 
     /// <inheritdoc />
     public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
-        return held.Failed(scope, from, most);
+        return _held.Failed(scope, from, most);
     }
 
     /// <inheritdoc />
@@ -148,30 +156,30 @@ public sealed class SnapshotOperator(string path) : IOperatorSurface, IDisposabl
     public IReadOnlyList<ObjectActed> Act(
         uint action, IReadOnlyList<IActionable> objects, string who, HeldCaller? caller)
     {
-        return held.Act(caller, action, objects);
+        return _held.Act(caller, action, objects);
     }
 
     /// <inheritdoc />
     public string PauseScope(string scope, string who, HeldCaller? caller)
     {
-        return held.Control(caller, scope, ScopeAction.Pause, who).Result;
+        return _held.Control(caller, scope, ScopeAction.Pause, who).Result;
     }
 
     /// <inheritdoc />
     public string ResumeScope(string scope, HeldCaller? caller)
     {
-        return held.Control(caller, scope, ScopeAction.Resume, string.Empty).Result;
+        return _held.Control(caller, scope, ScopeAction.Resume, string.Empty).Result;
     }
 
     /// <inheritdoc />
     public ScopeOperation Control(string scope, ScopeAction action, string who, HeldCaller? caller)
     {
-        return held.Control(caller, scope, action, who);
+        return _held.Control(caller, scope, action, who);
     }
 
     /// <summary>Release the surface and end its follow.</summary>
     public void Dispose()
     {
-        held.Dispose();
+        _held.Dispose();
     }
 }

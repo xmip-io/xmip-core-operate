@@ -40,7 +40,7 @@ public static partial class English
             return "<0.01";
         }
 
-        string[] units = ["K", "M", "G"];
+        ReadOnlySpan<string> units = ["K", "M", "G"];
         double value = perSecond;
         int unit = -1;
 

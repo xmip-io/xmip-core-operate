@@ -21,8 +21,13 @@ public sealed class RuntimeAuditTest
             "xmip-operate-test", directory.Path, "probe", AuditPhase.Failure, AuditSeverity.Error,
             "a failure", new Dictionary<string, string> { ["why"] = "a test" });
 
-        AuditRead read = audit.Read(
-            directory.Path, [new("severity", "Error"), new("sort", "program")]);
+        Assert.True(
+            audit.TryRead(
+                directory.Path,
+                [new("severity", "Error"), new("sort", "program")],
+                out AuditRead? read,
+                out string? refusal),
+            refusal);
 
         Assert.Equal(1, read.Read);
         AuditEntry entry = Assert.Single(read.Records);
@@ -40,9 +45,10 @@ public sealed class RuntimeAuditTest
     [Fact]
     public void AQueryTheCapabilityDoesNotTakeIsRefusedInItsWords()
     {
-        ArgumentException refused = Assert.Throws<ArgumentException>(() =>
-            RuntimeRulesTest.Rules.Audit.Read(null, [new("color", "red")]));
+        Assert.False(RuntimeRulesTest.Rules.Audit.TryRead(
+            null, [new("color", "red")], out AuditRead? read, out string? refusal));
 
-        Assert.StartsWith("REFUSED", refused.Message, StringComparison.Ordinal);
+        Assert.Null(read);
+        Assert.StartsWith("REFUSED", refusal, StringComparison.Ordinal);
     }
 }

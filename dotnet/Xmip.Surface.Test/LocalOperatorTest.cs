@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Xmip.Abi.Operate;
 using Xmip.Operate;
 
 namespace Xmip.Surface.Test;
@@ -47,7 +48,7 @@ public sealed class LocalOperatorTest
     private const double Bound = 1.0;
     private const int Five = 5;
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     [Fact]
     public async Task AnswersWhatTheNodePublishesAndIsToldWithinAMillisecond()
@@ -56,7 +57,7 @@ public sealed class LocalOperatorTest
         using ServedNode served = Serve(published);
         using LocalOperator localNode = new(served.Address);
         IOperatorSurface surface = localNode;
-        SnapshotOperator snapshot = new(FixturePath("snapshot.xmip"));
+        using SnapshotOperator snapshot = new(FixturePath("snapshot.xmip"));
 
         Assert.True(localNode.Connect(), localNode.Reason);
         Assert.Equal($"LOCAL — {served.Address}", surface.Source);
@@ -112,7 +113,7 @@ public sealed class LocalOperatorTest
     [Fact]
     public void AnActIsTheUsersAndIsAdmittedByTheNodesRole()
     {
-        string node = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
+        string node = $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
 
         using (ServedNode observed = Serve(Fixture("snapshot.xmip")))
         using (LocalOperator local = new(observed.Address))
@@ -129,7 +130,7 @@ public sealed class LocalOperatorTest
         using LocalOperator acting = new(operated.Address);
         ObjectActed taken = TestActions.Resume(acting, node, "j1", "a name");
         Assert.False(taken.Applied);
-        Assert.Equal(ActOutcome.Refused, taken.Outcome);
+        Assert.Equal(Acted.Refused, taken.Outcome);
         // A listener a program hosts is the door of no node: it carries no
         // act to a node that does not run in its process (ADR-0014,
         // amendment 2026-11-13).
@@ -143,7 +144,7 @@ public sealed class LocalOperatorTest
     [Fact]
     public async Task ANodeLostIsToldAndItsLastPublicationIsNotAnsweredAsCurrent()
     {
-        ServedNode served = Serve(Fixture("snapshot.xmip"));
+        using ServedNode served = Serve(Fixture("snapshot.xmip"));
         using LocalOperator local = new(served.Address);
         IOperatorSurface surface = local;
         using CancellationTokenSource patience = new(TimeSpan.FromSeconds(30));
@@ -219,9 +220,13 @@ public sealed class LocalOperatorTest
         // says it and readies its node's folder, and nothing here writes a
         // folder of its own (ADR-0014, amendment 2026-11-15).
         string place;
-        using (ServedNode placed = RuntimeLibrary.Rules.Remotes.ServeLocal(
-            name, [], [], [], "local-operator-test", out string reason)
-            ?? throw new InvalidOperationException(reason))
+        if (!RuntimeLibrary.Rules.Remotes.TryServeLocal(
+            name, [], [], [], "local-operator-test", out ServedNode? placed, out string? reason))
+        {
+            throw new InvalidOperationException(reason);
+        }
+
+        using (placed)
         {
             place = placed.Address;
         }
@@ -250,13 +255,16 @@ public sealed class LocalOperatorTest
     /// <paramref name="operating"/>, as the runtime's gate names it.</summary>
     internal static ServedNode Serve(string publication, bool operating = false)
     {
-        using HeldCaller me = RuntimeLibrary.Rules.SecurityRoles.Process(out string refused)
-            ?? throw new InvalidOperationException(refused);
+        using HeldCaller me = TestCaller.Process();
         string[] account = [me.Name];
-        ServedNode served = RuntimeLibrary.Rules.Remotes.ServeLocal(
+        if (!RuntimeLibrary.Rules.Remotes.TryServeLocal(
             TestEndpoint.Named("local-operator"), operating ? [] : account,
-            operating ? account : [], [], "local-operator-test", out string reason)
-            ?? throw new InvalidOperationException(reason);
+            operating ? account : [], [], "local-operator-test",
+            out ServedNode? served, out string? reason))
+        {
+            throw new InvalidOperationException(reason);
+        }
+
         served.Post(publication);
         return served;
     }
@@ -285,37 +293,37 @@ public sealed class LocalOperatorTest
     /// read continues where the test awaits, as a notice's does.</summary>
     private sealed class PlainWake : IDisposable
     {
-        private readonly System.IO.Pipes.NamedPipeServerStream reader;
-        private readonly System.IO.Pipes.NamedPipeClientStream writer;
-        private readonly AutoResetEvent told = new(false);
-        private readonly Thread waker;
-        private readonly byte[] heard = new byte[1];
-        private bool done;
+        private readonly System.IO.Pipes.NamedPipeServerStream _reader;
+        private readonly System.IO.Pipes.NamedPipeClientStream _writer;
+        private readonly AutoResetEvent _told = new(false);
+        private readonly Thread _waker;
+        private readonly byte[] _heard = new byte[1];
+        private bool _done;
 
         public PlainWake()
         {
             string name = $"xmip-plain-wake-test-{Guid.NewGuid():n}";
-            reader = new(
+            _reader = new(
                 name, System.IO.Pipes.PipeDirection.In, 1,
                 System.IO.Pipes.PipeTransmissionMode.Byte,
                 System.IO.Pipes.PipeOptions.Asynchronous);
-            writer = new(
+            _writer = new(
                 ".", name, System.IO.Pipes.PipeDirection.Out,
                 System.IO.Pipes.PipeOptions.Asynchronous);
-            Task connected = reader.WaitForConnectionAsync();
-            writer.Connect(5_000);
+            Task connected = _reader.WaitForConnectionAsync();
+            _writer.Connect(5_000);
             connected.GetAwaiter().GetResult();
 
-            waker = new(() =>
+            _waker = new(() =>
             {
-                while (told.WaitOne() && !Volatile.Read(ref done))
+                while (_told.WaitOne() && !Volatile.Read(ref _done))
                 {
-                    writer.WriteByte(1);
-                    writer.Flush();
+                    _writer.WriteByte(1);
+                    _writer.Flush();
                 }
             })
             { IsBackground = true, Name = "plain wake" };
-            waker.Start();
+            _waker.Start();
         }
 
         /// <summary>One wake: the milliseconds from the event set to the
@@ -323,10 +331,10 @@ public sealed class LocalOperatorTest
         /// read is waiting before the clocks start, as the watch's is.</summary>
         public async Task<(double Wall, double Work)> Round()
         {
-            ValueTask<int> read = reader.ReadAsync(heard);
+            ValueTask<int> read = _reader.ReadAsync(_heard);
             long woken = Stopwatch.GetTimestamp();
             long from = ProcessorTime.Process();
-            told.Set();
+            _told.Set();
             Assert.Equal(1, await read.ConfigureAwait(true));
             return (
                 Stopwatch.GetElapsedTime(woken).TotalMilliseconds,
@@ -335,12 +343,12 @@ public sealed class LocalOperatorTest
 
         public void Dispose()
         {
-            Volatile.Write(ref done, true);
-            told.Set();
-            waker.Join();
-            writer.Dispose();
-            reader.Dispose();
-            told.Dispose();
+            Volatile.Write(ref _done, true);
+            _told.Set();
+            _waker.Join();
+            _writer.Dispose();
+            _reader.Dispose();
+            _told.Dispose();
         }
     }
 

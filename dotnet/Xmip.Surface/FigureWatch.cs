@@ -19,10 +19,10 @@ namespace Xmip.Surface;
 /// </remarks>
 public sealed class FigureWatch
 {
-    private Figures? seen;
-    private DateTimeOffset seenAt;
-    private ulong revision;
-    private FigureFlow? known;
+    private Figures? _seen;
+    private DateTimeOffset _seenAt;
+    private ulong _revision;
+    private FigureFlow? _known;
 
     /// <summary>What the last publication read gave:
     /// <see cref="FigureFlow.Unknown"/> before there were two.</summary>
@@ -39,20 +39,20 @@ public sealed class FigureWatch
     {
         ArgumentNullException.ThrowIfNull(now);
 
-        if (seen is not null && publication != 0 && publication == revision)
+        if (_seen is not null && publication != 0 && publication == _revision)
         {
             return Flow;
         }
 
         FigureFlow flow = FigureFlow.Between(
-            now, seen, seen is null ? TimeSpan.Zero : at - seenAt);
+            now, _seen, _seen is null ? TimeSpan.Zero : at - _seenAt);
 
-        Before = known;
+        Before = _known;
         Flow = flow;
-        known = flow.Known ? flow : known;
-        seen = now;
-        seenAt = at;
-        revision = publication;
+        _known = flow.Known ? flow : _known;
+        _seen = now;
+        _seenAt = at;
+        _revision = publication;
 
         return flow;
     }

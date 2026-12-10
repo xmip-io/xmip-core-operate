@@ -1,4 +1,3 @@
-using System.Text.Json;
 
 namespace Xmip.Operate;
 
@@ -61,31 +60,30 @@ public sealed record EventSubscriptionList(
     public static EventSubscriptionList Empty { get; } = new([], []);
 
     /// <summary>The list section 11 wrote.</summary>
-    public static EventSubscriptionList Parse(ReadOnlyMemory<byte> json)
+    public static EventSubscriptionList Parse(ReadOnlySpan<byte> json)
     {
-        using JsonDocument answer = JsonDocument.Parse(json);
-        JsonElement root = answer.RootElement;
+        EventSubscriptionsWire wire =
+            OperateJson.Read(json, OperateJson.Default.EventSubscriptionsWire);
 
         return new EventSubscriptionList(
-            [.. root.GetProperty("event_subscriptions").EnumerateArray().Select(Record)],
-            UnheardRecord.Read(root.GetProperty("unheard")));
+            [.. wire.EventSubscriptions.Select(Record)], UnheardRecord.Read(wire.Unheard));
     }
 
-    private static EventSubscriptionRecord Record(JsonElement entry)
+    private static EventSubscriptionRecord Record(EventSubscriptionWire entry)
     {
         return new EventSubscriptionRecord(
-            entry.GetProperty("node").GetString() ?? string.Empty,
-            entry.GetProperty("id").GetUInt64(),
-            entry.GetProperty("subscriber").GetString() ?? string.Empty,
-            entry.GetProperty("party").GetString() ?? string.Empty,
-            entry.GetProperty("action").GetString() ?? string.Empty,
-            entry.GetProperty("scope").GetString() ?? string.Empty,
-            entry.GetProperty("state").GetString() ?? string.Empty,
-            entry.GetProperty("paused").GetBoolean(),
-            entry.GetProperty("queued").GetUInt64(),
-            entry.GetProperty("capacity").GetUInt64(),
-            entry.GetProperty("delivered").GetUInt64(),
-            entry.GetProperty("missed").GetUInt64(),
-            Operator.FromNanos(entry.GetProperty("since_unix_nanos").GetInt64()));
+            OperateJson.Text(entry.Node),
+            entry.Id,
+            OperateJson.Text(entry.Subscriber),
+            OperateJson.Text(entry.Party),
+            OperateJson.Text(entry.Action),
+            OperateJson.Text(entry.Scope),
+            OperateJson.Text(entry.State),
+            entry.Paused,
+            entry.Queued,
+            entry.Capacity,
+            entry.Delivered,
+            entry.Missed,
+            Operator.FromNanos(entry.SinceUnixNanos));
     }
 }

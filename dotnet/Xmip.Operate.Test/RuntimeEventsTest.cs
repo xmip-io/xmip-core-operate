@@ -24,7 +24,7 @@ public sealed class RuntimeEventsTest
     /// still has to prove to be one.</summary>
     internal static Func<EventAuthorization, bool?> Allowed { get; } = _ => true;
 
-    private static RuntimeEvents Events => RuntimeRulesTest.Rules.Events;
+    private static RuntimeEvents Events => RuntimeRulesTest.Events;
 
     [Fact]
     public void TheShapesAreTheHeadersOnASixtyFourBitProcess()
@@ -79,6 +79,24 @@ public sealed class RuntimeEventsTest
     }
 
     [Fact]
+    public void EveryPolicyHandedIsKeptForTheLibrarysLife()
+    {
+        Events.AuthorizeBy(First);
+        Events.AuthorizeBy(Second);
+        Events.AuthorizeBy(Allowed);
+
+        // The hub may still be asking a policy it held while the next was
+        // handed, so neither replaced one is freed (open problem 66).
+        Assert.True(RuntimeEvents.Keeps(First));
+        Assert.True(RuntimeEvents.Keeps(Second));
+        Assert.True(RuntimeEvents.Keeps(Allowed));
+
+        static bool? First(EventAuthorization _) => true;
+
+        static bool? Second(EventAuthorization _) => null;
+    }
+
+    [Fact]
     public void WhatTheRuntimeRefusesIsRefused()
     {
         using Audited audited = new();
@@ -98,16 +116,16 @@ public sealed class RuntimeEventsTest
 /// afterwards.</summary>
 internal sealed class Audited : IDisposable
 {
-    private readonly TestFolder folder = new("operate-event");
+    private readonly TestFolder _folder = new("operate-event");
 
-    public string Directory => folder.Path;
+    public string Directory => _folder.Path;
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
-    public string Scope { get; } = $"{Cluster.Scope}/operate-event-{Guid.NewGuid():n}";
+    public string Scope { get; } = $"{s_cluster.Scope}/operate-event-{Guid.NewGuid():n}";
 
     /// <summary>The test cluster's receiving node beneath this test's scope.</summary>
-    public string Node => $"{Scope}/node/{Cluster.WithRole("receiving")}";
+    public string Node => $"{Scope}/node/{s_cluster.WithRole("receiving")}";
 
     /// <summary>An Event at this test's scope, ending in
     /// <paramref name="outcome"/>.</summary>
@@ -124,6 +142,6 @@ internal sealed class Audited : IDisposable
 
     public void Dispose()
     {
-        folder.Dispose();
+        _folder.Dispose();
     }
 }

@@ -13,13 +13,13 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class FromToTest
 {
-    private static readonly TestCluster Test = TestCluster.Read();
-    private static readonly string Cluster = Test.Scope;
-    private static readonly string Processor = Test.WithRole("work-processing");
-    private static readonly string Node = $"{Cluster}/node/{Processor}";
+    private static readonly TestCluster s_test = TestCluster.Read();
+    private static readonly string s_cluster = s_test.Scope;
+    private static readonly string s_processor = s_test.WithRole("work-processing");
+    private static readonly string s_node = $"{s_cluster}/node/{s_processor}";
 
     // The Receive Location In beneath its Receive Port, by kind and name.
-    private static readonly string In = $"{Node}/ReceivePort/Orders/ReceiveLocation/In";
+    private static readonly string s_in = $"{s_node}/ReceivePort/Orders/ReceiveLocation/In";
 
     // A node that receives at In, routes by onward to the Send Port Out, and
     // draws both, as a running node publishes itself.
@@ -27,24 +27,24 @@ public sealed class FromToTest
     {
         string path = folder.Inside("from-to.xmip");
         File.WriteAllText(path, $$"""
-            node = "{{Cluster}}"
+            node = "{{s_cluster}}"
 
             [[records]]
-            scope = "{{In}}"
+            scope = "{{s_in}}"
             state = "fine"
 
             [[records]]
-            scope = "{{In}}/delivery"
+            scope = "{{s_in}}/delivery"
             state = "stressed"
             severity = 60
             evidence = "a document no Subscription takes was dropped"
 
             [[records]]
-            scope = "{{Node}}/Subscription/onward"
+            scope = "{{s_node}}/Subscription/onward"
             state = "fine"
 
             [[subscriptions]]
-            node = "{{Node}}"
+            node = "{{s_node}}"
             name = "onward"
             send_ports = ["Out"]
 
@@ -52,14 +52,14 @@ public sealed class FromToTest
             observed_unix_nanos = 5
 
             [[topology.nodes]]
-            id = "node/{{Processor}}/receive/In"
+            id = "node/{{s_processor}}/receive/In"
             kind = "endpoint"
-            scope = "{{In}}"
+            scope = "{{s_in}}"
 
             [[topology.links]]
             id = "in"
-            from = "node/{{Processor}}/receive/In"
-            to = "node/{{Processor}}/process/onward"
+            from = "node/{{s_processor}}/receive/In"
+            to = "node/{{s_processor}}/process/onward"
             """);
         return path;
     }
@@ -68,16 +68,17 @@ public sealed class FromToTest
     public void ARowAndWhatIsBeneathItSayFromAndToInTheRuntimesWords()
     {
         using TestFolder folder = new("from-to");
-        IOperatorSurface surface = new SnapshotOperator(Written(folder));
+        using SnapshotOperator snapshot = new(Written(folder));
+        IOperatorSurface surface = snapshot;
 
-        FromTo location = surface.FromTo(In);
-        Assert.Equal($"In [{Processor}]", location.From);
+        FromTo location = surface.FromTo(s_in);
+        Assert.Equal($"In [{s_processor}]", location.From);
         Assert.Equal("Out", location.To);
-        Assert.Equal(location, surface.FromTo($"{In}/delivery"));
-        Assert.Equal(FromTo.None, surface.FromTo(Cluster));
+        Assert.Equal(location, surface.FromTo($"{s_in}/delivery"));
+        Assert.Equal(FromTo.None, surface.FromTo(s_cluster));
 
-        ScopeItem row = surface.Describe(In);
-        Assert.Equal(($"In [{Processor}]", "Out"), (row.CameFrom, row.WentTo));
+        ScopeItem row = surface.Describe(s_in);
+        Assert.Equal(($"In [{s_processor}]", "Out"), (row.CameFrom, row.WentTo));
         Assert.Equal(
             ["Out"],
             Assert.Single(surface.Subscriptions().Subscriptions).Reaches);
@@ -93,32 +94,33 @@ public sealed class FromToTest
         File.AppendAllText(path, $$"""
 
             [[topology.nodes]]
-            id = "node/{{Processor}}"
+            id = "node/{{s_processor}}"
             kind = "node"
-            scope = "{{Node}}"
+            scope = "{{s_node}}"
 
             [[topology.nodes]]
-            id = "party/sending/node/{{Processor}}"
+            id = "party/sending/node/{{s_processor}}"
             kind = "party"
             label = "TX-Party 1"
 
             [[topology.links]]
             id = "party"
-            from = "party/sending/node/{{Processor}}"
-            to = "node/{{Processor}}/receive"
+            from = "party/sending/node/{{s_processor}}"
+            to = "node/{{s_processor}}/receive"
             protocol = "file"
             """);
-        IOperatorSurface surface = new SnapshotOperator(path);
+        using SnapshotOperator snapshot = new(path);
+        IOperatorSurface surface = snapshot;
 
-        FromTo node = surface.FromTo(Node);
+        FromTo node = surface.FromTo(s_node);
         Assert.Equal("TX-Party 1 over file", node.From);
         Assert.False(node.Beneath);
-        Assert.Equal(FromTo.None, surface.FromTo($"{Node}/capability/receive"));
-        Assert.Equal(FromTo.None, surface.FromTo($"{Node}/pressure/carries/small"));
+        Assert.Equal(FromTo.None, surface.FromTo($"{s_node}/capability/receive"));
+        Assert.Equal(FromTo.None, surface.FromTo($"{s_node}/pressure/carries/small"));
         // A stage's box carries none of its own; a Receive Location's
         // leaves carry its traffic (ADR-0027, amendment 2026-12-09).
-        Assert.Equal(FromTo.None, surface.FromTo($"{Node}/ReceivePort"));
-        Assert.True(surface.FromTo($"{In}/delivery").Beneath);
+        Assert.Equal(FromTo.None, surface.FromTo($"{s_node}/ReceivePort"));
+        Assert.True(surface.FromTo($"{s_in}/delivery").Beneath);
     }
 
     [Fact]
@@ -129,21 +131,22 @@ public sealed class FromToTest
         File.AppendAllText(path, $$"""
 
             [[records]]
-            scope = "{{Node}}/WorkProcess/Order%20in%20parts"
+            scope = "{{s_node}}/WorkProcess/Order%20in%20parts"
             state = "fine"
             """);
-        IOperatorSurface surface = new SnapshotOperator(path);
+        using SnapshotOperator snapshot = new(path);
+        IOperatorSurface surface = snapshot;
         ScopeIndex index = surface.Index();
 
-        Assert.Equal("Subscription", index.Label($"{Node}/Subscription"));
-        Assert.Equal("onward", index.Label($"{Node}/Subscription/onward"));
-        Assert.Equal("Receive Port", index.Label($"{Node}/ReceivePort"));
-        Assert.Equal("Work Process", index.Label($"{Node}/WorkProcess"));
-        Assert.Equal("Order in parts", index.Label($"{Node}/WorkProcess/Order%20in%20parts"));
-        Assert.Equal(Processor, index.Label(Node));
+        Assert.Equal("Subscription", index.Label($"{s_node}/Subscription"));
+        Assert.Equal("onward", index.Label($"{s_node}/Subscription/onward"));
+        Assert.Equal("Receive Port", index.Label($"{s_node}/ReceivePort"));
+        Assert.Equal("Work Process", index.Label($"{s_node}/WorkProcess"));
+        Assert.Equal("Order in parts", index.Label($"{s_node}/WorkProcess/Order%20in%20parts"));
+        Assert.Equal(s_processor, index.Label(s_node));
         Assert.Equal(
             ["Receive Port", "Orders", "Receive Location", "In"],
-            ScopeTree.Trail(In, Cluster, index)
+            ScopeTree.Trail(s_in, s_cluster, index)
                 .Skip(3)
                 .Select(crumb => crumb.Label));
     }
@@ -153,7 +156,8 @@ public sealed class FromToTest
     {
         using TestFolder folder = new("from-to");
         string path = Written(folder);
-        IOperatorSurface surface = new SnapshotOperator(path);
+        using SnapshotOperator snapshot = new(path);
+        IOperatorSurface surface = snapshot;
 
         Assert.True(surface.NoWorkProcessPlaced("process"));
         Assert.False(surface.NoWorkProcessPlaced("receive"), "a Location is no Subscription");
@@ -161,10 +165,11 @@ public sealed class FromToTest
         File.AppendAllText(path, $$"""
 
             [[records]]
-            scope = "{{Node}}/WorkProcess/Sales%20order%20handling"
+            scope = "{{s_node}}/WorkProcess/Sales%20order%20handling"
             state = "fine"
             """);
-        IOperatorSurface again = new SnapshotOperator(path);
+        using SnapshotOperator appended = new(path);
+        IOperatorSurface again = appended;
         Assert.False(
             again.NoWorkProcessPlaced("process"),
             "a Work Process placed on the stage beside the Subscriptions");

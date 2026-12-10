@@ -70,8 +70,7 @@ public static class SurfaceBinding
         foreach (string address in addresses)
         {
             (string scheme, string host, _) = Parts(address);
-            bool secure = string.Equals(
-                scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+            bool secure = IsHttps(scheme);
 
             if (secure && surface.Paths.Certificate is null)
             {
@@ -140,7 +139,7 @@ public static class SurfaceBinding
             {
                 IReadOnlyList<string> addresses = Addresses(context.Configuration);
 
-                if (!addresses.Any(address => Parts(address).Scheme == Uri.UriSchemeHttps))
+                if (!addresses.Any(address => IsHttps(Parts(address).Scheme)))
                 {
                     return;
                 }
@@ -162,7 +161,7 @@ public static class SurfaceBinding
         (string scheme, string host, int port) = Parts(address);
         string bare = host.TrimStart('[').TrimEnd(']');
 
-        if (scheme == Uri.UriSchemeHttps)
+        if (IsHttps(scheme))
         {
             string listened = bare is "*" or "+" ? "0.0.0.0" : bare;
             kestrel.Listen(
@@ -176,10 +175,24 @@ public static class SurfaceBinding
         {
             kestrel.ListenAnyIP(port);
         }
+        else if (IPAddress.TryParse(bare, out IPAddress? ip))
+        {
+            kestrel.Listen(ip, port);
+        }
         else
         {
-            kestrel.Listen(IPAddress.Parse(bare), port);
+            // A name other than localhost: Kestrel binds an address, and the
+            // host cannot go on without one.
+            throw new InvalidOperationException(
+                $"REFUSED. '{address}' names {bare}, not an address to bind: localhost, *, + "
+                + "or an IP address");
         }
+    }
+
+    // Whether a binding address's scheme is HTTPS, in any case Kestrel takes.
+    private static bool IsHttps(string scheme)
+    {
+        return string.Equals(scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
     }
 
     // The scheme, host and port of a binding address. Not a Uri: Kestrel binds
@@ -194,7 +207,7 @@ public static class SurfaceBinding
                 $"REFUSED. '{address}' is not an address to bind: http(s)://<host>:<port>");
         }
 
-        string scheme = address[..separator].ToLowerInvariant();
+        string scheme = address[..separator];
         string rest = address[(separator + 3)..].TrimEnd('/');
         int end = rest.StartsWith('[')
             ? rest.IndexOf(']', StringComparison.Ordinal) + 1
@@ -203,7 +216,7 @@ public static class SurfaceBinding
         string after = end <= 0 ? string.Empty : rest[end..].TrimStart(':');
         int port = int.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out int n)
             ? n
-            : scheme == Uri.UriSchemeHttps ? 443 : 80;
+            : IsHttps(scheme) ? 443 : 80;
 
         return (scheme, host, port);
     }

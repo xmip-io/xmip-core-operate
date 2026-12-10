@@ -1,3 +1,4 @@
+using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
@@ -10,6 +11,21 @@ namespace Xmip.Operate;
 /// </summary>
 internal static class PublicationEntries
 {
+    internal static unsafe string[] Words(ReadOnlySpan<XmipStr> words)
+    {
+        string[] read = new string[words.Length];
+
+        for (int at = 0; at < read.Length; at++)
+        {
+            unsafe
+            {
+                read[at] = words[at].Read();
+            }
+        }
+
+        return read;
+    }
+
     internal static unsafe HealthRecord Record(XmipHealthEntry entry)
     {
         unsafe

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
@@ -9,20 +10,13 @@ namespace Xmip.Operate;
 // tree's composed rules: a scope's relatives and figures summed.
 public sealed partial class RuntimeScopeIndexes
 {
-    // The first room a text answer is asked with.
-    private const int TextRoom = 256;
+    // A list fits this many words first; a longer one is asked again at its
+    // count.
+    private const int Listing = 32;
 
-    private readonly delegate* unmanaged[Cdecl]<
-        nint, uint, XmipStr, XmipStr*, nuint, nuint*, int> _list;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipStr, XmipStr*, int> _label;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipStr, long*, int> _worstAtStage;
-    private readonly delegate* unmanaged[Cdecl]<
-        nint, XmipStr, int, long, XmipMeasurement*, int> _measure;
-    private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> _capabilities;
-    private readonly delegate* unmanaged[Cdecl]<
-        nint, XmipStr, XmipStr, byte*, nuint, nuint*, int> _select;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, uint, byte*, nuint, nuint*, int> _relative;
-    private readonly delegate* unmanaged[Cdecl]<XmipFigures*, nuint, XmipFigures*, int> _sum;
+    // Every declaration, what a pattern selects, or a relative fits this
+    // first; a longer answer is asked again at its length.
+    private const int Answered = 512;
 
     /// <summary>One of the index's lists, in ordinal order: where the stage
     /// <paramref name="argument"/> begins
@@ -37,42 +31,27 @@ public sealed partial class RuntimeScopeIndexes
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(argument);
 
-        using PinnedStr asked = XmipStr.Pin(argument);
-        XmipStr[] room = new XmipStr[Room];
-        nuint count = 0;
-
-        for (int round = 0; round < 2; round++)
-        {
-            fixed (XmipStr* into = room)
+        return NativeAnswer.Ask<(ScopeIndexHandle Index, uint Which, string Argument), XmipStr,
+            string[]>(
+            (index, which, argument),
+            Listing,
+            static (asked, into, out length) => RuntimeExports.ScopeIndexList(
+                asked.Index, asked.Which, asked.Argument, into, (nuint)into.Length, out length),
+            static (asked, status, listed) =>
             {
+                Check(status);
+
+                // Each word is the index's own text, good while it is held.
+                string[] words;
+
                 unsafe
                 {
-                    Check(_list(
-                        index.DangerousGetHandle(), which, asked.Value, into,
-                        (nuint)room.Length, &count));
+                    words = PublicationEntries.Words(listed);
                 }
-            }
 
-            if (count <= (nuint)room.Length)
-            {
-                break;
-            }
-
-            room = new XmipStr[checked((int)count)];
-        }
-
-        string[] listed = new string[(int)count];
-
-        unsafe
-        {
-            for (int at = 0; at < listed.Length; at++)
-            {
-                listed[at] = room[at].Read();
-            }
-        }
-
-        GC.KeepAlive(index);
-        return listed;
+                GC.KeepAlive(asked.Index);
+                return words;
+            });
     }
 
     /// <summary>What a person reads <paramref name="scope"/> as.</summary>
@@ -81,13 +60,22 @@ public sealed partial class RuntimeScopeIndexes
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(scope);
 
-        using PinnedStr asked = XmipStr.Pin(scope);
-        XmipStr label;
-        string read;
+        // Where the tree lacks the scope, its label is the scope's own text:
+        // its bytes are held here until read.
+        scoped ReadOnlySpan<byte> held;
 
         unsafe
         {
-            Check(_label(index.DangerousGetHandle(), asked.Value, &label));
+            held = HeldUtf8.Of(scope, stackalloc byte[Scoped]);
+        }
+
+        Check(RuntimeExports.ScopeIndexLabel(index, held, out XmipStr label));
+
+        string read;
+
+        // The index's text, static, or the held scope's: each good here.
+        unsafe
+        {
             read = label.Read();
         }
 
@@ -102,15 +90,7 @@ public sealed partial class RuntimeScopeIndexes
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(stage);
 
-        using PinnedStr asked = XmipStr.Pin(stage);
-        long place;
-
-        unsafe
-        {
-            Check(_worstAtStage(index.DangerousGetHandle(), asked.Value, &place));
-        }
-
-        GC.KeepAlive(index);
+        Check(RuntimeExports.ScopeIndexWorstAtStage(index, stage, out long place));
         return place;
     }
 
@@ -122,19 +102,10 @@ public sealed partial class RuntimeScopeIndexes
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(scope);
 
-        using PinnedStr asked = XmipStr.Pin(scope);
-        XmipMeasurement measured;
-        int status;
+        XmipStatus status = RuntimeExports.ScopeIndexMeasure(
+            index, scope, (int)counted, UnixNanos(now), out XmipMeasurement measured);
 
-        unsafe
-        {
-            status = _measure(
-                index.DangerousGetHandle(), asked.Value, (int)counted, UnixNanos(now), &measured);
-        }
-
-        GC.KeepAlive(index);
-
-        if (status == (int)XmipStatus.NotFound)
+        if (status == XmipStatus.NotFound)
         {
             return null;
         }
@@ -155,76 +126,50 @@ public sealed partial class RuntimeScopeIndexes
     {
         ArgumentNullException.ThrowIfNull(index);
 
-        byte[] room = new byte[TextRoom];
-        nuint needed = 0;
-
-        for (int round = 0; round < 2; round++)
-        {
-            fixed (byte* into = room)
+        return NativeAnswer.Ask(
+            index,
+            Answered,
+            static (asked, into, out length) => RuntimeExports.ScopeIndexCapabilities(
+                asked, into, (nuint)into.Length, out length),
+            static (_, status, json) =>
             {
-                unsafe
-                {
-                    Check(_capabilities(
-                        index.DangerousGetHandle(), into, (nuint)room.Length, &needed));
-                }
-            }
-
-            if (needed <= (nuint)room.Length)
-            {
-                break;
-            }
-
-            room = new byte[checked((int)needed)];
-        }
-
-        GC.KeepAlive(index);
-        return Encoding.UTF8.GetString(room, 0, (int)needed);
+                Check(status);
+                return Encoding.UTF8.GetString(json);
+            });
     }
 
     /// <summary>What <paramref name="pattern"/> selects among the index's
-    /// scopes, as the header's JSON; false with the refusal, naming
-    /// <paramref name="source"/>, where a wildcard matches nothing.</summary>
-    public bool Select(ScopeIndexHandle index, string pattern, string source, out string answer)
+    /// scopes, as the header's JSON, in <paramref name="selected"/>; false
+    /// with the refusal, naming <paramref name="source"/>, where a wildcard
+    /// matches nothing.</summary>
+    public bool TrySelect(
+        ScopeIndexHandle index,
+        string pattern,
+        string source,
+        [NotNullWhen(true)] out string? selected,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(pattern);
         ArgumentNullException.ThrowIfNull(source);
 
-        using PinnedStr asked = XmipStr.Pin(pattern);
-        using PinnedStr named = XmipStr.Pin(source);
-        byte[] room = new byte[TextRoom];
-        nuint needed = 0;
-        int status = 0;
+        (XmipStatus status, string said) = NativeAnswer.Ask(
+            (Index: index, Pattern: pattern, Source: source),
+            Answered,
+            static (asked, into, out length) => RuntimeExports.ScopeIndexSelect(
+                asked.Index, asked.Pattern, asked.Source, into, (nuint)into.Length, out length),
+            static (_, status, json) => (status, Encoding.UTF8.GetString(json)));
 
-        for (int round = 0; round < 2; round++)
+        if (status == XmipStatus.NotFound)
         {
-            fixed (byte* into = room)
-            {
-                unsafe
-                {
-                    status = _select(
-                        index.DangerousGetHandle(), asked.Value, named.Value, into,
-                        (nuint)room.Length, &needed);
-                }
-            }
-
-            if (needed <= (nuint)room.Length)
-            {
-                break;
-            }
-
-            room = new byte[checked((int)needed)];
-        }
-
-        GC.KeepAlive(index);
-        answer = Encoding.UTF8.GetString(room, 0, (int)needed);
-
-        if (status == (int)XmipStatus.NotFound)
-        {
+            selected = null;
+            refusal = said;
             return false;
         }
 
         Check(status);
+        selected = said;
+        refusal = null;
         return true;
     }
 
@@ -236,53 +181,23 @@ public sealed partial class RuntimeScopeIndexes
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        unsafe
-        {
-            Span<byte> stack = stackalloc byte[Small];
-            byte[] text = Encoded(scope, stack, out int length);
-            Span<byte> answer = stackalloc byte[Small];
-            nuint needed = 0;
-
-            fixed (byte* data = text.Length > 0 ? text : stack)
+        return NativeAnswer.Ask(
+            (Scope: scope, Which: which),
+            Answered,
+            static (asked, into, out length) => RuntimeExports.ScopeRelative(
+                asked.Scope, asked.Which, into, (nuint)into.Length, out length),
+            static (_, status, relative) =>
             {
-                XmipStr asked = new(data, (nuint)length);
-
-                fixed (byte* into = answer)
-                {
-                    Check(_relative(asked, which, into, (nuint)answer.Length, &needed));
-                }
-
-                if (needed > (nuint)answer.Length)
-                {
-                    byte[] more = new byte[checked((int)needed)];
-
-                    fixed (byte* into = more)
-                    {
-                        Check(_relative(asked, which, into, (nuint)more.Length, &needed));
-                    }
-
-                    return Encoding.UTF8.GetString(more, 0, (int)needed);
-                }
-            }
-
-            return Encoding.UTF8.GetString(answer[..(int)needed]);
-        }
+                Check(status);
+                return Encoding.UTF8.GetString(relative);
+            });
     }
 
     /// <summary><paramref name="parts"/> summed: a kind no part published
     /// stays unpublished, the newest observed wins.</summary>
     public XmipFigures Sum(ReadOnlySpan<XmipFigures> parts)
     {
-        XmipFigures sum;
-
-        fixed (XmipFigures* from = parts)
-        {
-            unsafe
-            {
-                Check(_sum(from, (nuint)parts.Length, &sum));
-            }
-        }
-
+        Check(RuntimeExports.FiguresSum(parts, (nuint)parts.Length, out XmipFigures sum));
         return sum;
     }
 }

@@ -1,6 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
-using Xmip.Abi.Module;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -89,13 +89,11 @@ public sealed class ProcessDeclaration : IDisposable
             RuntimeLibrary.Prefer(library);
         }
 
-        RuntimeProcesses processes;
-
-        try
-        {
-            processes = RuntimeLibrary.Rules.Processes;
-        }
-        catch (InvalidOperationException)
+        if (!RuntimeLibrary.TryGetSection(
+            static rules => rules.Processes,
+            RuntimeProcesses.Entrypoints,
+            out RuntimeProcesses? processes,
+            out _))
         {
             return null;
         }
@@ -104,19 +102,12 @@ public sealed class ProcessDeclaration : IDisposable
         KeyValuePair<string, string>[]? said = described is null
             ? null
             : [new(DescriptionKey, described)];
-        XmipStatus status = processes.Declare(name, location, purpose, said, out string answer);
-
-        if (status == XmipStatus.Invalid)
-        {
-            throw new ArgumentException(answer, nameof(purpose));
-        }
-
-        if (status != XmipStatus.Ok)
+        if (!processes.TryDeclare(name, location, purpose, said, out string? file, out _))
         {
             return null;
         }
 
-        ProcessDeclaration declared = new(answer, processes);
+        ProcessDeclaration declared = new(file, processes);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => declared.Dispose();
 
         return declared;
@@ -130,25 +121,34 @@ public sealed class ProcessDeclaration : IDisposable
     /// loaded to read them through.</exception>
     public static ProcessDeclarations Standing(string? directory = null)
     {
-        return RuntimeLibrary.Rules.Processes.Read(directory);
+        return Processes().Read(directory);
     }
 
     /// <summary>Take away the declaration standing in <paramref name="file"/>,
     /// one a listing found whose process is gone: by the runtime, which removes
-    /// only a declaration's file. Whether it went is said and nothing is
-    /// thrown: one gone already is as good as removed, and one the runtime could
-    /// not remove is dropped by the next listing.</summary>
+    /// only a declaration's file. True when it went, one gone already included;
+    /// false with the runtime's refusal of a file that is no declaration's, or
+    /// why it could not be removed, in <paramref name="refusal"/>: one the
+    /// runtime could not remove is dropped by the next listing.</summary>
     /// <exception cref="InvalidOperationException">No runtime library could be
     /// loaded to take it away through.</exception>
-    public static XmipStatus Undeclare(string file)
+    public static bool TryUndeclare(string file, [NotNullWhen(false)] out string? refusal)
     {
-        return RuntimeLibrary.Rules.Processes.Undeclare(file, out _);
+        return Processes().TryUndeclare(file, out refusal);
     }
 
     /// <summary>The declaration taken away by the runtime. One it could not
     /// remove, held by a reader, is dropped by whoever lists next.</summary>
     public void Dispose()
     {
-        _processes.Undeclare(File, out _);
+        _processes.TryUndeclare(File, out _);
+    }
+
+    // The runtime's section of process declarations, which a remote build
+    // does not carry.
+    private static RuntimeProcesses Processes()
+    {
+        return RuntimeLibrary.Section(
+            static rules => rules.Processes, RuntimeProcesses.Entrypoints);
     }
 }

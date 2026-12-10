@@ -43,7 +43,7 @@ public sealed class ProgramAuditTest
             "start", AuditPhase.Begin, AuditSeverity.Information, "started",
             new Dictionary<string, string> { ["url"] = "http://127.0.0.1:5087" });
 
-        Assert.Equal(new AuditOutcome.Kept(AuditKept.Persisted, string.Empty), outcome.Value);
+        Assert.Equal(new AuditRecordKept(AuditKept.Persisted, string.Empty), outcome.Value);
         string text = File.ReadAllText(directory.Inside("audit.toml"));
         Assert.Contains("program = \"Xmip.Surface.Test\"", text, StringComparison.Ordinal);
         Assert.Contains("action = \"start\"", text, StringComparison.Ordinal);
@@ -58,7 +58,7 @@ public sealed class ProgramAuditTest
         InvalidOperationException boom = new("boom");
         AuditOutcome? outcome = audit.Failed("unhandled", boom);
 
-        Assert.Equal(new AuditOutcome.Kept(AuditKept.Persisted, string.Empty), outcome?.Value);
+        Assert.Equal(new AuditRecordKept(AuditKept.Persisted, string.Empty), outcome?.Value);
         Assert.Null(audit.Failed("host", boom));
         string text = File.ReadAllText(directory.Inside("audit.toml"));
         Assert.Contains("phase = \"Failure\"", text, StringComparison.Ordinal);
@@ -123,7 +123,7 @@ public sealed class ProgramAuditTest
         // No .NET writer of the operating system's log: the capability's
         // fallback is reached through the runtime's library alone, and is
         // tested in Rust (ADR-0062, amendment 2026-11-16).
-        AuditOutcome.Refused refused = ProgramAudit.Unreached(
+        AuditRecordRefused refused = ProgramAudit.Unreached(
             "Xmip.Surface.Test", "probe", "no runtime library at a path this test names");
 
         Assert.Equal(

@@ -34,7 +34,7 @@ namespace Xmip.Surface;
 /// </remarks>
 public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
 {
-    private readonly HeldSurface held;
+    private readonly HeldSurface _held;
 
     /// <summary>A surface over the node the runtime opened as
     /// <paramref name="node"/>, called <paramref name="address"/> in what it
@@ -44,7 +44,7 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     {
         Kind = kind;
         Address = address;
-        held = new HeldSurface(node, readsAhead: false);
+        _held = new HeldSurface(node, readsAhead: false, TimeProvider.System);
     }
 
     /// <summary>Where the node is, as <see cref="Source"/> opens: <c>LOCAL</c>
@@ -56,27 +56,27 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     public string Address { get; }
 
     /// <summary>Whether the node answered when last asked or told.</summary>
-    public bool IsConnected => held.Node.Standing().Connected;
+    public bool IsConnected => _held.Node.Standing().Connected;
 
     /// <summary>Why the node does not answer, when it does not.</summary>
-    public string Reason => held.Node.Standing().Reason;
+    public string Reason => _held.Node.Standing().Reason;
 
     /// <summary>Whether the node this reaches gathers its cluster's view, so
     /// that this follows that view and answers for the whole cluster: false
     /// until the node's answer decides, while it is lost, and where it
     /// gathers none.</summary>
-    public bool Gathers => held.Node.Standing().Gathers;
+    public bool Gathers => _held.Node.Standing().Gathers;
 
     /// <inheritdoc />
     /// <remarks>Where the node gathers its cluster's view, what that view says
     /// of itself follows — <c>&lt;cluster&gt;, gathered by &lt;node&gt;</c> and
     /// how many it reached, the runtime's words and never this one's.</remarks>
-    public string Source => held.Source;
+    public string Source => _held.Source;
 
     /// <inheritdoc />
     /// <remarks>Empty: an act is asked at the node's door, which decides,
     /// and is refused in words where the node is not reached.</remarks>
-    public string Declines => held.Declines;
+    public string Declines => _held.Declines;
 
     /// <inheritdoc />
     /// <remarks>Empty: a node at its local endpoint runs on this machine;
@@ -87,7 +87,7 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// not in <see cref="Reason"/>.</summary>
     public bool Connect()
     {
-        return held.Node.Answers();
+        return _held.Node.Answers();
     }
 
     /// <summary>Answer every question from one reading of what this follows,
@@ -96,13 +96,13 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// each record it answers about.</summary>
     public void Hold()
     {
-        held.Hold();
+        _held.Hold();
     }
 
     /// <inheritdoc />
     public ScopeIndex Index()
     {
-        return held.Read().Index;
+        return _held.Read().Index;
     }
 
     /// <inheritdoc />
@@ -126,55 +126,55 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// <inheritdoc />
     public TopologySnapshot Topology()
     {
-        return held.Read().Topology;
+        return _held.Read().Topology;
     }
 
     /// <inheritdoc />
     public RunHeader Run()
     {
-        return held.Read().Run;
+        return _held.Read().Run;
     }
 
     /// <inheritdoc />
     public PublishedNaming Naming()
     {
-        return held.Read().Naming;
+        return _held.Read().Naming;
     }
 
     /// <inheritdoc />
     public string Published()
     {
-        return held.Node.Published();
+        return _held.Node.Published();
     }
 
     /// <inheritdoc />
     public string Root()
     {
-        return held.Read().Root;
+        return _held.Read().Root;
     }
 
     /// <inheritdoc />
     public EventSubscriptionList EventSubscriptions()
     {
-        return held.Read().EventSubscriptions;
+        return _held.Read().EventSubscriptions;
     }
 
     /// <inheritdoc />
     public SubscriptionList Subscriptions()
     {
-        return held.Read().Subscriptions;
+        return _held.Read().Subscriptions;
     }
 
     /// <inheritdoc />
     public DeadMessageList DeadMessages()
     {
-        return held.Read().DeadMessages;
+        return _held.Read().DeadMessages;
     }
 
     /// <inheritdoc />
     public WorkProcessInstanceList WorkProcessInstances()
     {
-        return held.Read().WorkProcessInstances;
+        return _held.Read().WorkProcessInstances;
     }
 
     /// <inheritdoc />
@@ -184,7 +184,7 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// says why).</remarks>
     public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
-        return held.Failed(scope, from, most);
+        return _held.Failed(scope, from, most);
     }
 
     /// <inheritdoc />
@@ -194,7 +194,7 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     public IReadOnlyList<ObjectActed> Act(
         uint action, IReadOnlyList<IActionable> objects, string who, HeldCaller? caller)
     {
-        return held.Act(caller, action, objects);
+        return _held.Act(caller, action, objects);
     }
 
     /// <inheritdoc />
@@ -216,13 +216,13 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     public ScopeOperation Control(
         string scope, ScopeAction action, string who, HeldCaller? caller)
     {
-        return held.Control(caller, scope, action, who);
+        return _held.Control(caller, scope, action, who);
     }
 
     /// <inheritdoc />
     public IAsyncEnumerable<SurfaceChange> WatchAsync(CancellationToken stop = default)
     {
-        return held.WatchAsync(stop);
+        return _held.WatchAsync(stop);
     }
 
     /// <inheritdoc />
@@ -237,7 +237,7 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     {
         if (disposing)
         {
-            held.Dispose();
+            _held.Dispose();
         }
     }
 }

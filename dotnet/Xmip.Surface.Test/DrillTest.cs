@@ -14,27 +14,28 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class DrillTest
 {
-    private static readonly string Fixture =
+    private static readonly string s_fixture =
         Path.Combine(AppContext.BaseDirectory, "Fixture", "cluster.xmip");
 
-    private static readonly TestCluster Test = TestCluster.Read();
+    private static readonly TestCluster s_test = TestCluster.Read();
 
     // The cluster and the fixture's nodes as scopes, by what each declares.
-    private static readonly string Cluster = Test.Scope;
-    private static readonly string Receiving = $"{Cluster}/node/{Test.WithRole("receiving")}";
-    private static readonly string Sending = $"{Cluster}/node/{Test.WithRole("sending")}";
+    private static readonly string s_cluster = s_test.Scope;
+    private static readonly string s_receiving = $"{s_cluster}/node/{s_test.WithRole("receiving")}";
+    private static readonly string s_sending = $"{s_cluster}/node/{s_test.WithRole("sending")}";
 
     [Fact]
     public void TheDrillStartsAtTheClusterAndAnEmptyScopeIsIt()
     {
-        IOperatorSurface surface = new SnapshotOperator(Fixture);
+        using SnapshotOperator snapshot = new(s_fixture);
+        IOperatorSurface surface = snapshot;
 
-        Assert.Equal(Cluster, surface.Root());
+        Assert.Equal(s_cluster, surface.Root());
         Assert.Equal(
-            [Cluster],
+            [s_cluster],
             ScopeSelection.Of(surface, string.Empty, out _)!.Scopes);
         Assert.Equal(
-            [$"{Cluster}/node"],
+            [$"{s_cluster}/node"],
             surface.Children(surface.Root())
                 .Select(item => item.Scope));
     }
@@ -42,16 +43,17 @@ public sealed class DrillTest
     [Fact]
     public void AStageCountsWhatWasTakenOnItAndListsItsLocations()
     {
-        IOperatorSurface surface = new SnapshotOperator(Fixture);
+        using SnapshotOperator snapshot = new(s_fixture);
+        IOperatorSurface surface = snapshot;
         ScopeIndex index = surface.Index();
 
         // Each artifact by kind and name: the stage begins at each kind on it,
         // read by the kind's title, and its card counts the kind it configures
         // (ADR-0027, amendment 2026-12-09).
-        Assert.Equal([$"{Receiving}/ReceiveLocation"], index.StageScopes("receive"));
-        Assert.Equal("Receive Location", index.Label($"{Receiving}/ReceiveLocation"));
+        Assert.Equal([$"{s_receiving}/ReceiveLocation"], index.StageScopes("receive"));
+        Assert.Equal("Receive Location", index.Label($"{s_receiving}/ReceiveLocation"));
         Assert.Equal(
-            [$"{Receiving}/ReceiveLocation/file", $"{Receiving}/ReceiveLocation/tcp"],
+            [$"{s_receiving}/ReceiveLocation/file", $"{s_receiving}/ReceiveLocation/tcp"],
             surface.Locations("receive"));
         Assert.Equal(2, surface.Locations("send").Count);
         Assert.Equal(6UL, surface.Stage("receive").Streams);
@@ -69,14 +71,15 @@ public sealed class DrillTest
         string path = folder.Inside("drill.xmip");
         string[] names = ["Sales orders", "Invoices", "Payments"];
         string records = string.Concat(
-            new[] { Receiving, Sending }.SelectMany(node => names.Select(name => $"""
+            new[] { s_receiving, s_sending }.SelectMany(node => names.Select(name => $"""
                 [[records]]
                 scope = "{node}/Subscription/{Uri.EscapeDataString(name)}"
                 state = "fine"
 
                 """)));
-        File.WriteAllText(path, $"node = \"{Cluster}\"\n{records}");
-        IOperatorSurface surface = new SnapshotOperator(path);
+        File.WriteAllText(path, $"node = \"{s_cluster}\"\n{records}");
+        using SnapshotOperator snapshot = new(path);
+        IOperatorSurface surface = snapshot;
 
         // Each by its name decoded, as configured.
         Assert.Equal(
@@ -93,23 +96,24 @@ public sealed class DrillTest
         using TestFolder folder = new("drill");
         string path = folder.Inside("drill.xmip");
         File.WriteAllText(path, $$"""
-            node = "{{Cluster}}"
+            node = "{{s_cluster}}"
             [[records]]
-            scope = "{{Sending}}/SendPort/dns/regex"
+            scope = "{{s_sending}}/SendPort/dns/regex"
             state = "done"
             severity = 90
             evidence = "no port was free"
             [[records]]
-            scope = "{{Sending}}/SendPort/dns/regex/identity"
+            scope = "{{s_sending}}/SendPort/dns/regex/identity"
             state = "fine"
             """);
-        IOperatorSurface surface = new SnapshotOperator(path);
-        string location = $"{Sending}/SendPort/dns/regex";
+        using SnapshotOperator snapshot = new(path);
+        IOperatorSurface surface = snapshot;
+        string location = $"{s_sending}/SendPort/dns/regex";
 
         Assert.Equal("no port was free", surface.Index().Own(location)?.Evidence);
         Assert.Equal(["identity"], surface.Index().Branches(location).Select(b => b.Label));
         Assert.Equal(location, surface.Describe(location).Worst);
-        Assert.Equal(location, surface.Describe(Cluster).Worst);
+        Assert.Equal(location, surface.Describe(s_cluster).Worst);
     }
 
     [Fact]
@@ -120,28 +124,29 @@ public sealed class DrillTest
         using TestFolder folder = new("drill");
         string path = folder.Inside("drill.xmip");
         File.WriteAllText(path, $$"""
-            node = "{{Cluster}}"
+            node = "{{s_cluster}}"
             [[records]]
-            scope = "{{Receiving}}/ReceiveLocation/http/json"
+            scope = "{{s_receiving}}/ReceiveLocation/http/json"
             state = "fine"
             [[records]]
-            scope = "{{Receiving}}/daily-backlog/drain"
+            scope = "{{s_receiving}}/daily-backlog/drain"
             state = "fine"
             [[counts]]
             counted = "streams"
             value = 3
-            scope = "{{Receiving}}/ReceiveLocation"
+            scope = "{{s_receiving}}/ReceiveLocation"
             [[counts]]
             counted = "streams"
             value = 900
-            scope = "{{Receiving}}/daily-backlog"
+            scope = "{{s_receiving}}/daily-backlog"
             """);
-        IOperatorSurface surface = new SnapshotOperator(path);
+        using SnapshotOperator snapshot = new(path);
+        IOperatorSurface surface = snapshot;
 
-        Assert.Equal(903UL, surface.Figures(Cluster).Streams);
+        Assert.Equal(903UL, surface.Figures(s_cluster).Streams);
         Assert.Equal(3UL, surface.Stage("receive").Streams);
         Assert.Equal(3UL, surface.MessagePath().Streams);
-        Assert.Equal(3UL, surface.Figures($"{Receiving}/ReceiveLocation").Streams);
+        Assert.Equal(3UL, surface.Figures($"{s_receiving}/ReceiveLocation").Streams);
     }
 
     [Fact]
@@ -149,26 +154,28 @@ public sealed class DrillTest
     {
         // Until 2026-09-26 a roll wrote only its sums, and every node and
         // stage showed a dash for every figure on every surface.
-        IOperatorSurface surface = new SnapshotOperator(Fixture);
+        using SnapshotOperator snapshot = new(s_fixture);
+        IOperatorSurface surface = snapshot;
 
-        Assert.Equal(6UL, surface.Figures(Receiving).Streams);
+        Assert.Equal(6UL, surface.Figures(s_receiving).Streams);
 
         // As old as the publication says, never "now": a stalled publisher is
         // not an idle estate (ADR-0027 clause 6).
         Assert.Equal(
             DateTimeOffset.UnixEpoch.AddTicks(1789111688000000000 / 100),
-            surface.Figures(Receiving).Observed);
-        Assert.Equal(5UL, surface.Figures($"{Sending}/SendPort").Messages);
-        Assert.Null(surface.Figures(Sending).Streams);
+            surface.Figures(s_receiving).Observed);
+        Assert.Equal(5UL, surface.Figures($"{s_sending}/SendPort").Messages);
+        Assert.Null(surface.Figures(s_sending).Streams);
     }
 
     [Fact]
     public void EveryRowNamesTheLeafThatExplainsItSoTheNextStepIsOnTheRow()
     {
-        IOperatorSurface surface = new SnapshotOperator(Fixture);
-        string worst = $"{Sending}/SendPort/tcp/json";
+        using SnapshotOperator snapshot = new(s_fixture);
+        IOperatorSurface surface = snapshot;
+        string worst = $"{s_sending}/SendPort/tcp/json";
 
-        ScopeItem cluster = surface.Describe(Cluster);
+        ScopeItem cluster = surface.Describe(s_cluster);
         Assert.Equal(HealthState.Holding, cluster.Health);
         Assert.Equal(worst, cluster.Worst);
         Assert.True(cluster.Troubled);
@@ -187,6 +194,6 @@ public sealed class DrillTest
         ScopeItem leaf = surface.Describe(at);
         Assert.False(leaf.IsContainer);
         Assert.Equal("2/3 rounds passed, 1 failed", leaf.Evidence);
-        Assert.Equal($"node/{Test.WithRole("sending")}/SendPort/tcp/json", leaf.Name);
+        Assert.Equal($"node/{s_test.WithRole("sending")}/SendPort/tcp/json", leaf.Name);
     }
 }

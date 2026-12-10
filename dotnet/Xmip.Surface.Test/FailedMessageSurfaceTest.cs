@@ -11,29 +11,30 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class FailedMessageSurfaceTest : IDisposable
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's sending node, by what it declares, and another node.
-    private static readonly string Sending = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
-    private static readonly string Receiving =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("receiving")}";
+    private static readonly string s_sending =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
+    private static readonly string s_receiving =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("receiving")}";
 
-    private readonly TestFolder scratch = new("failed");
+    private readonly TestFolder _scratch = new("failed");
 
     public void Dispose()
     {
-        scratch.Dispose();
+        _scratch.Dispose();
     }
 
     private SnapshotOperator Published()
     {
-        string orders = scratch.Inside("orders").Replace('\\', '/');
+        string orders = _scratch.Inside("orders").Replace('\\', '/');
         string text = $"""
-            node = "{Cluster.Scope}"
+            node = "{s_cluster.Scope}"
             orders = "{orders}"
 
             [[failed_messages]]
-            node = "{Sending}"
+            node = "{s_sending}"
             send_port = "invoices"
             count = 3
 
@@ -48,7 +49,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
             reason = "invoices: refused again"
 
             [[failed_messages]]
-            node = "{Sending}"
+            node = "{s_sending}"
             send_port = "orders"
             count = 1
 
@@ -58,7 +59,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
             reason = "orders: the share did not answer"
 
             [[failed_messages]]
-            node = "{Receiving}"
+            node = "{s_receiving}"
             send_port = "audit"
             count = 1
 
@@ -67,7 +68,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
             sequence = 4
             reason = "audit: refused"
             """;
-        string path = scratch.Inside("snapshot.xmip");
+        string path = _scratch.Inside("snapshot.xmip");
         File.WriteAllText(path, text);
 
         return new SnapshotOperator(path);
@@ -76,31 +77,31 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     [Fact]
     public void ThePortsAtOrBeneathAScopeAreListedWithTheirCountAndWhy()
     {
-        SnapshotOperator surface = Published();
+        using SnapshotOperator surface = Published();
 
-        FailedMessageList cluster = surface.FailedMessages(Cluster.Scope);
+        FailedMessageList cluster = surface.FailedMessages(s_cluster.Scope);
         Assert.Equal(3, cluster.Ports.Count);
 
-        FailedMessageList node = surface.FailedMessages(Sending);
+        FailedMessageList node = surface.FailedMessages(s_sending);
         Assert.Equal(["invoices", "orders"], node.Ports.Select(port => port.SendPort));
 
         FailedMessagePort port = Assert.Single(
-            surface.FailedMessages($"{Sending}/SendPort/invoices").Ports);
+            surface.FailedMessages($"{s_sending}/SendPort/invoices").Ports);
         Assert.Equal((3ul, null), (port.Count, port.Next));
         Assert.Equal(["j-1", "j-2"], port.Messages.Select(journey => journey.Journey));
         FailedMessageRecord first = port.Messages[0];
         Assert.Equal(
-            (Sending, "invoices", 2ul, "invoices: refused"),
+            (s_sending, "invoices", 2ul, "invoices: refused"),
             (first.Node, first.SendPort, first.Sequence, first.Reason));
     }
 
     [Fact]
     public void APageStartsAtItsPlaceAndHoldsAtMostItsCount()
     {
-        SnapshotOperator surface = Published();
+        using SnapshotOperator surface = Published();
 
         FailedMessagePort paged = Assert.Single(
-            surface.FailedMessages($"{Sending}/SendPort/invoices", from: 3, most: 1).Ports);
+            surface.FailedMessages($"{s_sending}/SendPort/invoices", from: 3, most: 1).Ports);
 
         Assert.Equal(["j-2"], paged.Messages.Select(journey => journey.Journey));
         Assert.Equal(3ul, paged.Count);
@@ -109,14 +110,14 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     [Fact]
     public void APublicationAnswersEvenWhereItListsNoneAndNoPublicationIsNoAnswer()
     {
-        SnapshotOperator surface = Published();
+        using SnapshotOperator surface = Published();
 
-        FailedMessageList none = surface.FailedMessages($"{Sending}/SendPort/nothing");
+        FailedMessageList none = surface.FailedMessages($"{s_sending}/SendPort/nothing");
         Assert.True(none.Listed);
         Assert.Empty(none.Messages);
 
-        FailedMessageList unread = new SnapshotOperator(
-            scratch.Inside("not-published-yet.xmip")).FailedMessages(Cluster.Scope);
+        using SnapshotOperator unpublished = new(_scratch.Inside("not-published-yet.xmip"));
+        FailedMessageList unread = unpublished.FailedMessages(s_cluster.Scope);
         Assert.False(unread.Listed);
         Assert.False(FailedMessageList.Unlisted.Listed);
     }
@@ -124,7 +125,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     [Fact]
     public void StorageThatDoesNotAnswerIsSaidAsAFailureNotThrownAndNotUnlisted()
     {
-        string port = $"{Sending}/SendPort/invoices";
+        string port = $"{s_sending}/SendPort/invoices";
 
         FailedMessageList failed = FailedMessageReader.Read(
             port, () => throw new InvalidOperationException("Xmip Storage is not open"));
@@ -138,7 +139,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
             failed.Failure);
         Assert.Empty(FailedMessageList.Unlisted.Failure);
 
-        SnapshotOperator surface = Published();
+        using SnapshotOperator surface = Published();
         FailedMessageList answered =
             FailedMessageReader.Read(port, () => surface.FailedMessages(port));
         Assert.True(answered.Listed);
@@ -174,13 +175,13 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     public void AScopeNamesItsNodeAndItsSendPort()
     {
         Assert.Equal(
-            (Sending, "invoices"), FailedMessageReader.PortAt($"{Sending}/SendPort/invoices"));
+            (s_sending, "invoices"), FailedMessageReader.PortAt($"{s_sending}/SendPort/invoices"));
         Assert.Equal(
-            (Sending, "Big invoices"),
-            FailedMessageReader.PortAt($"{Sending}/SendPort/Big%20invoices/SendLocation/tcp"));
+            (s_sending, "Big invoices"),
+            FailedMessageReader.PortAt($"{s_sending}/SendPort/Big%20invoices/SendLocation/tcp"));
         Assert.Equal(
-            (Sending, string.Empty), FailedMessageReader.PortAt($"{Sending}/SendLocation/x"));
-        Assert.Equal((Sending, string.Empty), FailedMessageReader.PortAt(Sending));
-        Assert.Equal((string.Empty, string.Empty), FailedMessageReader.PortAt(Cluster.Scope));
+            (s_sending, string.Empty), FailedMessageReader.PortAt($"{s_sending}/SendLocation/x"));
+        Assert.Equal((s_sending, string.Empty), FailedMessageReader.PortAt(s_sending));
+        Assert.Equal((string.Empty, string.Empty), FailedMessageReader.PortAt(s_cluster.Scope));
     }
 }

@@ -37,15 +37,15 @@ public sealed class SnapshotReadCostTest(ITestOutputHelper output) : IDisposable
 
     private const double Followed = 0.1;
 
-    private readonly TestFolder folder = new("snapshot-cost");
+    private readonly TestFolder _folder = new("snapshot-cost");
 
-    private string Snapshot => folder.Inside("snapshot.xmip");
+    private string Snapshot => _folder.Inside("snapshot.xmip");
 
     [Fact]
     public void AViewReadsAClusterSizedSnapshotInWellUnderAMillisecondAfterTheFirstRead()
     {
         File.WriteAllText(Snapshot, Publication(1));
-        SnapshotOperator surface = new(Snapshot);
+        using SnapshotOperator surface = new(Snapshot);
 
         Stopwatch first = Stopwatch.StartNew();
         Assert.Equal(Records, View(surface));
@@ -62,8 +62,9 @@ public sealed class SnapshotReadCostTest(ITestOutputHelper output) : IDisposable
     [Fact]
     public async Task AFollowedSnapshotIsReadOnceAsItChangesAndNeverByTheView()
     {
-        File.WriteAllText(Snapshot, Publication(1));
-        SnapshotOperator surface = new(Snapshot);
+        await File.WriteAllTextAsync(
+            Snapshot, Publication(1), TestContext.Current.CancellationToken);
+        using SnapshotOperator surface = new(Snapshot);
         using CancellationTokenSource stop = new(TimeSpan.FromSeconds(30));
         IAsyncEnumerator<SurfaceChange> follow =
             surface.WatchAsync(stop.Token).GetAsyncEnumerator(stop.Token);
@@ -78,7 +79,8 @@ public sealed class SnapshotReadCostTest(ITestOutputHelper output) : IDisposable
             Assert.Equal(Records, View(surface));
 
             // Replaced whole, as a publisher replaces it (observe::write_atomic).
-            File.WriteAllText(Snapshot + ".next", Publication(2));
+            await File.WriteAllTextAsync(
+                Snapshot + ".next", Publication(2), TestContext.Current.CancellationToken);
             File.Move(Snapshot + ".next", Snapshot, overwrite: true);
             Stopwatch announced = Stopwatch.StartNew();
             Assert.True(await follow.MoveNextAsync());
@@ -108,7 +110,7 @@ public sealed class SnapshotReadCostTest(ITestOutputHelper output) : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        folder.Dispose();
+        _folder.Dispose();
     }
 
     // What the topology page reads of a cluster when it renders.

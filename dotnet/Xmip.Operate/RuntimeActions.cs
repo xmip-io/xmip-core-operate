@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -22,18 +21,12 @@ public sealed class RuntimeActions
 {
     // The descriptor fits in this; a longer answer is asked again at its
     // true length.
-    private const int Room = 64 * 1024;
+    private const int Described = 64 * 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> _types;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> _preview;
     private readonly Lazy<IReadOnlyList<ObjectType>> _declared;
 
-    internal RuntimeActions(nint library)
+    internal RuntimeActions()
     {
-        _types = (delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.ActionTypesEntrypoint);
-        _preview = (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.ActionPreviewEntrypoint);
         _declared = new Lazy<IReadOnlyList<ObjectType>>(Read);
     }
 
@@ -103,20 +96,14 @@ public sealed class RuntimeActions
         }
 
         string input = new JsonObject { ["action"] = action, ["objects"] = asked }.ToJsonString();
-        Utf8Pack pack = new([input]);
-        byte[] text = new byte[Room];
-        nuint needed = 0;
-        int status = Previewed(pack, text, ref needed);
+        (XmipStatus status, string answer) = NativeAnswer.Ask(
+            input,
+            Described,
+            static (asked, into, out length) =>
+                RuntimeExports.ActionPreview(asked, into, (nuint)into.Length, out length),
+            static (_, status, said) => (status, Encoding.UTF8.GetString(said)));
 
-        if (needed > (nuint)text.Length)
-        {
-            text = new byte[(int)needed];
-            status = Previewed(pack, text, ref needed);
-        }
-
-        string answer = Encoding.UTF8.GetString(text, 0, (int)Math.Min(needed, (nuint)text.Length));
-
-        if (status != 0)
+        if (status != XmipStatus.Ok)
         {
             throw new ArgumentException(answer, nameof(action));
         }
@@ -139,39 +126,24 @@ public sealed class RuntimeActions
                 Text(one, "said")))]);
     }
 
-    private int Previewed(Utf8Pack pack, byte[] text, ref nuint needed)
+    // The descriptor, read once: static in the runtime, so never again.
+    private static ObjectType[] Read()
     {
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = text)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _preview(pack.Borrow(data, 0), written, (nuint)text.Length, length);
-            }
-        }
+        return NativeAnswer.Ask(
+            0,
+            Described,
+            static (_, into, out length) =>
+                RuntimeExports.ActionTypes(into, (nuint)into.Length, out length),
+            static (_, status, json) => status == XmipStatus.Ok
+                ? Parsed(json)
+                : throw new InvalidOperationException(
+                    $"the runtime answered the types and their actions with {status}"));
     }
 
-    // The descriptor, read once: static in the runtime, so never again.
-    private IReadOnlyList<ObjectType> Read()
+    private static ObjectType[] Parsed(ReadOnlySpan<byte> json)
     {
-        byte[] text = new byte[Room];
-        nuint needed = 0;
-        int status = Described(text, ref needed);
-
-        if (needed > (nuint)text.Length)
-        {
-            text = new byte[(int)needed];
-            status = Described(text, ref needed);
-        }
-
-        if (status != 0)
-        {
-            throw new InvalidOperationException(
-                $"the runtime answered the types and their actions with {(XmipStatus)status}");
-        }
-
-        using JsonDocument read = JsonDocument.Parse(text.AsMemory(0, (int)needed));
+        Utf8JsonReader reader = new(json);
+        using JsonDocument read = JsonDocument.ParseValue(ref reader);
 
         return [.. read.RootElement.GetProperty("types").EnumerateArray().Select(type =>
             new ObjectType(
@@ -184,18 +156,6 @@ public sealed class RuntimeActions
             {
                 Audited = Text(type, "audited"),
             })];
-    }
-
-    private int Described(byte[] text, ref nuint needed)
-    {
-        fixed (byte* written = text)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _types(written, (nuint)text.Length, length);
-            }
-        }
     }
 
     private static ActionDeclared Action(JsonElement action)

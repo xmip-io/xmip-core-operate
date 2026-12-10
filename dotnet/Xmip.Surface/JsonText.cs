@@ -27,17 +27,48 @@ public static class JsonText
     {
         ArgumentNullException.ThrowIfNull(body);
 
+        return Value(
+            writer =>
+            {
+                writer.WriteStartObject();
+                body(writer);
+                writer.WriteEndObject();
+            },
+            options);
+    }
+
+    /// <summary>One JSON value whatever its kind, <paramref name="body"/>
+    /// writing all of it, an array or a string as well as an object.</summary>
+    internal static string Value(Action<Utf8JsonWriter> body, JsonWriterOptions options = default)
+    {
         // The bytes are decoded where they were written, never copied out
         // into an array of their own first.
         ArrayBufferWriter<byte> buffer = new();
 
         using (Utf8JsonWriter writer = new(buffer, options))
         {
-            writer.WriteStartObject();
             body(writer);
-            writer.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    /// <summary>What every surface's JSON writes beside the writer's own
+    /// members, written once.</summary>
+    extension(Utf8JsonWriter writer)
+    {
+        /// <summary><paramref name="texts"/> as an array under
+        /// <paramref name="name"/>, in their order.</summary>
+        internal void WriteStrings(string name, IEnumerable<string> texts)
+        {
+            writer.WriteStartArray(name);
+
+            foreach (string text in texts)
+            {
+                writer.WriteStringValue(text);
+            }
+
+            writer.WriteEndArray();
+        }
     }
 }

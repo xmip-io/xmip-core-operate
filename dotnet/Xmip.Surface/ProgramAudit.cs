@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Configuration;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
@@ -131,10 +132,17 @@ public sealed class ProgramAudit(
     {
         ArgumentNullException.ThrowIfNull(action);
 
+        // No runtime library is an answer, not a throw.
+        if (!RuntimeLibrary.TryGetRules(out RuntimeRules? rules, out string? unloaded))
+        {
+            return Unreached(Program, action, unloaded);
+        }
+
+        // Whatever else fails reaching the capability is said, never thrown:
+        // a program's audit is its last line.
         try
         {
-            return RuntimeLibrary.Rules.Audit.Record(
-                Program, Where, action, phase, severity, message, properties);
+            return rules.Audit.Record(Program, Where, action, phase, severity, message, properties);
         }
         catch (Exception unreachable) when (unreachable is not OutOfMemoryException)
         {
@@ -146,9 +154,9 @@ public sealed class ProgramAudit(
     /// <paramref name="action"/> when the capability could not be reached,
     /// for <paramref name="reason"/>: nothing kept it, and the sentence says
     /// why first.</summary>
-    internal static AuditOutcome.Refused Unreached(string program, string action, string reason)
+    internal static AuditRecordRefused Unreached(string program, string action, string reason)
     {
-        return new AuditOutcome.Refused(
+        return new AuditRecordRefused(
             $"Xmip audit could not be reached ({reason}), so {program}'s record of " +
             $"{action} is kept nowhere.");
     }
@@ -158,17 +166,35 @@ public sealed class ProgramAudit(
     /// else the directory <see cref="Variable"/> names — that
     /// <paramref name="query"/> asks for, read by the audit capability's one
     /// reader (ADR-0062, amendment 2026-09-29). Every surface's audit read is
-    /// this call.
+    /// this call: true with them in <paramref name="read"/>, or false with the
+    /// capability's sentence in <paramref name="refusal"/> where it refused
+    /// the query, as it refuses one a person typed that does not read.
     /// </summary>
-    /// <exception cref="ArgumentException">The capability refused the query,
-    /// with its sentence.</exception>
+    /// <exception cref="IOException">The file is there and could not be
+    /// read.</exception>
+    public bool TryRead(
+        AuditQuery query,
+        [NotNullWhen(true)] out AuditRead? read,
+        [NotNullWhen(false)] out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        return RuntimeLibrary.Rules.Audit.TryRead(Where, query.Pairs(), out read, out refusal);
+    }
+
+    /// <summary>
+    /// <see cref="TryRead"/> for a query the program wrote itself, which the
+    /// capability takes, so a refusal is the program's defect.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The capability refused the
+    /// query, with its sentence.</exception>
     /// <exception cref="IOException">The file is there and could not be
     /// read.</exception>
     public AuditRead Read(AuditQuery query)
     {
-        ArgumentNullException.ThrowIfNull(query);
-
-        return RuntimeLibrary.Rules.Audit.Read(Where, query.Pairs());
+        return TryRead(query, out AuditRead? read, out string? refusal)
+            ? read
+            : throw new InvalidOperationException(refusal);
     }
 
     /// <summary>
@@ -224,23 +250,21 @@ public sealed class ProgramAudit(
     private static bool FirstTime(Exception failure)
     {
         const string Recorded = "Xmip.Audit.Recorded";
+        IDictionary data = failure.Data;
 
-        try
+        // An exception whose data cannot be written is recorded every time it
+        // is met, rather than never: asked, not caught.
+        if (data.IsReadOnly || data.IsFixedSize)
         {
-            if (failure.Data.Contains(Recorded))
-            {
-                return false;
-            }
-
-            failure.Data[Recorded] = true;
-        }
-        catch (Exception unmarkable) when (
-            unmarkable is NotSupportedException or ArgumentException)
-        {
-            // An exception whose data cannot be written is recorded every time
-            // it is met, rather than never.
+            return true;
         }
 
+        if (data.Contains(Recorded))
+        {
+            return false;
+        }
+
+        data[Recorded] = true;
         return true;
     }
 }

@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Configuration;
 
 namespace Xmip.Surface;
@@ -30,17 +30,28 @@ public static partial class SurfaceChoice
     /// <param name="besideExecutable">Where the runtime library lies by
     /// default: beside the executable, or beside a module pwsh loaded.</param>
     /// <exception cref="InvalidOperationException">What <see cref="Open"/>
-    /// refuses, or the line's own <see cref="SurfaceLine.Refusal"/>.</exception>
+    /// refuses.</exception>
     public static IOperatorSurface Stated(
         SurfaceLine line, IConfiguration document, string basePath, string besideExecutable)
     {
+        return TryStated(
+            line, document, basePath, besideExecutable,
+            out IOperatorSurface? surface, out string? refusal)
+            ? surface
+            : throw new InvalidOperationException(refusal);
+    }
+
+    // What Stated chooses, or false with what it refuses in words.
+    private static bool TryStated(
+        SurfaceLine line,
+        IConfiguration document,
+        string basePath,
+        string besideExecutable,
+        [NotNullWhen(true)] out IOperatorSurface? surface,
+        [NotNullWhen(false)] out string? refusal)
+    {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(document);
-
-        if (line.Refusal is { } refusal)
-        {
-            throw new InvalidOperationException(refusal);
-        }
 
         // Found whatever the surface: every one calls the runtime in it. A
         // caller that read its document first had it loaded by then, so a
@@ -49,24 +60,28 @@ public static partial class SurfaceChoice
 
         // The precedence is the runtime's, the one the command line keeps
         // (operate::surface::choice::decided).
-        return Opened(
-            new JsonObject
+        return TryOpened(
+            asked =>
             {
-                ["asked"] = "line",
-                ["remote"] = line.Remote,
-                ["local"] = line.Local,
-                ["snapshot"] = line.Snapshot,
+                asked.WriteString("asked", "line");
+                asked.WriteString("remote", line.Remote);
+                asked.WriteString("local", line.Local);
+                asked.WriteString("snapshot", line.Snapshot);
             },
-            document, basePath, keeper: null);
+            document,
+            basePath,
+            keeper: null,
+            out surface,
+            out refusal);
     }
 
     /// <summary>
     /// The surface <see cref="Stated"/> chooses from the document at
     /// <paramref name="documentPath"/>, once it has answered: a node
     /// connected, a snapshot file present. Null with the
-    /// reason otherwise — the line's own <see cref="SurfaceLine.Refusal"/>,
-    /// the document's refusal prefixed with its file name, or the surface's
-    /// own <see cref="IOperatorSurface.Source"/> — and the surface released.
+    /// reason otherwise — the document's refusal prefixed with its file
+    /// name, or the surface's own <see cref="IOperatorSurface.Source"/> — and
+    /// the surface released.
     /// The caller disposes what it gets.
     /// </summary>
     public static IOperatorSurface? Answering(
@@ -75,27 +90,21 @@ public static partial class SurfaceChoice
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(documentPath);
 
-        // The line's own refusal is the line's, not the document's.
-        if (line.Refusal is { } refusal)
-        {
-            reason = refusal;
-            return null;
-        }
-
         string basePath = Path.GetDirectoryName(Path.GetFullPath(documentPath))
             ?? besideExecutable;
-        IOperatorSurface surface;
 
         // Before the document: the runtime reads it, in this library.
         _ = RuntimeLibrary.Stated(line.Runtime, besideExecutable);
 
-        try
+        if (!TryStated(
+            line,
+            TomlDocument.Read(documentPath),
+            basePath,
+            besideExecutable,
+            out IOperatorSurface? surface,
+            out string? misconfigured))
         {
-            surface = Stated(line, TomlDocument.Read(documentPath), basePath, besideExecutable);
-        }
-        catch (InvalidOperationException misconfigured)
-        {
-            reason = $"{Path.GetFileName(documentPath)}: {misconfigured.Message}";
+            reason = $"{Path.GetFileName(documentPath)}: {misconfigured}";
             return null;
         }
 

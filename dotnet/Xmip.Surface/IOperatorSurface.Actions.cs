@@ -1,3 +1,4 @@
+using Xmip.Abi.Operate;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -41,11 +42,13 @@ public partial interface IOperatorSurface
         uint action, IReadOnlyList<IActionable> objects, string who, HeldCaller? caller)
     {
         ArgumentNullException.ThrowIfNull(objects);
-        string type = RuntimeLibrary.Rules.Actions.Declared(action)?.Type.Name ?? string.Empty;
-        string name = RuntimeLibrary.Rules.Actions.Declared(action)?.Action.Name ?? string.Empty;
+        (ObjectType Type, ActionDeclared Action)? declared =
+            RuntimeLibrary.Rules.Actions.Declared(action);
+        string type = declared?.Type.Name ?? string.Empty;
+        string name = declared?.Action.Name ?? string.Empty;
 
         return [.. objects.Select(one => new ObjectActed(
-            one.Node, one.Target, type, name, ActOutcome.Refused,
+            one.Node, one.Target, type, name, Acted.Refused,
             $"{Source} takes no action on {type}"))];
     }
 }

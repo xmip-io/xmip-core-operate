@@ -1,3 +1,5 @@
+using Xmip.Abi.Operate;
+
 namespace Xmip.Surface;
 
 /// <summary>
@@ -9,9 +11,9 @@ public sealed record ScopeOperation(
     string Scope, ScopeAction Action, bool Applied, string Result)
 {
     /// <summary>What came of it: taken where it was applied, refused where
-    /// it was not, unless the node's door said asked (<see cref="ActOutcome"/>;
+    /// it was not, unless the node's door said asked (<see cref="Acted"/>;
     /// ADR-0014, amendment 2026-12-09).</summary>
-    public ActOutcome Outcome { get; init; } = Applied ? ActOutcome.Taken : ActOutcome.Refused;
+    public Acted Outcome { get; init; } = Applied ? Acted.Taken : Acted.Refused;
 
     /// <summary>
     /// Who the runtime records as having acted — the evidence of the Paused

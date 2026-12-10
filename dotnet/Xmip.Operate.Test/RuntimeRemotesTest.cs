@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -18,12 +19,12 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeRemotesTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's work processing node, by what it declares: the act is
     // refused by role before any node is looked for.
-    private static readonly string Node =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("work-processing")}";
+    private static readonly string s_node =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("work-processing")}";
 
     private static RuntimeRules Rules => RuntimeRulesTest.Rules;
 
@@ -31,19 +32,12 @@ public sealed class RuntimeRemotesTest
     public async Task ANodeServedHereIsReadFollowedAndRefusesAnObserversAct()
     {
         using Issuer issuer = new();
-        (string certificate, string key) = issuer.Issue("node", "1.3.6.1.5.5.7.3.1");
-        using ServedNode served = Rules.Remotes.Serve(
-            "127.0.0.1:0", certificate, key, issuer.Anchor, ["CN=surface"], [], [], "operate-test",
-            out string why) ?? throw new InvalidOperationException(why);
+        using ServedNode served = Served(issuer);
         served.Post("source = \"one\"\n");
+        RemoteNode remote = Opened(issuer, served.Address);
 
-        (certificate, key) = issuer.Issue("surface", "1.3.6.1.5.5.7.3.2");
-        RemoteNode remote = Rules.Remotes.Open(
-            served.Address, certificate, key, issuer.Anchor, out why)
-            ?? throw new InvalidOperationException(why);
-
-        Assert.Equal(XmipStatus.Ok, remote.Publication(out string text, out ulong revision));
-        Assert.Equal(("source = \"one\"\n", 1ul), (text, revision));
+        Assert.True(remote.TryPublication(out RemotePublished? published, out string? why), why);
+        Assert.Equal(new RemotePublished("source = \"one\"\n", 1ul), published);
 
         RemoteFollow reached = remote.Wait(RemoteFollows.Node, 0, TimeSpan.FromSeconds(5));
         Assert.True(reached.Reachable, reached.Reason);
@@ -57,7 +51,7 @@ public sealed class RuntimeRemotesTest
         Assert.Equal(
             XmipStatus.Ok,
             remote.Act(
-                null, Node, pause, [("orders", "active")],
+                null, s_node, pause, [("orders", "active")],
                 out IReadOnlyList<(string Target, XmipStatus Status, string Said)> results,
                 out string reason));
         Assert.Empty(reason);
@@ -73,36 +67,28 @@ public sealed class RuntimeRemotesTest
         // Woken, not timed out: WaitAsync throws where it was not.
         _ = await waiting.WaitAsync(
             TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken).ConfigureAwait(true);
-        Assert.Equal(XmipStatus.Unavailable, remote.Publication(out _, out _));
+        Assert.False(remote.TryPublication(out _, out _));
     }
 
     [Fact]
     public void AClusterIsReadAndFollowedOnlyWhereTheNodeGathersOne()
     {
         // Before its first gathered view a served listener refuses the
-        // cluster as a node declaring no monitoring role does: Unsupported,
-        // in its words, so a surface follows the node's own publication. From
-        // the first post it answers the cluster, and a follow of it is told.
+        // cluster as a node declaring no monitoring role does, in its words,
+        // so a surface follows the node's own publication. From the first
+        // post it answers the cluster, and a follow of it is told.
         using Issuer issuer = new();
-        (string certificate, string key) = issuer.Issue("node", "1.3.6.1.5.5.7.3.1");
-        using ServedNode served = Rules.Remotes.Serve(
-            "127.0.0.1:0", certificate, key, issuer.Anchor, ["CN=surface"], [], [], "operate-test",
-            out string why) ?? throw new InvalidOperationException(why);
+        using ServedNode served = Served(issuer);
         served.Post("source = \"own\"\n");
+        using RemoteNode remote = Opened(issuer, served.Address);
 
-        (certificate, key) = issuer.Issue("surface", "1.3.6.1.5.5.7.3.2");
-        using RemoteNode remote = Rules.Remotes.Open(
-            served.Address, certificate, key, issuer.Anchor, out why)
-            ?? throw new InvalidOperationException(why);
-
-        Assert.Equal(XmipStatus.Unsupported, remote.Cluster(out string refused, out _));
-        Assert.NotEmpty(refused);
+        Assert.True(remote.Cluster() is RemoteGathersNone { Said.Length: > 0 });
 
         served.PostCluster("source = \"gathered\"\n");
-        Assert.Equal(XmipStatus.Ok, remote.Cluster(out string text, out ulong revision));
-        Assert.Equal(("source = \"gathered\"\n", 1ul), (text, revision));
-        Assert.Equal(XmipStatus.Ok, remote.Publication(out string own, out _));
-        Assert.Equal("source = \"own\"\n", own);
+        Assert.Equal(
+            new RemotePublished("source = \"gathered\"\n", 1ul), Published(remote.Cluster()));
+        Assert.True(remote.TryPublication(out RemotePublished? own, out string? why), why);
+        Assert.Equal("source = \"own\"\n", own.Text);
 
         RemoteFollow reached = remote.Wait(RemoteFollows.Cluster, 0, TimeSpan.FromSeconds(5));
         Assert.True(reached.Reachable, reached.Reason);
@@ -127,10 +113,7 @@ public sealed class RuntimeRemotesTest
         // cluster's view is followed for it, one that refuses as a node
         // declaring no monitoring role does, for its own publication.
         using Issuer issuer = new();
-        (string certificate, string key) = issuer.Issue("node", "1.3.6.1.5.5.7.3.1");
-        using ServedNode served = Rules.Remotes.Serve(
-            "127.0.0.1:0", certificate, key, issuer.Anchor, ["CN=surface"], [], [], "operate-test",
-            out string why) ?? throw new InvalidOperationException(why);
+        using ServedNode served = Served(issuer);
         served.Post("source = \"own\"\n");
 
         if (gathers)
@@ -138,10 +121,7 @@ public sealed class RuntimeRemotesTest
             served.PostCluster("source = \"gathered\"\n");
         }
 
-        (certificate, key) = issuer.Issue("surface", "1.3.6.1.5.5.7.3.2");
-        using RemoteNode remote = Rules.Remotes.Open(
-            served.Address, certificate, key, issuer.Anchor, out why)
-            ?? throw new InvalidOperationException(why);
+        using RemoteNode remote = Opened(issuer, served.Address);
 
         RemoteFollow told = remote.Wait(RemoteFollows.Answered, 0, TimeSpan.FromSeconds(5));
 
@@ -153,10 +133,10 @@ public sealed class RuntimeRemotesTest
     public void AnAddressThatIsNoOperateAddressIsRefusedInTheRuntimesWords()
     {
         using Issuer issuer = new();
-        (string certificate, string key) = issuer.Issue("surface", "1.3.6.1.5.5.7.3.2");
+        (string certificate, byte[] key) = issuer.Issue("surface", "1.3.6.1.5.5.7.3.2");
 
-        Assert.Null(Rules.Remotes.Open(
-            "https://node1:7401", certificate, key, issuer.Anchor, out string why));
+        Assert.False(Rules.Remotes.TryOpen(
+            "https://node1:7401", certificate, key, issuer.Anchor, out _, out string? why));
         Assert.Contains("is no operate address", why, StringComparison.Ordinal);
     }
 
@@ -166,7 +146,7 @@ public sealed class RuntimeRemotesTest
         Assert.Equal(1, Rules.SecurityRoles.Named(" Operator "));
         Assert.Equal(0, Rules.SecurityRoles.Named("admin"));
         Assert.Equal(("Developer", "also builds"), Rules.SecurityRoles.Words(2));
-        Assert.False(Rules.SecurityRoles.Admitted(null, 2, "pause", "x", out string refused));
+        Assert.False(Rules.SecurityRoles.Admitted(null, 2, "pause", "x", out string? refused));
         Assert.StartsWith("REFUSED. Nothing proved who asks to pause x", refused,
             StringComparison.Ordinal);
     }
@@ -177,12 +157,12 @@ public sealed class RuntimeRemotesTest
         // ADR-0009, amendment 2026-11-01: a caller crosses as a handle the
         // runtime handed out, never a name; this process's own account, as
         // the runtime read it from the operating system, is one.
-        HeldCaller me = Rules.SecurityRoles.Process(out string refused)
-            ?? throw new InvalidOperationException(refused);
+        Assert.True(
+            Rules.SecurityRoles.TryProcess(out HeldCaller? me, out string? refused), refused);
         Assert.False(string.IsNullOrEmpty(me.Name));
         Assert.Equal(me.Name, Rules.SecurityRoles.CallerName(me.Handle));
         Assert.True(Rules.SecurityRoles.Admitted(me, 1, "pause", "x", out _));
-        Assert.False(Rules.SecurityRoles.Admitted(me, 0, "pause", "x", out string observer));
+        Assert.False(Rules.SecurityRoles.Admitted(me, 0, "pause", "x", out string? observer));
         Assert.StartsWith($"REFUSED. {me.Name} may not pause x", observer,
             StringComparison.Ordinal);
 
@@ -198,32 +178,86 @@ public sealed class RuntimeRemotesTest
         Assert.False(Rules.SecurityRoles.Admitted(other, 1, "pause", "x", out _));
     }
 
+    // An operate listener on a port the system picks, its leaf for a node,
+    // admitting CN=surface as an observer.
+    private static ServedNode Served(Issuer issuer)
+    {
+        (string certificate, byte[] key) = issuer.Issue("node", "1.3.6.1.5.5.7.3.1");
+
+        try
+        {
+            return Rules.Remotes.TryServe(
+                "127.0.0.1:0",
+                certificate,
+                key,
+                issuer.Anchor,
+                ["CN=surface"],
+                [],
+                [],
+                "operate-test",
+                out ServedNode? served,
+                out string? why)
+                ? served
+                : throw new InvalidOperationException(why);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    // The node at address, opened with a leaf for CN=surface.
+    private static RemoteNode Opened(Issuer issuer, string address)
+    {
+        (string certificate, byte[] key) = issuer.Issue("surface", "1.3.6.1.5.5.7.3.2");
+
+        try
+        {
+            return Rules.Remotes.TryOpen(
+                address, certificate, key, issuer.Anchor, out RemoteNode? remote, out string? why)
+                ? remote
+                : throw new InvalidOperationException(why);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private static RemotePublished Published(RemoteGathered gathered)
+    {
+        return gathered is RemotePublished published
+            ? published
+            : throw new InvalidOperationException("the node did not answer the cluster");
+    }
+
     /// <summary>A test authority, in memory: its anchor as PEM, and a leaf
-    /// for 127.0.0.1 and localhost issued for one purpose.</summary>
+    /// for 127.0.0.1 and localhost issued for one purpose, its key PEM in
+    /// UTF-8 bytes the caller clears.</summary>
     private sealed class Issuer : IDisposable
     {
-        private readonly ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
-        private readonly X509Certificate2 anchor;
+        private readonly X509Certificate2 _anchor;
 
         public Issuer()
         {
             CertificateRequest request = new(
-                "CN=Xmip abi test anchor", key, HashAlgorithmName.SHA256);
+                "CN=Xmip abi test anchor", _key, HashAlgorithmName.SHA256);
             request.CertificateExtensions.Add(
                 new X509BasicConstraintsExtension(true, false, 0, true));
             request.CertificateExtensions.Add(new X509KeyUsageExtension(
                 X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
             request.CertificateExtensions.Add(
                 new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-            anchor = request.CreateSelfSigned(
+            _anchor = request.CreateSelfSigned(
                 DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddDays(1));
-            Anchor = anchor.ExportCertificatePem();
+            Anchor = _anchor.ExportCertificatePem();
         }
 
         public string Anchor { get; }
 
-        public (string Certificate, string Key) Issue(string name, string purpose)
+        public (string Certificate, byte[] Key) Issue(string name, string purpose)
         {
             using ECDsa leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             CertificateRequest request = new($"CN={name}", leafKey, HashAlgorithmName.SHA256);
@@ -238,20 +272,31 @@ public sealed class RuntimeRemotesTest
             request.CertificateExtensions.Add(
                 new X509EnhancedKeyUsageExtension([new Oid(purpose)], false));
             request.CertificateExtensions.Add(
-                X509AuthorityKeyIdentifierExtension.CreateFromCertificate(anchor, true, false));
+                X509AuthorityKeyIdentifierExtension.CreateFromCertificate(_anchor, true, false));
             using X509Certificate2 issued = request.Create(
-                anchor,
+                _anchor,
                 DateTimeOffset.UtcNow.AddMinutes(-30),
                 DateTimeOffset.UtcNow.AddHours(12),
                 RandomNumberGenerator.GetBytes(16));
 
-            return (issued.ExportCertificatePem(), leafKey.ExportPkcs8PrivateKeyPem());
+            byte[] der = leafKey.ExportPkcs8PrivateKey();
+            char[] pem = PemEncoding.Write("PRIVATE KEY", der);
+
+            try
+            {
+                return (issued.ExportCertificatePem(), Encoding.UTF8.GetBytes(pem));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(der);
+                Array.Clear(pem);
+            }
         }
 
         public void Dispose()
         {
-            anchor.Dispose();
-            key.Dispose();
+            _anchor.Dispose();
+            _key.Dispose();
         }
     }
 }

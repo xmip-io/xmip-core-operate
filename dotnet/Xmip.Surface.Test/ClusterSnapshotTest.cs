@@ -1,6 +1,3 @@
-using Xmip.Abi.Operate;
-using Xmip.Operate;
-
 namespace Xmip.Surface.Test;
 
 /// <summary>
@@ -9,28 +6,28 @@ namespace Xmip.Surface.Test;
 /// cluster, nodes, stages and endpoints with the handoffs between the nodes,
 /// and the nodes' rollup is the record of the branch they hang under.
 /// </summary>
-public sealed class ClusterSnapshotTest
+public sealed partial class ClusterSnapshotTest
 {
-    private static readonly string Fixture =
+    private static readonly string s_fixture =
         Path.Combine(AppContext.BaseDirectory, "Fixture", "cluster.xmip");
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The fixture's nodes, found by what each declares in the test cluster.
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Processor = Cluster.WithRole("work-processing");
-    private static readonly string Sender = Cluster.WithRole("sending");
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_processor = s_cluster.WithRole("work-processing");
+    private static readonly string s_sender = s_cluster.WithRole("sending");
 
     /// <summary>The run line the cluster fixture publishes, node by node with
     /// what each was started with.</summary>
-    private static readonly string Line =
-        $"RoundTrip · {Cluster.Name} · nodes {Receiver}=receiving "
-        + $"{Processor}=work-processing+sending {Sender}=sending · Node capabilities "
-        + $"{Receiver}=online · realistic";
+    private static readonly string s_line =
+        $"RoundTrip · {s_cluster.Name} · nodes {s_receiver}=receiving "
+        + $"{s_processor}=work-processing+sending {s_sender}=sending · Node capabilities "
+        + $"{s_receiver}=online · realistic";
 
     /// <summary>The fixture's three nodes in ordinal order, the order every
     /// list of them is answered in.</summary>
-    private static string[] Ordered => [.. new[] { Receiver, Processor, Sender }.Order(
+    private static string[] Ordered => [.. new[] { s_receiver, s_processor, s_sender }.Order(
         StringComparer.Ordinal)];
 
     /// <summary>The cluster fixture is the test cluster's (ADR-0056, amendment
@@ -40,66 +37,75 @@ public sealed class ClusterSnapshotTest
     [Fact]
     public void TheClusterFixtureIsTheTestClustersOwn()
     {
-        RunHeader run = new SnapshotOperator(Fixture).Run();
+        using SnapshotOperator snapshot = new(s_fixture);
+        RunHeader run = snapshot.Run();
 
-        Assert.Equal(Cluster.Name, run.Cluster);
+        Assert.Equal(s_cluster.Name, run.Cluster);
         Assert.NotEmpty(run.Nodes);
-        Assert.All(run.Nodes, node => Assert.Contains(node, Cluster.Nodes));
+        Assert.All(run.Nodes, node => Assert.Contains(node, s_cluster.Nodes));
     }
 
     [Fact]
     public void TheRunSaysWhatItWasStartedWith()
     {
-        RunHeader run = new SnapshotOperator(Fixture).Run();
+        using SnapshotOperator snapshot = new(s_fixture);
+        RunHeader run = snapshot.Run();
 
         Assert.True(run.Said);
-        Assert.Equal(Cluster.Name, run.Cluster);
+        Assert.Equal(s_cluster.Name, run.Cluster);
         Assert.Equal(["RoundTrip"], run.Tests);
-        Assert.Equal([Receiver, Processor, Sender], run.Nodes);
+        Assert.Equal([s_receiver, s_processor, s_sender], run.Nodes);
         Assert.Equal(
-            [$"{Receiver}=receiving", $"{Processor}=work-processing+sending", $"{Sender}=sending"],
+            [
+                $"{s_receiver}=receiving",
+                $"{s_processor}=work-processing+sending",
+                $"{s_sender}=sending",
+            ],
             run.Roles);
-        Assert.Equal([$"{Receiver}=online"], run.Capabilities);
-        Assert.Equal(Line, run.Line());
+        Assert.Equal([$"{s_receiver}=online"], run.Capabilities);
+        Assert.Equal(s_line, run.Line());
     }
 
     [Fact]
     public void ASnapshotWithNoRunTableSaysNothingOfItsRun()
     {
         string plain = Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip");
-        RunHeader run = new SnapshotOperator(plain).Run();
+        using SnapshotOperator snapshot = new(plain);
+        RunHeader run = snapshot.Run();
 
         Assert.False(run.Said);
         Assert.Equal(string.Empty, run.Line());
         Assert.Equal(
-            $"{Cluster.Name} · no nodes · calm",
-            new RunHeader(Cluster.Name, [], [], [], [], "calm").Line());
+            $"{s_cluster.Name} · no nodes · calm",
+            new RunHeader(s_cluster.Name, [], [], [], [], "calm").Line());
 
         // A publisher that says no roles leaves the names bare, and the
         // line is what it always was.
         Assert.Equal(
-            $"Filing · {Cluster.Name} · nodes {Receiver} · no Node capability · harsh",
-            new RunHeader(Cluster.Name, ["Filing"], [Receiver], [], [], "harsh").Line());
-        Assert.Equal(NodeCapability.None, run.Capability(Receiver));
+            $"Filing · {s_cluster.Name} · nodes {s_receiver} · no Node capability · harsh",
+            new RunHeader(s_cluster.Name, ["Filing"], [s_receiver], [], [], "harsh").Line());
+        Assert.Equal(NodeCapability.None, run.Capability(s_receiver));
 
         // A run that found a node on a machine of its own says which, and
         // that the rest are simulated (ADR-0028, amendment 2026-10-21).
         Assert.Equal(
-            $"Filing · {Cluster.Name} · nodes {Receiver} · no Node capability · real {Receiver}, "
+            $"Filing · {s_cluster.Name} · nodes {s_receiver} · no Node capability · "
+                + $"real {s_receiver}, "
                 + "the rest simulated · harsh",
             new RunHeader(
-                Cluster.Name, ["Filing"], [Receiver], [], [], "harsh", [Receiver])
+                s_cluster.Name, ["Filing"], [s_receiver], [], [], "harsh", [s_receiver])
                 .Line());
     }
 
     [Fact]
     public void ANodeDeclaresWhatItCanDoAndTheSurfaceAnswersForIt()
     {
-        IOperatorSurface surface = new SnapshotOperator(Fixture);
+        using SnapshotOperator snapshot = new(s_fixture);
+        IOperatorSurface surface = snapshot;
 
         // What the node published wins, and it carries the two kinds this rig
         // does not model in the publisher's own words (ADR-0056).
-        NodeCapability received = surface.Capability(Receiver);
+        NodeCapability received = surface.Capability(s_receiver);
         Assert.True(received.Said);
         Assert.True(received.Published);
         Assert.Equal(["receiving"], received.Roles);
@@ -112,31 +118,32 @@ public sealed class ClusterSnapshotTest
 
         // Two roles, in declaration order however the record writes them,
         // and a role is not what the node happened to serve this round.
-        NodeCapability both = surface.Capability(Processor);
+        NodeCapability both = surface.Capability(s_processor);
         Assert.Equal(["work-processing", "sending"], both.Roles);
         Assert.Equal(["process", "send"], both.Stages);
         Assert.Equal("work-processing+sending", both.Words);
         Assert.Equal("work-processing+sending · no Node capability", both.Line());
 
         Assert.Equal(Ordered, surface.Index().Capabilities().Select(one => one.Node));
-        Assert.False(surface.Capability($"{Receiver}-absent").Said);
+        Assert.False(surface.Capability($"{s_receiver}-absent").Said);
     }
 
     [Fact]
     public void ANodeThatPublishedNothingFallsBackToWhatTheRunStartedItWith()
     {
-        RunHeader run = new SnapshotOperator(Fixture).Run();
-        NodeCapability started = run.Capability(Processor);
+        using SnapshotOperator snapshot = new(s_fixture);
+        RunHeader run = snapshot.Run();
+        NodeCapability started = run.Capability(s_processor);
 
         Assert.False(started.Published);
         Assert.Equal("what the run started it with", started.Origin);
         Assert.Equal(["work-processing", "sending"], started.Roles);
-        Assert.Equal(["online"], run.Capability(Receiver).Capabilities);
-        Assert.Equal(NodeCapability.None, run.Capability($"{Receiver}-absent"));
+        Assert.Equal(["online"], run.Capability(s_receiver).Capabilities);
+        Assert.Equal(NodeCapability.None, run.Capability($"{s_receiver}-absent"));
 
         // A node started with no role of its own is named alone in [run], and
         // declaring none is a choice said in words, never an absence.
-        NodeCapability whole = NodeCapability.Started(Receiver);
+        NodeCapability whole = NodeCapability.Started(s_receiver);
         Assert.True(whole.Said);
         Assert.Empty(whole.Roles);
         Assert.Equal("no role · no Node capability", whole.Line());
@@ -147,7 +154,7 @@ public sealed class ClusterSnapshotTest
 
         // The three stage roles stay three, in path order, and serve every stage.
         NodeCapability every =
-            NodeCapability.Started($"{Sender}=sending+receiving+work-processing");
+            NodeCapability.Started($"{s_sender}=sending+receiving+work-processing");
         Assert.Equal(["receiving", "work-processing", "sending"], every.Roles);
         Assert.Equal(ScopeTree.Stages, every.Stages);
         Assert.Equal(7, NodeCapability.RoleWords.Count);
@@ -166,7 +173,7 @@ public sealed class ClusterSnapshotTest
     {
         NodeCapability lower =
             Capability("declares sending,receiving; Node capabilities online, erp-direct; x");
-        Assert.Equal(Receiver, lower.Node);
+        Assert.Equal(s_receiver, lower.Node);
         Assert.Equal(["receiving", "sending"], lower.Roles);
         Assert.Equal(["online", "erp-direct"], lower.Capabilities);
         Assert.Equal("receiving+sending · online, erp-direct", lower.Line());
@@ -177,9 +184,9 @@ public sealed class ClusterSnapshotTest
         Assert.Empty(cased.Roles);
         Assert.Equal(Refusal("Sending,RECEIVING"), cased.Refusal);
         Assert.StartsWith("REFUSED:", cased.Refusal, StringComparison.Ordinal);
-        Assert.NotEmpty(NodeCapability.Started($"{Processor}=Work-Processing").Refusal);
-        Assert.NotEmpty(NodeCapability.Started($"{Processor}=processing").Refusal);
-        Assert.NotEmpty(NodeCapability.Started($"{Processor}=process").Refusal);
+        Assert.NotEmpty(NodeCapability.Started($"{s_processor}=Work-Processing").Refusal);
+        Assert.NotEmpty(NodeCapability.Started($"{s_processor}=processing").Refusal);
+        Assert.NotEmpty(NodeCapability.Started($"{s_processor}=process").Refusal);
 
         string refused = Refusal("receiving,relay+hold");
 
@@ -189,7 +196,7 @@ public sealed class ClusterSnapshotTest
         Assert.Equal(refused, published.Refusal);
         Assert.Equal(refused, published.Line());
 
-        NodeCapability started = NodeCapability.Started($"{Processor}=receiving+relay+hold");
+        NodeCapability started = NodeCapability.Started($"{s_processor}=receiving+relay+hold");
         Assert.Empty(started.Roles);
         Assert.Equal(refused, started.Refusal);
     }
@@ -204,196 +211,23 @@ public sealed class ClusterSnapshotTest
     {
         const string Said = "declares sending; Node capabilities online; x";
         Assert.Null(NodeCapability.Declared(
-            $"{Cluster.Scope}/node/{Receiver}/ReceiveLocation/tcp", Said));
+            $"{s_cluster.Scope}/node/{s_receiver}/ReceiveLocation/tcp", Said));
         // The root's own capability scope names no node.
         Assert.Null(NodeCapability.Declared($"{ScopeTree.Root}capability", Said));
-        Assert.Equal(Receiver, Capability(Said).Node);
+        Assert.Equal(s_receiver, Capability(Said).Node);
     }
 
     // The capability record the receiving node publishes, with this evidence.
     private static NodeCapability Capability(string evidence)
     {
-        return NodeCapability.Declared($"{Cluster.Scope}/node/{Receiver}/capability", evidence)
+        return NodeCapability.Declared($"{s_cluster.Scope}/node/{s_receiver}/capability", evidence)
             ?? throw new InvalidOperationException("a capability record reads as one");
     }
 
     private static string Refusal(string words)
     {
-        RuntimeLibrary.Rules.Declared(words, out string refusal);
-
-        return refusal;
-    }
-
-    /// <summary>
-    /// A cluster's nodes are what its publisher draws as nodes, three here,
-    /// never the one scope beneath the root that is the cluster itself — the
-    /// Monitor said "1 node(s)" over this fixture until 2026-09-25. A
-    /// publication with no topology is a node's own, and its nodes are the
-    /// scopes directly beneath the root.
-    /// </summary>
-    [Fact]
-    public void TheNodesAreWhatThePublisherDrawsAsNodes()
-    {
-        Assert.Equal(
-            Ordered.Select(node => $"{Cluster.Scope}/node/{node}"),
-            ((IOperatorSurface)new SnapshotOperator(Fixture)).NodeScopes());
-
-        // A node's own publication: its nodes stand directly beneath the root.
-        string plain = Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip");
-
-        Assert.Equal(
-            Ordered.Select(node => ScopeTree.Root + node),
-            ((IOperatorSurface)new SnapshotOperator(plain)).NodeScopes());
-    }
-
-    [Fact]
-    public void TheTopologyIsClusterNodesStagesAndEndpoints()
-    {
-        TopologySnapshot topology = new SnapshotOperator(Fixture).Topology();
-
-        TopologyNode cluster = Assert.Single(topology.Nodes, node => node.ParentId is null);
-        Assert.Equal(TopologyNodeKind.Cluster, cluster.Kind);
-        Assert.Equal(Cluster.Name, cluster.Label);
-        Assert.Equal(Cluster.Scope, cluster.Scope);
-
-        Assert.Equal(
-            Ordered,
-            topology.Nodes
-                .Where(node => node.Kind == TopologyNodeKind.Node)
-                .Select(node => node.Label)
-                .Order(StringComparer.Ordinal));
-        Assert.All(
-            topology.Nodes.Where(node => node.Kind == TopologyNodeKind.Node),
-            node => Assert.Equal("cluster", node.ParentId));
-        // The work processing node declared process and send, and both are drawn:
-        // the send stage before it has reported on anything, as configured.
-        Assert.Equal(
-            new[]
-            {
-                $"node/{Receiver}/receive", $"node/{Processor}/process",
-                $"node/{Processor}/send", $"node/{Sender}/send",
-            }.Order(StringComparer.Ordinal),
-            topology.Nodes
-                .Where(node => node.Kind == TopologyNodeKind.Stage)
-                .Select(node => node.Id)
-                .Order(StringComparer.Ordinal));
-        Assert.Equal(
-            TopologyOrigin.Configured,
-            Assert.Single(topology.Nodes, node => node.Id == $"node/{Processor}/send").Origin);
-
-        TopologyNode endpoint = Assert.Single(
-            topology.Nodes, node => node.Id == $"node/{Sender}/send/tcp");
-        Assert.Equal(TopologyNodeKind.Endpoint, endpoint.Kind);
-        Assert.Equal($"node/{Sender}/send", endpoint.ParentId);
-        Assert.Equal(HealthState.Stressed, endpoint.State);
-        // The id keeps the stage word; the scope names the kind (ADR-0027,
-        // amendment 2026-12-09).
-        Assert.Equal($"{Cluster.Scope}/node/{Sender}/SendPort/tcp", endpoint.Scope);
-    }
-
-    [Fact]
-    public void TheHandoffsLinkReceiveToProcessToSend()
-    {
-        TopologySnapshot topology = new SnapshotOperator(Fixture).Topology();
-
-        Assert.Equal(
-            [
-                ($"node/{Receiver}/receive", $"node/{Processor}/process", TopologyOrigin.Both,
-                    6UL, 1.5D),
-                ($"node/{Processor}/process", $"node/{Processor}/send", TopologyOrigin.Configured,
-                    0UL, 0D),
-                ($"node/{Processor}/process", $"node/{Sender}/send", TopologyOrigin.Both,
-                    6UL, 1.5D),
-            ],
-            topology.Links
-                .Where(link => link.Protocol == "handoff")
-                .Select(link => (link.From, link.To, link.Origin, link.Volume, link.Rate)));
-        Assert.All(topology.Links, link =>
-            Assert.Equal(CommunicationPattern.SendReceive, link.Pattern));
-    }
-
-    [Fact]
-    public void EachDrawnThingIsAsActiveAsWhatItsLinksCarriedPerSecond()
-    {
-        // A drawn thing's activity is what moved through it per second over
-        // its publisher's window (ADR-0052, amendment 2026-11-10): never
-        // less than what the links into it or out of it carried, and the
-        // cluster's never a share of its nodes alive. Until 2026-11-11 the
-        // fixture said 1 for each node alive and 0 for every stage and Party.
-        TopologySnapshot topology = new SnapshotOperator(Fixture).Topology();
-
-        Assert.All(topology.Nodes, node =>
-        {
-            double inward = topology.Links
-                .Where(link => link.To == node.Id)
-                .Sum(link => link.Rate);
-            double outward = topology.Links
-                .Where(link => link.From == node.Id)
-                .Sum(link => link.Rate);
-
-            Assert.True(
-                node.Activity >= Math.Max(inward, outward),
-                $"{node.Id}: {node.Activity} against {inward} in and {outward} out");
-        });
-        double Activity(string id) => Assert.Single(topology.Nodes, node => node.Id == id).Activity;
-        Assert.Equal(1.5D, Activity($"node/{Receiver}/receive"));
-        Assert.Equal(1.5D, Activity("cluster"));
-        Assert.Equal(0D, Activity($"node/{Receiver}/receive/tcp"));
-    }
-
-    [Fact]
-    public void APartySendsIntoTheReceiveStagesAndTheSendStagesDeliverToOne()
-    {
-        // The owner, 2026-09-29: something is sending streams to a Xmip Node;
-        // a Xmip Node sends streams to somethings. The kind crosses as the
-        // header's value, and the side is said by the links.
-        TopologySnapshot topology = new SnapshotOperator(Fixture).Topology();
-
-        IReadOnlyList<TopologyNode> parties =
-            [.. topology.Nodes.Where(node => node.Kind == TopologyNodeKind.Party)];
-        Assert.Equal(
-            ["party/receiving/party-x", "party/sending/party-x"],
-            parties.Select(party => party.Id).Order(StringComparer.Ordinal));
-        Assert.All(parties, party =>
-        {
-            Assert.Equal("party-x", party.Label);
-            Assert.Equal("cluster", party.ParentId);
-            Assert.Equal($"{Cluster.Scope}/party/party-x", party.Scope);
-        });
-        Assert.Equal(
-            HealthState.Holding,
-            parties.Single(party => party.Id == "party/receiving/party-x").State);
-
-        Assert.Equal(
-            [
-                ("party/sending/party-x", $"node/{Receiver}/receive", TopologyOrigin.Both, 6UL,
-                    HealthState.Fine),
-                ($"node/{Processor}/send", "party/receiving/party-x", TopologyOrigin.Configured,
-                    0UL, HealthState.Working),
-                ($"node/{Sender}/send", "party/receiving/party-x", TopologyOrigin.Both, 6UL,
-                    HealthState.Stressed),
-            ],
-            topology.Links
-                .Where(link => link.Protocol != "handoff")
-                .Select(link => (link.From, link.To, link.Origin, link.Volume, link.State)));
-        Assert.Equal("party", English.Word(TopologyNodeKind.Party));
-    }
-
-    [Fact]
-    public void TheNodesRollupIsTheRecordOfTheBranchAndNeverANodeBesideThem()
-    {
-        ScopeIndex index = new SnapshotOperator(Fixture).Index();
-
-        Assert.Equal(
-            Ordered,
-            index.Branches($"{Cluster.Scope}/node")
-                .Select(branch => branch.Label)
-                .Order(StringComparer.Ordinal));
-        Assert.Equal(["node"], index.Branches(Cluster.Scope).Select(branch => branch.Label));
-
-        // The way to the problem ends at the leaf, not at the rollup above it.
-        Assert.Equal(
-            $"{Cluster.Scope}/node/{Sender}/SendPort/tcp/json", index.Worst(Cluster.Scope)?.Scope);
-        Assert.Equal(HealthState.Holding, index.Rollup($"{Cluster.Scope}/node"));
+        return RuntimeLibrary.Rules.TryDeclared(words, out _, out string? refusal)
+            ? string.Empty
+            : refusal;
     }
 }

@@ -31,7 +31,7 @@ public sealed class SecureEndPoint(string host, int port) : EndPoint
         : $"{Host}:{Port.ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary>The address a browser is pointed at.</summary>
-    public string Url => $"https://{Listen}";
+    public Uri Url => new($"https://{Listen}");
 
     /// <inheritdoc />
     public override string ToString()

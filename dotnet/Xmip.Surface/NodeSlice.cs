@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Xmip.Operate;
 
 namespace Xmip.Surface;
 
@@ -19,22 +20,33 @@ public sealed record NodeSlice(string Node, string Text)
     public static bool TrySlice(
         string cluster, string? node, out IReadOnlyList<NodeSlice> slices, out string refusal)
     {
-        if (!RuntimeLibrary.Rules.Design.TrySlices(cluster, node, out string answer))
+        if (!RuntimeLibrary.TryGetDesign(out RuntimeDesign? design, out string? missing))
         {
             slices = [];
-            refusal = answer;
+            refusal = missing;
             return false;
         }
 
-        using JsonDocument document = JsonDocument.Parse(answer);
+        if (!design.TrySlices(cluster, node, out string? answer, out string? refused))
+        {
+            slices = [];
+            refusal = refused;
+            return false;
+        }
+
+        SlicesAnswer? sliced = JsonSerializer.Deserialize(answer, SurfaceJson.Default.SlicesAnswer);
         slices =
         [
-            .. document.RootElement.GetProperty("slices").EnumerateArray().Select(slice =>
-                new NodeSlice(
-                    slice.GetProperty("node").GetString() ?? string.Empty,
-                    slice.GetProperty("text").GetString() ?? string.Empty)),
+            .. (sliced?.Slices ?? []).Select(slice =>
+                new NodeSlice(slice.Node ?? string.Empty, slice.Text ?? string.Empty)),
         ];
         refusal = string.Empty;
         return true;
     }
+
+    // The slicing's answer: each node's document.
+    internal sealed record SlicesAnswer(SliceAnswer[]? Slices);
+
+    // One node's document as the slicing wrote it.
+    internal sealed record SliceAnswer(string? Node, string? Text);
 }

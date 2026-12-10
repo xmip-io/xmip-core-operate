@@ -18,8 +18,8 @@ namespace Xmip.Surface;
 /// Lines document, <c>Get-XmipHealth -Follow</c> and <c>Get-XmipScope
 /// -Follow</c> write the objects. The loop, the rematch and the "changed"
 /// test are here, so the faces cannot follow differently. Cancelling ends the
-/// sequence with <see cref="OperationCanceledException"/>, the normal end of a
-/// follow, which the face treats as such.
+/// sequence, the normal end of a follow: every surface's watch ends on its
+/// stop rather than throwing.
 /// </remarks>
 public static class SurfaceFollow
 {
@@ -39,7 +39,7 @@ public static class SurfaceFollow
 
         IEqualityComparer<T> equal = same ?? EqualityComparer<T>.Default;
         bool said = false;
-        T last = default!;
+        T? last = default;
 
         await foreach (SurfaceChange notice in surface.WatchAsync(stop).ConfigureAwait(false))
         {

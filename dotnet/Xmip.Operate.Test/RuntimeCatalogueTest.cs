@@ -15,7 +15,9 @@ public sealed class RuntimeCatalogueTest
     [Fact]
     public void TheCatalogueComesBackAsTheHeadersJson()
     {
-        Assert.True(RuntimeRulesTest.Rules.Catalogue.TryRead(null, out string answer), answer);
+        Assert.True(
+            RuntimeRulesTest.Catalogue.TryRead(null, out string? answer, out string? refusal),
+            refusal);
 
         using JsonDocument document = JsonDocument.Parse(answer);
 
@@ -27,9 +29,9 @@ public sealed class RuntimeCatalogueTest
     [Fact]
     public void ATechnologyTheRuntimeDoesNotCarryIsRefusedByName()
     {
-        const string nowhere = "xmip-core-transport-nowhere";
+        const string Nowhere = "xmip-core-transport-nowhere";
 
-        Assert.False(RuntimeRulesTest.Rules.Catalogue.TryRead(nowhere, out string refusal));
-        Assert.Contains(nowhere, refusal, StringComparison.Ordinal);
+        Assert.False(RuntimeRulesTest.Catalogue.TryRead(Nowhere, out _, out string? refusal));
+        Assert.Contains(Nowhere, refusal, StringComparison.Ordinal);
     }
 }

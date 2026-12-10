@@ -18,7 +18,7 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class RemoteOperatorTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     [Fact]
     public void SaysWhatTheNodesRunWasStartedWith()
@@ -26,14 +26,15 @@ public sealed class RemoteOperatorTest
         using TestAuthority authority = new("run");
         using ServedNode served = Serve(authority, Fixture("cluster.xmip"));
         using RemoteOperator remote = Remote(authority, served.Address);
-        IOperatorSurface local = new SnapshotOperator(FixturePath("cluster.xmip"));
-        string receiver = Cluster.WithRole("receiving");
-        string processor = Cluster.WithRole("work-processing");
+        using SnapshotOperator snapshot = new(FixturePath("cluster.xmip"));
+        IOperatorSurface local = snapshot;
+        string receiver = s_cluster.WithRole("receiving");
+        string processor = s_cluster.WithRole("work-processing");
 
         Assert.True(remote.Connect(), remote.Reason);
         Assert.Equal(
-            $"RoundTrip · {Cluster.Name} · nodes {receiver}=receiving "
-            + $"{processor}=work-processing+sending {Cluster.WithRole("sending")}=sending · "
+            $"RoundTrip · {s_cluster.Name} · nodes {receiver}=receiving "
+            + $"{processor}=work-processing+sending {s_cluster.WithRole("sending")}=sending · "
             + $"Node capabilities {receiver}=online · realistic",
             remote.Run().Line());
         Assert.Equal(
@@ -59,7 +60,8 @@ public sealed class RemoteOperatorTest
         using ServedNode served = Serve(authority, published);
         using RemoteOperator remoteNode = Remote(authority, served.Address);
         IOperatorSurface remote = remoteNode;
-        IOperatorSurface local = new SnapshotOperator(FixturePath("snapshot.xmip"));
+        using SnapshotOperator snapshot = new(FixturePath("snapshot.xmip"));
+        IOperatorSurface local = snapshot;
 
         Assert.True(remoteNode.Connect(), remoteNode.Reason);
         Assert.Equal($"REMOTE — {served.Address}", remote.Source);
@@ -114,7 +116,7 @@ public sealed class RemoteOperatorTest
     public async Task ANodeLostIsToldAndItsLastPublicationIsNotAnsweredAsCurrent()
     {
         using TestAuthority authority = new("lost");
-        ServedNode served = Serve(authority, Fixture("snapshot.xmip"));
+        using ServedNode served = Serve(authority, Fixture("snapshot.xmip"));
         using RemoteOperator remote = Remote(authority, served.Address);
         IOperatorSurface surface = remote;
         using CancellationTokenSource patience = new(TimeSpan.FromSeconds(30));
@@ -135,7 +137,7 @@ public sealed class RemoteOperatorTest
     public void AnActIsTheCertificatesAndIsAdmittedByTheNodesRole()
     {
         using TestAuthority authority = new("act");
-        string node = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
+        string node = $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
 
         using (ServedNode observed = Serve(authority, Fixture("snapshot.xmip")))
         using (RemoteOperator remote = Remote(authority, observed.Address))
@@ -151,7 +153,7 @@ public sealed class RemoteOperatorTest
         using RemoteOperator acting = Remote(authority, operated.Address);
         ObjectActed taken = TestActions.Resume(acting, node, "j1", "a name");
         Assert.False(taken.Applied);
-        Assert.Equal(ActOutcome.Refused, taken.Outcome);
+        Assert.Equal(Acted.Refused, taken.Outcome);
         // A listener a program hosts is the door of no node: it carries no
         // act to a node that does not run in its process (ADR-0014,
         // amendment 2026-11-13).
@@ -218,11 +220,15 @@ public sealed class RemoteOperatorTest
     {
         (string certificate, string key) = authority.Server();
         string[] client = ["CN=xmip-client"];
-        ServedNode served = RuntimeLibrary.Rules.Remotes.Serve(
-            "127.0.0.1:0", File.ReadAllText(certificate), File.ReadAllText(key),
+        using PinnedSecret pinned = PinnedSecret.Read(key);
+        if (!RuntimeLibrary.Rules.Remotes.TryServe(
+            "127.0.0.1:0", File.ReadAllText(certificate), pinned.Utf8,
             File.ReadAllText(authority.Anchor), operating ? [] : client, operating ? client : [],
-            [], "remote-operator-test", out string reason)
-            ?? throw new InvalidOperationException(reason);
+            [], "remote-operator-test", out ServedNode? served, out string? reason))
+        {
+            throw new InvalidOperationException(reason);
+        }
+
         served.Post(publication);
         return served;
     }
@@ -236,7 +242,7 @@ public sealed class RemoteOperatorTest
     /// <summary>A loopback address nothing serves.</summary>
     private static string FreeAddress()
     {
-        TcpListener probe = new(IPAddress.Loopback, 0);
+        using TcpListener probe = new(IPAddress.Loopback, 0);
         probe.Start();
         int port = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();

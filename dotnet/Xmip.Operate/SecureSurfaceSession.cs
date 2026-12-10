@@ -1,3 +1,4 @@
+using System.Text;
 using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
@@ -6,66 +7,79 @@ namespace Xmip.Operate;
 /// One browser's connection to a web host, its handshake finished by the
 /// runtime in Xmip's own TLS (section 21): read on one thread and written
 /// on another at once, as a web server pumps it. <see cref="Close"/> from
-/// any thread wakes a read waiting; <see cref="Dispose"/> closes it, lets
-/// every call in flight return and frees it.
+/// any thread wakes a read waiting; <see cref="Dispose"/> closes it and
+/// frees it once every call in flight has returned
+/// (<see cref="SessionHandle"/>).
 /// </summary>
 public sealed class SecureSurfaceSession : IDisposable
 {
-    private readonly RuntimeSecureSurface calls;
+    // The certificate a browser presented, DER, fits this first; a longer
+    // one is asked again at its length.
+    private const int Certificate = 16 * 1024;
 
-    private nint handle;
+    // Who the gate proved fits this, a distinguished name; asked once, as
+    // asking again would hold the caller again.
+    private const int Proven = 16 * 1024;
 
-    private int inFlight;
+    // Both ends fit this first: host:port twice.
+    private const int Endpoints = 256;
 
-    internal SecureSurfaceSession(RuntimeSecureSurface calls, nint handle)
+    private readonly SessionHandle _handle;
+
+    private bool _disposed;
+
+    internal SecureSurfaceSession(RuntimeSecurityRoles callers, SessionHandle handle)
     {
-        this.calls = calls;
-        this.handle = handle;
+        _handle = handle;
+        Presented = NativeAnswer.Ask(
+            handle,
+            Certificate,
+            static (session, into, out length) => RuntimeExports.SessionPeer(
+                session, into, (nuint)into.Length, out length),
+            static (_, _, presented) => presented.ToArray());
 
-        byte[] room = new byte[16 * 1024];
-        nuint length = 0;
+        Span<ulong> caller = [0];
+        _ = NativeOnce.Ask(
+            new Proving { Session = handle, Caller = caller },
+            Proven,
+            static (proving, into, out length) => RuntimeExports.CallerProven(
+                proving.Session, out proving.Caller[0], into, (nuint)into.Length, out length),
+            out string name);
+        Caller = callers.Held(caller[0], name);
 
-        fixed (byte* written = room)
+        (string local, string remote) = NativeAnswer.Ask(
+            handle,
+            Endpoints,
+            static (session, into, out length) => RuntimeExports.SessionEnds(
+                session, into, (nuint)into.Length, out length),
+            static (_, _, said) => Ends(said));
+        Local = local;
+        Remote = remote;
+    }
+
+    // The two ends the runtime says, `local remote`, each read from the
+    // UTF-8 where it lies, with no array of parts.
+    private static (string Local, string Remote) Ends(ReadOnlySpan<byte> said)
+    {
+        int space = said.IndexOf((byte)' ');
+
+        if (space < 0)
         {
-            unsafe
-            {
-                _ = calls.Peer(handle, written, (nuint)room.Length, &length);
-            }
+            return (Encoding.UTF8.GetString(said), string.Empty);
         }
 
-        Presented = room[..(int)Math.Min(length, (nuint)room.Length)];
-        Array.Clear(room);
+        ReadOnlySpan<byte> rest = said[(space + 1)..];
+        int next = rest.IndexOf((byte)' ');
 
-        ulong held = 0;
-
-        fixed (byte* written = room)
-        {
-            unsafe
-            {
-                _ = calls.Caller(handle, &held, written, (nuint)room.Length, &length);
-            }
-        }
-
-        Caller = calls.Callers.Held(held, RuntimeRemotes.Said(room, length));
-        Array.Clear(room);
-
-        fixed (byte* written = room)
-        {
-            unsafe
-            {
-                _ = calls.Ends(handle, written, (nuint)room.Length, &length);
-            }
-        }
-
-        string[] ends = RuntimeRemotes.Said(room, length).Split(' ');
-        Local = ends[0];
-        Remote = ends.Length > 1 ? ends[1] : string.Empty;
+        return (
+            Encoding.UTF8.GetString(said[..space]),
+            Encoding.UTF8.GetString(next < 0 ? rest : rest[..next]));
     }
 
     /// <summary>The leaf certificate the browser presented, DER, which the
     /// runtime has verified against the listener's anchors; empty where it
     /// presented none.</summary>
-    public byte[] Presented { get; }
+    public ReadOnlyMemory<byte> Presented { get; }
 
     /// <summary>Who the browser is, proven: the caller the runtime's
     /// authentication gate answered for its certificate, held behind a
@@ -89,31 +103,21 @@ public sealed class SecureSurfaceSession : IDisposable
     /// </summary>
     public int Read(Span<byte> buffer)
     {
-        nint held = Enter();
+        if (!Enter())
+        {
+            return 0;
+        }
 
         try
         {
-            if (held == 0)
-            {
-                return 0;
-            }
+            XmipStatus status = RuntimeExports.SessionRead(
+                _handle, buffer, (nuint)buffer.Length, out nuint length);
 
-            nuint length = 0;
-            int status;
-
-            fixed (byte* into = buffer)
-            {
-                unsafe
-                {
-                    status = calls.Read(held, into, (nuint)buffer.Length, &length);
-                }
-            }
-
-            return status == 0 ? (int)length : -1;
+            return status == XmipStatus.Ok ? (int)length : -1;
         }
         finally
         {
-            Interlocked.Decrement(ref inFlight);
+            Exit();
         }
     }
 
@@ -121,26 +125,18 @@ public sealed class SecureSurfaceSession : IDisposable
     /// where the connection has ended.</summary>
     public bool Write(ReadOnlySpan<byte> bytes)
     {
-        nint held = Enter();
+        if (!Enter())
+        {
+            return false;
+        }
 
         try
         {
-            if (held == 0)
-            {
-                return false;
-            }
-
-            fixed (byte* from = bytes)
-            {
-                unsafe
-                {
-                    return calls.Write(held, new XmipStr(from, (nuint)bytes.Length)) == 0;
-                }
-            }
+            return RuntimeExports.SessionWrite(_handle, bytes) == XmipStatus.Ok;
         }
         finally
         {
-            Interlocked.Decrement(ref inFlight);
+            Exit();
         }
     }
 
@@ -149,62 +145,52 @@ public sealed class SecureSurfaceSession : IDisposable
     /// thread.</summary>
     public void Close()
     {
-        nint held = Enter();
+        if (!Enter())
+        {
+            return;
+        }
 
         try
         {
-            if (held != 0)
-            {
-                unsafe
-                {
-                    calls.Close(held);
-                }
-            }
+            RuntimeExports.SessionClose(_handle);
         }
         finally
         {
-            Interlocked.Decrement(ref inFlight);
+            Exit();
         }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        // Taken first, so no call begun after sees it; one begun before is
-        // counted, and woken by the close, and the handle is freed once each
-        // has returned.
-        nint held = Interlocked.Exchange(ref handle, 0);
-
-        if (held == 0)
+        if (Interlocked.Exchange(ref _disposed, true))
         {
             return;
         }
 
-        unsafe
-        {
-            calls.Close(held);
-        }
-
-        SpinWait waiting = default;
-
-        while (Volatile.Read(ref inFlight) > 0)
-        {
-            waiting.SpinOnce();
-        }
-
-        unsafe
-        {
-            calls.SessionFree(held);
-        }
-
+        // A call in flight is woken by the close; the handle is freed once
+        // the last has returned.
+        RuntimeExports.SessionClose(_handle);
+        _handle.Dispose();
         Caller?.Dispose();
     }
 
-    // The handle, counted as a call in flight so it is never freed under the
-    // call; 0 once it is disposed. Each call leaves by decrementing.
-    private nint Enter()
+    // A call crosses only while the session is not disposed, the handle held
+    // until it returns.
+    private bool Enter()
     {
-        Interlocked.Increment(ref inFlight);
-        return Volatile.Read(ref handle);
+        return !Volatile.Read(ref _disposed) && HandleHold.Enter(_handle);
+    }
+
+    private void Exit()
+    {
+        HandleHold.Exit(_handle);
+    }
+
+    // What the proven caller is asked with, and where its handle is put.
+    private readonly ref struct Proving
+    {
+        internal SessionHandle Session { get; init; }
+        internal Span<ulong> Caller { get; init; }
     }
 }

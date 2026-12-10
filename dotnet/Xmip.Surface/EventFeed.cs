@@ -46,8 +46,8 @@ public sealed class EventFeed(ProgramAudit audit)
     /// loaded.</exception>
     public EventSubscription Subscribe(EventFilter? filter = null, int capacity = 0)
     {
-        return RuntimeLibrary.Rules.Events.Subscribe(
-            Audit.Program, Audit.Directory, filter, capacity);
+        return RuntimeLibrary.Section(static rules => rules.Events, RuntimeEvents.Entrypoints)
+            .Subscribe(Audit.Program, Audit.Directory, filter, capacity);
     }
 
     /// <summary>
@@ -67,8 +67,10 @@ public sealed class EventFeed(ProgramAudit audit)
         // The runtime's listener thread is the channel's writer, and waits
         // there while the follower is full; completing the channel first is
         // what lets unsubscribing wait for that callback to return.
-        EventSubscription subscription = RuntimeLibrary.Rules.Events.Listen(
-            Audit.Program, Audit.Directory, heard => Hand(arrived.Writer, heard), filter);
+        EventSubscription subscription = RuntimeLibrary
+            .Section(static rules => rules.Events, RuntimeEvents.Entrypoints)
+            .Listen(
+                Audit.Program, Audit.Directory, heard => Hand(arrived.Writer, heard), filter);
 
         try
         {
@@ -91,7 +93,8 @@ public sealed class EventFeed(ProgramAudit audit)
     /// in this process; how many took it (<see cref="RuntimeEvents.Publish"/>).</summary>
     public static int Publish(EventRecord record)
     {
-        return RuntimeLibrary.Rules.Events.Publish(record);
+        return RuntimeLibrary.Section(static rules => rules.Events, RuntimeEvents.Entrypoints)
+            .Publish(record);
     }
 
     // On the runtime's listener thread, which may wait: false from the wait

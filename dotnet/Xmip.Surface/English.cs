@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
@@ -77,7 +78,7 @@ public static partial class English
     /// publisher said none.</summary>
     public static string Value(string? value)
     {
-        return Words.Text(OperateAbi.Text.Value, value ?? string.Empty);
+        return Words.Text(TextForm.Value, value ?? string.Empty);
     }
 
     /// <summary>A fraction of one as a whole percentage, clamped to its
@@ -116,7 +117,7 @@ public static partial class English
     {
         return state is { } recorded
             ? Mood(recorded)
-            : Words.Phrase(OperateAbi.Phrase.NothingRecorded);
+            : Words.Phrase(Phrase.NothingRecorded);
     }
 
     /// <summary>The rollup over a set of leaves as a word: <c>fine</c>,
@@ -126,10 +127,20 @@ public static partial class English
         return Mood(ScopeTree.Rollup(records));
     }
 
-    /// <summary>How long ago something was observed, as a person reads it.</summary>
+    /// <summary>How long ago something was observed, as a person reads it,
+    /// by the system's clock.</summary>
     public static string Age(DateTimeOffset observed)
     {
-        return Age(observed, DateTimeOffset.UtcNow);
+        return Age(observed, TimeProvider.System);
+    }
+
+    /// <summary>How long before <paramref name="clock"/>'s now something was
+    /// observed.</summary>
+    public static string Age(DateTimeOffset observed, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+
+        return Age(observed, clock.GetUtcNow());
     }
 
     /// <summary>How long before <paramref name="now"/> something was observed.</summary>
@@ -176,21 +187,21 @@ public static partial class English
     /// where it looked: the command line and the cmdlet say the same.</summary>
     public static string NothingAt(string scope, string source)
     {
-        return Words.Sentence(OperateAbi.Sentence.NothingAt, scope, source);
+        return Words.Sentence(Sentence.NothingAt, scope, source);
     }
 
     /// <summary>What a surface says of a scope with nothing directly beneath
     /// it, naming where it looked.</summary>
     public static string NothingBeneath(string scope, string source)
     {
-        return Words.Sentence(OperateAbi.Sentence.NothingBeneath, scope, source);
+        return Words.Sentence(Sentence.NothingBeneath, scope, source);
     }
 
     /// <summary>What a surface says of a scope with no figure published at
     /// it, naming where it looked.</summary>
     public static string NothingMeasured(string scope, string source)
     {
-        return Words.Sentence(OperateAbi.Sentence.NothingMeasured, scope, source);
+        return Words.Sentence(Sentence.NothingMeasured, scope, source);
     }
 
     /// <summary>What a surface says when it has no audit to read: no audit
@@ -198,7 +209,7 @@ public static partial class English
     /// system's log (<see cref="AuditRead.File"/> is empty).</summary>
     public static string NoAuditDirectory()
     {
-        return Words.Phrase(OperateAbi.Phrase.NoAuditDirectory);
+        return Words.Phrase(Phrase.NoAuditDirectory);
     }
 
     /// <summary>A record's time as written (<see cref="AuditEntry.At"/>, RFC
@@ -208,20 +219,7 @@ public static partial class English
     {
         ArgumentNullException.ThrowIfNull(at);
 
-        return Words.Text(OperateAbi.Text.ToTheSecond, at);
-    }
-
-    /// <summary>The audit capability's refusal of a query, as it said it:
-    /// the REFUSED sentence <see cref="ProgramAudit.Read"/> threw, without the
-    /// parameter name .NET appends to an argument's message.</summary>
-    public static string Refusal(ArgumentException refused)
-    {
-        ArgumentNullException.ThrowIfNull(refused);
-
-        return refused.ParamName is { } name
-            ? refused.Message.Replace($" (Parameter '{name}')", string.Empty,
-                StringComparison.Ordinal)
-            : refused.Message;
+        return Words.Text(TextForm.ToTheSecond, at);
     }
 
     /// <summary>A stage of the message path as a person reads it —
@@ -239,28 +237,16 @@ public static partial class English
     /// <summary>What the Work Process card adds while the process stage holds
     /// Subscriptions alone (<see cref="IOperatorSurface.NoWorkProcessPlaced"/>;
     /// ADR-0052, amendment 2026-11-11).</summary>
-    public static string NoWorkProcess => Words.Phrase(OperateAbi.Phrase.NoWorkProcess);
-
-    /// <summary>A byte count scaled to the unit a person reads.</summary>
-    public static string Bytes(ulong value)
-    {
-        return value switch
-        {
-            >= 1_000_000_000 => Scaled(value / 1_000_000_000.0, "GB"),
-            >= 1_000_000 => Scaled(value / 1_000_000.0, "MB"),
-            >= 1_000 => Scaled(value / 1_000.0, "kB"),
-            _ => $"{value} B",
-        };
-    }
+    public static string NoWorkProcess => Words.Phrase(Phrase.NoWorkProcess);
 
     /// <summary>What the runtime said when asked to plan a node from a saved
     /// configuration: read, validated and its plan published — nothing runs
     /// (<c>xmip_start_v1</c>), which the sentence says.</summary>
+    [SuppressMessage("Style", "IDE0072:Add missing cases",
+        Justification = "XmipStatus is extensible: a module may add values.")]
     public static string Planned(string configurationPath, XmipStatus status)
     {
-#pragma warning disable IDE0072 // extensible: a module may add values
         return status switch
-#pragma warning restore IDE0072
         {
             XmipStatus.Ok => $"planned {configurationPath}: validated and published, not running",
             XmipStatus.Unsupported =>
@@ -275,37 +261,16 @@ public static partial class English
     {
         ArgumentNullException.ThrowIfNull(answer);
 
-        return Words.Validated(configurationPath, (int)answer.Status, answer.Problems);
-    }
-
-    /// <summary>What the runtime said when asked to pause a scope.</summary>
-    public static string Paused(string scope, XmipStatus status)
-    {
-        return status == XmipStatus.Ok
-            ? $"paused {scope}"
-            : $"nothing to pause at {scope} ({Explain(status)})";
-    }
-
-    /// <summary>What the runtime said when asked to resume a scope.</summary>
-    public static string Resumed(string scope, XmipStatus status)
-    {
-        return status == XmipStatus.Ok
-            ? $"resumed {scope}"
-            : $"nothing to resume at {scope} ({Explain(status)})";
+        return Words.Validated(configurationPath, answer.Status, answer.Problems);
     }
 
     /// <summary>One line an operator can read for a status:
     /// <c>abi::status_meaning</c>'s, asked of the runtime.</summary>
     public static string Explain(XmipStatus status)
     {
-        return Words.Meaning((int)status).Meaning;
+        return Words.Meaning(status).Meaning;
     }
 
     // What a surface says, written once in Rust (xmip_operate.h section 28.3).
     private static RuntimeWords Words => RuntimeLibrary.Rules.Sentences;
-
-    private static string Scaled(double value, string unit)
-    {
-        return string.Create(CultureInfo.InvariantCulture, $"{value:F1} {unit}");
-    }
 }

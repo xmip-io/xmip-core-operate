@@ -16,27 +16,31 @@ namespace Xmip.Surface.Test;
 /// </summary>
 internal sealed class ProvenSession : IDisposable
 {
-    private readonly SecureSurfaceListener listener;
+    private readonly SecureSurfaceListener _listener;
 
-    private readonly TcpClient tcp;
+    private readonly TcpClient _tcp;
 
-    private readonly SslStream client;
+    private readonly SslStream _client;
 
     public ProvenSession(TestAuthority authority, X509Certificate2? certificate)
     {
         (string hostCertificate, string hostKey) = authority.Server();
-        listener = RuntimeLibrary.Rules.Hosting.Open(
+        using PinnedSecret key = PinnedSecret.Read(hostKey);
+        RuntimeSecureSurface hosting = RuntimeLibrary.Section(
+            static rules => rules.Hosting, RuntimeSecureSurface.Entrypoints);
+        _listener = hosting.TryOpen(
             Protection.Tls,
             "127.0.0.1:0",
             File.ReadAllText(hostCertificate),
-            File.ReadAllText(hostKey),
+            key.Utf8,
             File.ReadAllText(authority.Anchor),
-            out string reason) ?? throw new InvalidOperationException(reason);
+            out SecureSurfaceListener? opened,
+            out string? reason) ? opened : throw new InvalidOperationException(reason);
 
-        string[] address = listener.Address.Split(':');
-        tcp = new TcpClient(address[0], int.Parse(address[1], null));
+        string[] address = _listener.Address.Split(':');
+        _tcp = new TcpClient(address[0], int.Parse(address[1], null));
         byte[] trusted = X509CertificateLoader.LoadCertificateFromFile(authority.Anchor).RawData;
-        client = new SslStream(tcp.GetStream(), false, (_, offered, _, _) =>
+        _client = new SslStream(_tcp.GetStream(), false, (_, offered, _, _) =>
         {
             // The host is checked against the test authority alone.
             using X509Chain chain = new();
@@ -47,21 +51,21 @@ internal sealed class ProvenSession : IDisposable
             chain.ChainPolicy.CustomTrustStore.Add(root);
             return host is not null && chain.Build(host);
         });
-        Task handshake = client.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+        Task handshake = _client.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
         {
             TargetHost = "127.0.0.1",
             ClientCertificates = certificate is null ? null : [certificate],
             ApplicationProtocols = [SslApplicationProtocol.Http11],
         });
 
-        SecureSurfaceAccepted accepted = listener.Accept();
+        SecureSurfaceAccepted accepted = _listener.Accept();
         handshake.GetAwaiter().GetResult();
         Session = accepted switch
         {
-            SecureSurfaceAccepted.Accepted taken => taken.Session,
-            SecureSurfaceAccepted.Refused no => throw new InvalidOperationException(no.Said),
-            SecureSurfaceAccepted.Failed no => throw new InvalidOperationException(no.Said),
-            SecureSurfaceAccepted.Stopped => throw new InvalidOperationException("stopped"),
+            HandshakeFinished taken => taken.Session,
+            BrowserRefused no => throw new InvalidOperationException(no.Said),
+            HandshakeFailed no => throw new InvalidOperationException(no.Said),
+            ListenerStopped => throw new InvalidOperationException("stopped"),
             null => throw UnionDefault.Of<SecureSurfaceAccepted>(),
         };
     }
@@ -73,15 +77,15 @@ internal sealed class ProvenSession : IDisposable
     /// revoked.</summary>
     public void Stop()
     {
-        listener.Stop();
+        _listener.Stop();
     }
 
     public void Dispose()
     {
         Session.Dispose();
-        client.Dispose();
-        tcp.Dispose();
-        listener.Dispose();
+        _client.Dispose();
+        _tcp.Dispose();
+        _listener.Dispose();
     }
 
     /// <summary>A certificate and its key as a client presents them: Windows's

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
@@ -25,26 +25,17 @@ public sealed class RuntimeReports
 {
     // What a list or an opened Report is in practice, so one call answers; a
     // longer one is asked for again at its true length.
-    private const int Room = 64 * 1024;
-
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _report;
+    private const int Reported = 64 * 1024;
 
     private readonly int _room;
 
-    internal RuntimeReports(nint library)
-        : this(
-            (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>)
-                NativeLibrary.GetExport(library, OperateAbi.ReportEntrypoint),
-            Room)
+    internal RuntimeReports()
+        : this(Reported)
     {
     }
 
-    private RuntimeReports(
-        delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int> report,
-        int room)
+    private RuntimeReports(int room)
     {
-        _report = report;
         _room = room;
     }
 
@@ -54,62 +45,51 @@ public sealed class RuntimeReports
     /// <summary>The same call, its first ask made with
     /// <paramref name="room"/> bytes: how a test reaches the asking again at
     /// the true length.</summary>
-    internal RuntimeReports Starting(int room) => new(_report, room);
+    internal static RuntimeReports Starting(int room) => new(room);
 
     /// <summary>
     /// The act <paramref name="act"/> — <c>list</c> or <c>open</c> — on
     /// <paramref name="arguments"/>, a JSON object of the members the header
-    /// names: the runtime's answer, JSON.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The runtime did not
-    /// answer: its own sentence, opening REFUSED for an act, a Report, a
+    /// names: true with the runtime's answer, JSON, in
+    /// <paramref name="answer"/>; or false with the runtime's own sentence in
+    /// <paramref name="refusal"/>, opening REFUSED for an act, a Report, a
     /// parameter or a row it does not take, or FAILED where a file could not
-    /// be read or the probe's record was kept nowhere; or the status it
-    /// answered with otherwise.</exception>
-    public string Ask(string act, string arguments)
+    /// be read or the probe's record was kept nowhere.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The runtime answered with
+    /// a status section 25 does not name.</exception>
+    public bool TryAsk(
+        string act,
+        string arguments,
+        [NotNullWhen(true)] out string? answer,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(act);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        Utf8Pack pack = new([act, arguments]);
-        byte[] text = new byte[_room];
-        nuint needed = 0;
-        int status = Call(pack, text, ref needed);
+        // A probe asked again probes again (section 5; section 25 audits
+        // only the call that receives it).
+        (XmipStatus status, string said) = NativeAnswer.Ask(
+            (Act: act, Arguments: arguments),
+            _room,
+            static (state, into, out length) => RuntimeExports.Report(
+                state.Act, state.Arguments, into, (nuint)into.Length, out length),
+            static (_, status, said) => (status, Encoding.UTF8.GetString(said)));
 
-        // Asked again until it fits: a probe asked again probes again, and
-        // may answer a millisecond longer (section 5; section 25 audits only
-        // the call that receives it).
-        while (needed > (nuint)text.Length)
+        if (status == XmipStatus.Ok)
         {
-            text = new byte[(int)needed];
-            status = Call(pack, text, ref needed);
+            answer = said;
+            refusal = null;
+            return true;
         }
 
-        string answer =
-            Encoding.UTF8.GetString(text, 0, (int)Math.Min(needed, (nuint)text.Length));
-
-        return status switch
+        if (status is XmipStatus.Invalid or XmipStatus.Io)
         {
-            0 => answer,
-            (int)XmipStatus.Invalid or (int)XmipStatus.Io =>
-                throw new InvalidOperationException(answer),
-            _ => throw new InvalidOperationException(
-                $"the runtime answered the Reports with {(XmipStatus)status}"),
-        };
-    }
-
-    private int Call(Utf8Pack pack, byte[] text, ref nuint needed)
-    {
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* textData = text)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _report(
-                    pack.Borrow(data, 0), pack.Borrow(data, 1), textData, (nuint)text.Length,
-                    length);
-            }
+            answer = null;
+            refusal = said;
+            return false;
         }
+
+        throw new InvalidOperationException($"the runtime answered the Reports with {status}");
     }
 }

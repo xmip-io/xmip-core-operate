@@ -1,3 +1,4 @@
+using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -7,31 +8,26 @@ namespace Xmip.Operate;
 /// An operate listener this process serves (section 17), for a program
 /// hosting a node through the C ABI: what it posts, and the acts on the
 /// nodes of this process, until disposed — every connection shut, every
-/// wait woken.
+/// wait woken, once every post in flight has returned
+/// (<see cref="ServedHandle"/>).
 /// </summary>
 public sealed class ServedNode : IDisposable
 {
-    private readonly RuntimeRemotes calls;
+    // Where it listens fits this first: host:port, or a local endpoint's
+    // path.
+    private const int Endpoint = 256;
 
-    private nint handle;
+    private readonly ServedHandle _handle;
 
-    internal ServedNode(RuntimeRemotes calls, nint handle)
+    internal ServedNode(ServedHandle handle)
     {
-        this.calls = calls;
-        this.handle = handle;
-
-        byte[] text = new byte[256];
-        nuint length = 0;
-
-        fixed (byte* written = text)
-        {
-            unsafe
-            {
-                _ = calls.ServedAddress(handle, written, (nuint)text.Length, &length);
-            }
-        }
-
-        Address = RuntimeRemotes.Said(text, length);
+        _handle = handle;
+        Address = NativeAnswer.Ask(
+            handle,
+            Endpoint,
+            static (served, into, out length) => RuntimeExports.OperateServedAddress(
+                served, into, (nuint)into.Length, out length),
+            static (_, _, address) => Encoding.UTF8.GetString(address));
     }
 
     /// <summary>Where it listens: <c>host:port</c>, or the local endpoint's
@@ -56,42 +52,26 @@ public sealed class ServedNode : IDisposable
         Posted(RemoteFollows.Cluster, publication);
     }
 
-    private void Posted(RemoteFollows which, string publication)
-    {
-        ArgumentNullException.ThrowIfNull(publication);
-
-        Utf8Pack pack = new([publication]);
-        int status;
-
-        fixed (byte* data = pack.Bytes)
-        {
-            unsafe
-            {
-                nint served = Volatile.Read(ref handle);
-                status = which == RemoteFollows.Cluster
-                    ? calls.PostCluster(served, pack.Borrow(data, 0))
-                    : calls.Post(served, pack.Borrow(data, 0));
-            }
-        }
-
-        if (status != 0)
-        {
-            throw new InvalidOperationException(
-                $"the runtime answered a {which} post with {(XmipStatus)status}");
-        }
-    }
-
     /// <inheritdoc />
     public void Dispose()
     {
-        nint held = Interlocked.Exchange(ref handle, 0);
+        _handle.Dispose();
+    }
 
-        if (held != 0)
+    // Disposed, a post is the caller's defect.
+    private void Posted(RemoteFollows which, string publication)
+    {
+        ArgumentNullException.ThrowIfNull(publication);
+        ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
+
+        XmipStatus status = which == RemoteFollows.Cluster
+            ? RuntimeExports.OperatePostCluster(_handle, publication)
+            : RuntimeExports.OperatePost(_handle, publication);
+
+        if (status != XmipStatus.Ok)
         {
-            unsafe
-            {
-                calls.ServeStop(held);
-            }
+            throw new InvalidOperationException(
+                $"the runtime answered a {which} post with {status}");
         }
     }
 }

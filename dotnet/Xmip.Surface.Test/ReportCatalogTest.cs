@@ -14,10 +14,10 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ReportCatalogTest : IDisposable
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // A publication, as a surface holds one: the fixture a snapshot reads.
-    private static readonly string Published =
+    private static readonly string s_published =
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip"));
 
     private readonly TestFolder _directory = new("surface-report");
@@ -70,16 +70,16 @@ public sealed class ReportCatalogTest : IDisposable
     public void AProbeIsReadAtEachLevelAndListedAsTheLastProbe()
     {
         ReportEntry quest = Probing(ReportCatalog.List(Audit));
-        ReportProbe probe = new(quest.Name, Cluster.Path)
+        ReportProbe probe = new(quest.Name, s_cluster.Path)
         {
             Parameter = quest.Parameter?.Choices[0],
-            Node = Cluster.WithRole("storage"),
+            Node = s_cluster.WithRole("storage"),
         };
 
         ReportProbed probed = ReportCatalog.Open(probe, Audit);
 
         Assert.Equal(quest.Name, probed.Report);
-        Assert.Equal(Cluster.WithRole("storage"), probed.Node);
+        Assert.Equal(s_cluster.WithRole("storage"), probed.Node);
         Assert.NotEmpty(probed.Title);
         Assert.NotEmpty(probed.Rows);
         Assert.Equal(quest.Row, probed.Row);
@@ -111,7 +111,7 @@ public sealed class ReportCatalogTest : IDisposable
 
         // A cluster's file and no node: the Report is refused for what it is,
         // before the file is read.
-        ReportProbe probe = new(quick.Name, Cluster.Path);
+        ReportProbe probe = new(quick.Name, s_cluster.Path);
 
         InvalidOperationException refused = Assert.Throws<InvalidOperationException>(
             () => ReportCatalog.Open(probe, Audit));
@@ -176,7 +176,10 @@ public sealed class ReportCatalogTest : IDisposable
         {
             Kind: ReportKind.Quest, Available: true, Parameter: null,
         });
-        ReportProbe probe = new(quest.Name, Cluster.Path) { Node = Cluster.WithRole("receiving") };
+        ReportProbe probe = new(quest.Name, s_cluster.Path)
+        {
+            Node = s_cluster.WithRole("receiving"),
+        };
 
         ReportProbed probed = ReportCatalog.Open(probe, Audit);
 
@@ -194,7 +197,7 @@ public sealed class ReportCatalogTest : IDisposable
 
         // Given the publication a surface holds, it counts from it: every
         // row in the tally, the rows in the tally's order.
-        ReportProbed counted = ReportCatalog.Open(probe with { Publication = Published }, Audit);
+        ReportProbed counted = ReportCatalog.Open(probe with { Publication = s_published }, Audit);
         string[] order = [.. counted.Tally.Select(count => count.State)];
         int[] at = [.. counted.Rows.Select(row => Array.IndexOf(order, row.State))];
         Assert.Equal(counted.Rows.Count, counted.Tally.Sum(count => count.Count));
@@ -209,14 +212,14 @@ public sealed class ReportCatalogTest : IDisposable
         {
             Kind: ReportKind.Quest, Available: true, Parameter: not null,
         });
-        ReportProbe probe = new(quest.Name, Cluster.Path)
+        ReportProbe probe = new(quest.Name, s_cluster.Path)
         {
             Parameter = quest.Parameter?.Choices[0],
-            Node = Cluster.WithRole("storage"),
+            Node = s_cluster.WithRole("storage"),
         };
 
         ReportProbed alone = ReportCatalog.Open(probe, Audit);
-        ReportProbed given = ReportCatalog.Open(probe with { Publication = Published }, Audit);
+        ReportProbed given = ReportCatalog.Open(probe with { Publication = s_published }, Audit);
 
         Assert.Equal(alone.Rows, given.Rows);
     }

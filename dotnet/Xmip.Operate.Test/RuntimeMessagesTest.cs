@@ -10,17 +10,16 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeMessagesTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's sending node, by what it declares.
-    private static readonly string Node = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
-
-    private static RuntimeRules Rules => RuntimeRulesTest.Rules;
+    private static readonly string s_node =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
 
     [Fact]
     public void NoNodeRunsHereSoNoSendPortIsListed()
     {
-        FailedMessageList failed = Rules.Messages.Failed(Node, string.Empty, 0, 0);
+        FailedMessageList failed = RuntimeRulesTest.Messages.Failed(s_node, string.Empty, 0, 0);
 
         Assert.True(failed.Listed);
         Assert.Empty(failed.Ports);

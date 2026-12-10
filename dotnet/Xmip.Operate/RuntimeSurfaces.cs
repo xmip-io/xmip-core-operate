@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
@@ -11,48 +12,10 @@ namespace Xmip.Operate;
 /// that reaches nothing says why on every answer.</summary>
 public sealed class RuntimeSurfaces
 {
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, uint, nint*, int> _snapshot;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, uint, nint*, int> _local;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipStr, XmipStr, nint*, int> _remote;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipStr, XmipStr,
-        delegate* unmanaged[Cdecl]<void*, XmipStr, byte*, nuint, nuint*, int>, void*, nint*,
-        int> _remoteKept;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _decided;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _named;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _unlisted;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _portAt;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _remoteRefusal;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _localRefusal;
-
-    internal RuntimeSurfaces(nint library)
+    internal RuntimeSurfaces()
     {
-        _snapshot = (delegate* unmanaged[Cdecl]<XmipStr, uint, nint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SurfaceSnapshotEntrypoint);
-        _local = (delegate* unmanaged[Cdecl]<XmipStr, uint, nint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SurfaceLocalEntrypoint);
-        _remote = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, XmipStr, XmipStr, nint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SurfaceRemoteEntrypoint);
-        _remoteKept = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr, XmipStr, XmipStr,
-            delegate* unmanaged[Cdecl]<void*, XmipStr, byte*, nuint, nuint*, int>, void*, nint*,
-            int>)NativeLibrary.GetExport(library, OperateAbi.SurfaceRemoteKeptEntrypoint);
-        _decided = RuntimeDesign.Export(library, OperateAbi.SurfaceDecidedEntrypoint);
-        _named = RuntimeDesign.Export(library, OperateAbi.SurfaceNamedEntrypoint);
-        _unlisted = RuntimeDesign.Export(library, OperateAbi.SurfaceUnlistedEntrypoint);
-        _portAt = RuntimeDesign.Export(library, OperateAbi.SurfacePortAtEntrypoint);
-        _remoteRefusal = RuntimeDesign.Export(library, OperateAbi.SurfaceRemoteRefusalEntrypoint);
-        _localRefusal = RuntimeDesign.Export(library, OperateAbi.SurfaceLocalRefusalEntrypoint);
-        Calls = new SurfaceCalls(library);
-        NotActed = Said(RuntimeDesign.Export(library, OperateAbi.SurfaceNotActedEntrypoint));
-        Unnamed = Said(RuntimeDesign.Export(library, OperateAbi.SurfaceUnnamedEntrypoint));
+        NotActed = Said(RuntimeExports.SurfaceNotActed);
+        Unnamed = Said(RuntimeExports.SurfaceUnnamed);
     }
 
     /// <summary>The symbols it binds, each of which a runtime exports, its
@@ -91,12 +54,12 @@ public sealed class RuntimeSurfaces
     /// <summary>What a local surface naming no node says on every answer.</summary>
     public string Unnamed { get; }
 
-    internal SurfaceCalls Calls { get; }
-
     /// <summary>The surface over the publication at <paramref name="path"/>.</summary>
     public SurfaceNode Snapshot(string path)
     {
-        return Opened(_snapshot, path, 0);
+        ArgumentNullException.ThrowIfNull(path);
+
+        return Opened(RuntimeExports.SurfaceSnapshot(path, 0, out SurfaceHandle surface), surface);
     }
 
     /// <summary>The surface over the node on this machine at its local
@@ -105,8 +68,11 @@ public sealed class RuntimeSurfaces
     /// declared.</summary>
     public SurfaceNode Local(string endpoint, TimeSpan within = default)
     {
+        ArgumentNullException.ThrowIfNull(endpoint);
+
         uint bound = (uint)Math.Clamp(within.TotalMilliseconds, 0, uint.MaxValue);
-        return Opened(_local, endpoint, bound);
+        return Opened(
+            RuntimeExports.SurfaceLocal(endpoint, bound, out SurfaceHandle surface), surface);
     }
 
     /// <summary>The surface over the node at <paramref name="address"/>,
@@ -116,20 +82,14 @@ public sealed class RuntimeSurfaces
         string address, string? certificate, string? key, string? anchors)
     {
         ArgumentNullException.ThrowIfNull(address);
-        Utf8Pack pack = new([address, certificate ?? "", key ?? "", anchors ?? ""]);
-        nint handle = 0;
 
-        fixed (byte* data = pack.Bytes)
-        {
-            unsafe
-            {
-                Check(_remote(
-                    pack.Borrow(data, 0), pack.Borrow(data, 1), pack.Borrow(data, 2),
-                    pack.Borrow(data, 3), &handle));
-            }
-        }
-
-        return new SurfaceNode(Calls, handle);
+        XmipStatus status = RuntimeExports.SurfaceRemote(
+            address,
+            certificate ?? string.Empty,
+            key ?? string.Empty,
+            anchors ?? string.Empty,
+            out SurfaceHandle surface);
+        return Opened(status, surface);
     }
 
     /// <summary>The surface over the node at <paramref name="address"/>,
@@ -146,118 +106,135 @@ public sealed class RuntimeSurfaces
         ArgumentNullException.ThrowIfNull(certificate);
         ArgumentNullException.ThrowIfNull(keeper);
         ArgumentNullException.ThrowIfNull(sign);
-        Utf8Pack pack = new([address, certificate, anchors ?? "", keeper]);
-        GCHandle kept = GCHandle.Alloc(sign);
-        nint handle = 0;
 
-        fixed (byte* data = pack.Bytes)
+        GCHandle<Func<byte[], byte[]>> kept;
+        XmipStatus status;
+        SurfaceHandle surface;
+
+        // The runtime keeps the keeper until the surface is freed, which
+        // frees it after (KeptHandle).
+        unsafe
         {
-            unsafe
-            {
-                Check(_remoteKept(
-                    pack.Borrow(data, 0), pack.Borrow(data, 1), pack.Borrow(data, 2),
-                    pack.Borrow(data, 3), &KeeperSigning.Sign, (void*)GCHandle.ToIntPtr(kept),
-                    &handle));
-            }
+            kept = new(sign);
+            status = RuntimeExports.SurfaceRemoteKept(
+                address,
+                certificate,
+                anchors ?? string.Empty,
+                keeper,
+                &KeeperSigning.Sign,
+                (void*)GCHandle<Func<byte[], byte[]>>.ToIntPtr(kept),
+                out surface);
         }
 
-        return new SurfaceNode(Calls, handle, kept);
+        if (status == XmipStatus.Ok && !surface.IsInvalid)
+        {
+            surface.Keep(kept);
+            return new SurfaceNode(surface);
+        }
+
+        unsafe
+        {
+            kept.Dispose();
+        }
+
+        return Opened(status, surface);
     }
 
     /// <summary>The surface <paramref name="asked"/> names over the host's
     /// <c>[Xmip]</c> table <paramref name="table"/>, both JSON: true with
-    /// the choice in <paramref name="answer"/>, false with the refusal.</summary>
-    public bool Decided(string asked, string table, out string answer)
+    /// the choice in <paramref name="decided"/>, false with the refusal.</summary>
+    public bool TryDecided(
+        string asked,
+        string table,
+        [NotNullWhen(true)] out string? decided,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return RuntimeDesign.Call(_decided, asked, table, out answer);
+        return RuntimeDesign.TryCall(
+            RuntimeExports.SurfaceDecided, asked, table, out decided, out refusal);
     }
 
     /// <summary>The files a remote surface presents, <paramref name="asked"/>
     /// as JSON, checked: true with
-    /// <c>{"certificate","key","anchors","kept"}</c>, false with the
-    /// refusal.</summary>
-    public bool Named(string asked, out string answer)
+    /// <c>{"certificate","key","anchors","kept"}</c> in
+    /// <paramref name="named"/>, false with the refusal.</summary>
+    public bool TryNamed(
+        string asked,
+        [NotNullWhen(true)] out string? named,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return RuntimeDesign.Call(_named, asked, string.Empty, out answer);
+        return RuntimeDesign.TryCall(
+            RuntimeExports.SurfaceNamed, asked, string.Empty, out named, out refusal);
     }
 
     /// <summary>The files the host's <c>[Xmip]</c> table
     /// <paramref name="table"/> names, else the environment
     /// <paramref name="asked"/> hands — <c>{"base","environment","kept"}</c>,
     /// both JSON — checked: true with
-    /// <c>{"certificate","key","anchors","kept"}</c>, false with the
-    /// refusal.</summary>
-    public bool Named(string asked, string table, out string answer)
+    /// <c>{"certificate","key","anchors","kept"}</c> in
+    /// <paramref name="named"/>, false with the refusal.</summary>
+    public bool TryNamed(
+        string asked,
+        string table,
+        [NotNullWhen(true)] out string? named,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return RuntimeDesign.Call(_named, asked, table, out answer);
+
+        return RuntimeDesign.TryCall(
+            RuntimeExports.SurfaceNamed, asked, table, out named, out refusal);
     }
 
     /// <summary>What a list of failed Messages that is none says, asked as
     /// JSON; empty for a list.</summary>
     public string Unlisted(string asked)
     {
-        _ = RuntimeDesign.Call(_unlisted, asked, string.Empty, out string said);
-        return said;
+        return RuntimeDesign.Said(RuntimeExports.SurfaceUnlisted, asked, string.Empty);
     }
 
     /// <summary>The node and Send Port <paramref name="scope"/> is at, as
     /// <c>{"node","port"}</c>.</summary>
     public string PortAt(string scope)
     {
-        _ = RuntimeDesign.Call(_portAt, scope, string.Empty, out string said);
-        return said;
+        return RuntimeDesign.Said(RuntimeExports.SurfacePortAt, scope, string.Empty);
     }
 
     /// <summary>Why <c>--remote</c> with <paramref name="address"/> after it
-    /// is refused; empty where it is not.</summary>
-    public string RemoteRefusal(string? address)
+    /// is refused; null where it is not.</summary>
+    public string? RemoteRefusal(string? address)
     {
-        _ = RuntimeDesign.Call(
-            _remoteRefusal, address ?? string.Empty, string.Empty, out string said);
-        return said;
+        return Refusal(RuntimeExports.SurfaceRemoteRefusal, address);
     }
 
     /// <summary>Why <c>--local</c> with <paramref name="endpoint"/> after it
-    /// is refused; empty where it is not.</summary>
-    public string LocalRefusal(string? endpoint)
+    /// is refused; null where it is not.</summary>
+    public string? LocalRefusal(string? endpoint)
     {
-        _ = RuntimeDesign.Call(
-            _localRefusal, endpoint ?? string.Empty, string.Empty, out string said);
-        return said;
+        return Refusal(RuntimeExports.SurfaceLocalRefusal, endpoint);
     }
 
-    private SurfaceNode Opened(
-        delegate* unmanaged[Cdecl]<XmipStr, uint, nint*, int> open, string place, uint within)
+    // An opening never fails but by a defect: a surface that reaches nothing
+    // says why on every answer.
+    private static SurfaceNode Opened(XmipStatus status, SurfaceHandle surface)
     {
-        ArgumentNullException.ThrowIfNull(place);
-        Utf8Pack pack = new([place]);
-        nint handle = 0;
-
-        fixed (byte* data = pack.Bytes)
+        if (status != XmipStatus.Ok)
         {
-            unsafe
-            {
-                Check(open(pack.Borrow(data, 0), within, &handle));
-            }
-        }
-
-        return new SurfaceNode(Calls, handle);
-    }
-
-    private static string Said(
-        delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int> export)
-    {
-        _ = RuntimeDesign.Call(export, string.Empty, string.Empty, out string said);
-        return said;
-    }
-
-    private static void Check(int status)
-    {
-        if (status != 0)
-        {
+            surface.Dispose();
             throw new InvalidOperationException(
-                $"the runtime answered a surface's opening with {(XmipStatus)status}");
+                $"the runtime answered a surface's opening with {status}");
         }
+
+        return new SurfaceNode(surface);
+    }
+
+    private static string Said(RuntimeExports.TextAnswer export)
+    {
+        return RuntimeDesign.Said(export, string.Empty, string.Empty);
+    }
+
+    // The runtime says nothing where a choice is not refused.
+    private static string? Refusal(RuntimeExports.TextAnswer export, string? chosen)
+    {
+        string said = RuntimeDesign.Said(export, chosen ?? string.Empty, string.Empty);
+        return said.Length == 0 ? null : said;
     }
 }

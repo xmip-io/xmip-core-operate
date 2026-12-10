@@ -12,19 +12,19 @@ namespace Xmip.Operate;
 /// </summary>
 public sealed class HeldCaller : IDisposable
 {
-    private readonly RuntimeSecurityRoles calls;
+    private readonly RuntimeSecurityRoles _calls;
 
-    private ulong handle;
+    private ulong _handle;
 
     internal HeldCaller(RuntimeSecurityRoles calls, ulong handle, string name)
     {
-        this.calls = calls;
-        this.handle = handle;
+        _calls = calls;
+        _handle = handle;
         Name = name;
     }
 
     /// <summary>The handle the gate takes back; 0, no one, once disposed.</summary>
-    public ulong Handle => Volatile.Read(ref handle);
+    public ulong Handle => Volatile.Read(ref _handle);
 
     /// <summary>Who the runtime proved the caller is, as its authentication
     /// gate answered: to show, and for a directory to look a role up by;
@@ -35,17 +35,17 @@ public sealed class HeldCaller : IDisposable
     /// long and revoked by the same; null where this one is no one.</summary>
     public HeldCaller? Hold()
     {
-        return calls.Hold(Handle);
+        return _calls.Hold(Handle);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        ulong held = Interlocked.Exchange(ref handle, 0);
+        ulong held = Interlocked.Exchange(ref _handle, 0);
 
         if (held != 0)
         {
-            calls.Release(held);
+            RuntimeSecurityRoles.Release(held);
         }
     }
 

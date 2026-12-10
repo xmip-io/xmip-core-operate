@@ -13,39 +13,39 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ScopeSelectionTest
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 11, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_now = new(2026, 9, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly TestCluster Test = TestCluster.Read();
+    private static readonly TestCluster s_test = TestCluster.Read();
 
     // The test cluster's nodes by what each declares, and a sibling whose
     // name the receiving node's is a prefix of.
-    private static readonly string Receiver = Test.WithRole("receiving");
-    private static readonly string Longer = $"{Receiver}2";
-    private static readonly string Processor = Test.WithRole("work-processing");
-    private static readonly string Sender = Test.WithRole("sending");
-    private static readonly string Nodes = $"{Test.Scope}/node";
+    private static readonly string s_receiver = s_test.WithRole("receiving");
+    private static readonly string s_longer = $"{s_receiver}2";
+    private static readonly string s_processor = s_test.WithRole("work-processing");
+    private static readonly string s_sender = s_test.WithRole("sending");
+    private static readonly string s_nodes = $"{s_test.Scope}/node";
 
     private static Published Cluster()
     {
         return new Published(
-            new($"{Nodes}/{Receiver}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Nodes}/{Receiver}/ReceiveLocation/file", HealthState.Stressed, 55, "slow", Now),
-            new($"{Nodes}/{Longer}/ReceiveLocation/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Nodes}/{Processor}/Subscription/json", HealthState.Done, 90, "refused", Now),
-            new($"{Nodes}/{Sender}/SendPort/tcp", HealthState.Fine, 0, "", Now));
+            new($"{s_nodes}/{s_receiver}/ReceiveLocation/tcp", HealthState.Fine, 0, "", s_now),
+            new($"{s_nodes}/{s_receiver}/ReceiveLocation/file", HealthState.Stressed, 55, "slow", s_now),
+            new($"{s_nodes}/{s_longer}/ReceiveLocation/tcp", HealthState.Fine, 0, "", s_now),
+            new($"{s_nodes}/{s_processor}/Subscription/json", HealthState.Done, 90, "refused", s_now),
+            new($"{s_nodes}/{s_sender}/SendPort/tcp", HealthState.Fine, 0, "", s_now));
     }
 
     [Fact]
     public void AnArgumentWithNoWildcardIsTheScopeItself()
     {
         ScopeSelection? chosen = ScopeSelection.Of(
-            Cluster(), $"{Nodes}/{Receiver}", out string refusal);
+            Cluster(), $"{s_nodes}/{s_receiver}", out string refusal);
 
         Assert.NotNull(chosen);
         Assert.False(chosen.Patterned);
-        Assert.Equal([$"{Nodes}/{Receiver}"], chosen.Scopes);
+        Assert.Equal([$"{s_nodes}/{s_receiver}"], chosen.Scopes);
         Assert.Equal(string.Empty, refusal);
-        Assert.Equal(ScopeSelection.Exactly($"{Nodes}/{Receiver}").Scopes, chosen.Scopes);
+        Assert.Equal(ScopeSelection.Exactly($"{s_nodes}/{s_receiver}").Scopes, chosen.Scopes);
     }
 
     [Fact]
@@ -60,29 +60,29 @@ public sealed class ScopeSelectionTest
     [Fact]
     public void AWildcardNamesTheTopmostScopesItMatches()
     {
-        ScopeSelection? chosen = ScopeSelection.Of(Cluster(), $"{Nodes}/{Receiver}*", out _);
+        ScopeSelection? chosen = ScopeSelection.Of(Cluster(), $"{s_nodes}/{s_receiver}*", out _);
 
         Assert.NotNull(chosen);
         Assert.True(chosen.Patterned);
 
         // The two nodes themselves, not everything beneath them as well: a command
         // reads a scope and what is under it, so a child would be said twice.
-        Assert.Equal([$"{Nodes}/{Receiver}", $"{Nodes}/{Longer}"], chosen.Scopes);
+        Assert.Equal([$"{s_nodes}/{s_receiver}", $"{s_nodes}/{s_longer}"], chosen.Scopes);
     }
 
     [Fact]
     public void APatternThatMatchesNothingIsRefusedNamingItAndWhatThereIs()
     {
-        string nothing = $"{Nodes}/{Receiver}-absent*";
+        string nothing = $"{s_nodes}/{s_receiver}-absent*";
         ScopeSelection? chosen = ScopeSelection.Of(Cluster(), nothing, out string refusal);
-        string[] there = [.. new[] { Receiver, Longer, Processor, Sender }.Order(
+        string[] there = [.. new[] { s_receiver, s_longer, s_processor, s_sender }.Order(
             StringComparer.Ordinal)];
 
         Assert.Null(chosen);
         Assert.StartsWith("REFUSED", refusal, StringComparison.Ordinal);
         Assert.Contains(nothing, refusal, StringComparison.Ordinal);
         Assert.Contains(
-            $"beneath {Nodes} there is: {string.Join(", ", there)}",
+            $"beneath {s_nodes} there is: {string.Join(", ", there)}",
             refusal,
             StringComparison.Ordinal);
         Assert.Contains("source PUBLISHED", refusal, StringComparison.Ordinal);

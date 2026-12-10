@@ -18,22 +18,23 @@ public sealed class EventFeedTest
 {
     private const string NoParty = "is no Party of a node serving in this process";
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // Where a raised Event sits beneath its scope: the sending node's send stage.
-    private static readonly string Sent = $"/node/{Cluster.WithRole("sending")}/SendPort/party-x";
+    private static readonly string s_sent = $"/node/{s_cluster.WithRole("sending")}/SendPort/party-x";
 
     static EventFeedTest()
     {
         // Whatever the policy allows, a subscriber must prove to be a Party.
-        RuntimeLibrary.Rules.Events.AuthorizeBy(_ => true);
+        RuntimeLibrary.Section(static rules => rules.Events, RuntimeEvents.Entrypoints)
+            .AuthorizeBy(_ => true);
     }
 
     [Fact]
     public void AFeedNamesNoPartyAndIsRefusedAndAuditedWhereNoNodeServes()
     {
         using TestFolder directory = new("surface-event");
-        string scope = $"{Cluster.Scope}/surface-event-{Guid.NewGuid():n}";
+        string scope = $"{s_cluster.Scope}/surface-event-{Guid.NewGuid():n}";
         EventFeed feed = new(new ProgramAudit("Xmip.Surface.Test", directory.Path));
 
         UnauthorizedAccessException refused = Assert.Throws<UnauthorizedAccessException>(
@@ -50,7 +51,7 @@ public sealed class EventFeedTest
     public async Task FollowingIsRefusedAsItStartsAndAPublishReachesNobody()
     {
         using TestFolder directory = new("surface-event");
-        string scope = $"{Cluster.Scope}/surface-follow-{Guid.NewGuid():n}";
+        string scope = $"{s_cluster.Scope}/surface-follow-{Guid.NewGuid():n}";
         EventFeed feed = new(new ProgramAudit("Xmip.Surface.Test", directory.Path));
         CancellationToken cancelled = TestContext.Current.CancellationToken;
 
@@ -68,7 +69,7 @@ public sealed class EventFeedTest
             Type = "se.xmip.send.test",
             Action = EventAction.Send,
             Outcome = EventOutcome.Success,
-            Scope = scope + Sent,
+            Scope = scope + s_sent,
         }));
     }
 }

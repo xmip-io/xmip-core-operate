@@ -1,5 +1,8 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading.Channels;
+using Xmip.Abi.Operate;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -19,36 +22,38 @@ namespace Xmip.Surface;
 /// listener is told first and read by the first question after it, as the
 /// runtime's follow says: until 2026-10-13 a .NET watch heard of a change
 /// 1.7 ms after the node posted it.</param>
-internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposable
+/// <param name="clock">What a change's time is read from.</param>
+internal sealed class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvider clock)
+    : IDisposable
 {
     // How long one wait on the runtime's follow lasts before the follower
     // looks whether any watch is left.
-    private static readonly TimeSpan Turn = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan s_turn = TimeSpan.FromMilliseconds(200);
 
-    private readonly Lock gate = new();
-    private PublicationReading? held;
-    private ulong reading = ulong.MaxValue;
+    private readonly Lock _gate = new();
+    private PublicationReading? _held;
+    private ulong _reading = ulong.MaxValue;
 
     // How many tellings the watches heard, how many watches follow, and the
     // tellings heard when what is held was read.
-    private long told;
-    private int watching;
-    private long readAt = -1;
+    private long _told;
+    private int _watching;
+    private long _readAt = -1;
 
     // Whether every question is answered from what was read, read again only
     // where a follow told of another reading since (Hold).
-    private volatile bool holding;
+    private volatile bool _holding;
 
     // The watches, each told through a queue of its own that keeps the
     // latest change; the one thread that waits on the runtime's follow for
     // them while any is told, and the tellings it heard; and the follow's
     // first telling, which every snapshot watch begins at.
-    private readonly Lock watchGate = new();
-    private readonly List<Channel<SurfaceChange>> watches = [];
-    private readonly TaskCompletionSource begun =
+    private readonly Lock _watchGate = new();
+    private readonly List<Channel<SurfaceChange>> _watches = [];
+    private readonly TaskCompletionSource _begun =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private Thread? follower;
-    private ulong heard;
+    private Thread? _follower;
+    private ulong _heard;
 
     public SurfaceNode Node { get; } = node;
 
@@ -67,7 +72,7 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     /// </summary>
     public void Hold()
     {
-        holding = true;
+        _holding = true;
     }
 
     /// <summary>Why the runtime's surface declines every act, empty where an
@@ -78,33 +83,33 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     /// runtime says another reading is there.</summary>
     public PublicationReading Read()
     {
-        if ((holding || (readsAhead && Volatile.Read(ref watching) > 0))
-            && Volatile.Read(ref readAt) == Volatile.Read(ref told)
-            && Volatile.Read(ref held) is { } followed)
+        if ((_holding || (readsAhead && Volatile.Read(ref _watching) > 0))
+            && Volatile.Read(ref _readAt) == Volatile.Read(ref _told)
+            && Volatile.Read(ref _held) is { } followed)
         {
             return followed;
         }
 
-        lock (gate)
+        lock (_gate)
         {
-            long heard = Volatile.Read(ref told);
-            SurfaceReading read = Node.Read(reading);
+            long heard = Volatile.Read(ref _told);
+            SurfaceReading read = Node.Read(_reading);
 
-            if (!read.Changed && held is { } same)
+            if (!read.Changed && _held is { } same)
             {
-                Volatile.Write(ref readAt, heard);
+                Volatile.Write(ref _readAt, heard);
                 return same;
             }
 
             if (read.Publication == 0 || read.Index == 0)
             {
-                return held ?? PublicationReading.Nothing(Source);
+                return _held ?? PublicationReading.Nothing(Source);
             }
 
             PublicationReading adopted = PublicationReading.Of(read, Source);
-            reading = read.Reading;
-            Volatile.Write(ref held, adopted);
-            Volatile.Write(ref readAt, heard);
+            _reading = read.Reading;
+            Volatile.Write(ref _held, adopted);
+            Volatile.Write(ref _readAt, heard);
             return adopted;
         }
     }
@@ -123,6 +128,12 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
             });
         Watch(changes);
 
+        // A stop ends the watch by completing its queue, so the wait below
+        // answers false rather than throwing: the normal end of a watch.
+        using CancellationTokenRegistration stopped = stop.Register(
+            static queue => (queue as ChannelWriter<SurfaceChange>)?.TryComplete(),
+            changes.Writer);
+
         try
         {
             // A snapshot's follow is started, and its first telling waited
@@ -132,18 +143,24 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
             // first, before a view renders over it, and what is told after
             // is a change. Said on another thread, it came after the view
             // had rendered and re-rendered it beneath the operator
-            // (ClusterTopologyTest, 2026-11-17). A node's follow may wait on
-            // its node to answer, so its change is said first.
-            if (readsAhead)
+            // (ClusterTopologyTest, 2026-11-17), so the wait holds the
+            // caller's thread, which the follow never needs: it has its own.
+            // A node's follow may wait on its node to answer, so its change
+            // is said first. A stop before the telling ends the watch with
+            // nothing said.
+            if (readsAhead && !Begun(stop))
             {
-                Begun(stop);
+                yield break;
             }
 
-            yield return SurfaceChange.Initial(Source);
+            yield return SurfaceChange.Initial(Source, clock);
 
-            while (await Next(changes, stop).ConfigureAwait(false))
+            while (!stop.IsCancellationRequested
+                && await changes.Reader.WaitToReadAsync(CancellationToken.None)
+                    .ConfigureAwait(false))
             {
-                while (changes.Reader.TryRead(out SurfaceChange? change))
+                while (!stop.IsCancellationRequested
+                    && changes.Reader.TryRead(out SurfaceChange? change))
                 {
                     yield return change;
                 }
@@ -172,16 +189,20 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
         string type = declared?.Type.Name ?? string.Empty;
         string name = declared?.Action.Name ?? string.Empty;
 
-        try
+        if (!Node.TryAct(
+            caller,
+            action,
+            objects,
+            out IReadOnlyList<(string Node, string Target, int Outcome, string Said)>? acted,
+            out string? refusal))
         {
-            return [.. Node.Act(caller, action, objects).Select(one => new ObjectActed(
-                one.Node, one.Target, type, name, Outcome(one.Outcome), one.Said))];
-        }
-        catch (InvalidOperationException refused)
-        {
+            string said = refusal;
             return [.. objects.Select(one => new ObjectActed(
-                one.Node, one.Target, type, name, ActOutcome.Refused, refused.Message))];
+                one.Node, one.Target, type, name, Acted.Refused, said))];
         }
+
+        return [.. acted.Select(one => new ObjectActed(
+            one.Node, one.Target, type, name, Outcome(one.Outcome), one.Said))];
     }
 
     /// <summary>Pause or resume <paramref name="scope"/>, asked as
@@ -192,7 +213,7 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     {
         (bool applied, int outcome, string result) = Node.Control(
             caller, scope, action == ScopeAction.Pause ? "pause" : "resume", who);
-        ActOutcome came = Outcome(outcome);
+        Acted came = Outcome(outcome);
         return new ScopeOperation(scope, action, applied, result)
         {
             Outcome = came,
@@ -204,8 +225,21 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     /// <paramref name="most"/>.</summary>
     public FailedMessageList Failed(string scope, ulong from, uint most)
     {
-        return FailedMessageList.Parse(
-            System.Text.Encoding.UTF8.GetBytes(Node.Failed(scope, from, most)));
+        // The runtime's answer reaches .NET as text (SurfaceNode.Failed) and
+        // its reader takes UTF-8: encoded into a rented buffer, read whole,
+        // and the buffer given back, never a new array per list.
+        string answer = Node.Failed(scope, from, most);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(answer));
+
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(answer, rented);
+            return FailedMessageList.Parse(rented.AsMemory(0, written));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     public void Dispose()
@@ -216,64 +250,50 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     // A watch told from now, and the follower started where none waits.
     private void Watch(Channel<SurfaceChange> changes)
     {
-        lock (watchGate)
+        lock (_watchGate)
         {
-            watches.Add(changes);
-            Interlocked.Increment(ref watching);
+            _watches.Add(changes);
+            Interlocked.Increment(ref _watching);
 
-            if (follower is null)
+            if (_follower is null)
             {
-                follower = new Thread(Follow)
+                _follower = new Thread(Follow)
                 {
                     IsBackground = true,
                     Name = "xmip-surface-watch",
                 };
-                follower.Start();
+                _follower.Start();
             }
         }
     }
 
     private void Unwatch(Channel<SurfaceChange> changes)
     {
-        lock (watchGate)
+        lock (_watchGate)
         {
-            _ = watches.Remove(changes);
-            Interlocked.Decrement(ref watching);
+            _ = _watches.Remove(changes);
+            Interlocked.Decrement(ref _watching);
         }
     }
 
     // The follow's first telling — it tells once at once, after the reading
     // it starts from — waited for, then the reading as it is now, read and
-    // asked ahead: where a snapshot's watch begins.
-    private void Begun(CancellationToken stop)
+    // asked ahead: where a snapshot's watch begins. False where the stop
+    // came first: whichever of the two handles is set ends the wait, and
+    // neither throws.
+    private bool Begun(CancellationToken stop)
     {
-        try
-        {
-            begun.Task.Wait(stop);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
+        _ = WaitHandle.WaitAny(
+            [((IAsyncResult)_begun.Task).AsyncWaitHandle, stop.WaitHandle]);
 
-        Interlocked.Increment(ref told);
-        Read().AskAhead();
-    }
-
-    // Whether another change is there, waited for with no thread held, or
-    // none once the watch is stopped or the surface released.
-    private static async ValueTask<bool> Next(
-        Channel<SurfaceChange> changes, CancellationToken stop)
-    {
-        try
+        if (stop.IsCancellationRequested)
         {
-            return await changes.Reader.WaitToReadAsync(stop).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // The normal end of a watch.
             return false;
         }
+
+        Interlocked.Increment(ref _told);
+        Read().AskAhead();
+        return true;
     }
 
     // The one wait on the runtime's follow, on a thread of its own while any
@@ -288,8 +308,8 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
         {
             while (true)
             {
-                ulong from = heard;
-                (ulong tells, ulong revision) = Node.Wait(from, Turn);
+                ulong from = _heard;
+                (ulong tells, ulong revision) = Node.Wait(from, s_turn);
 
                 if (Node.Disposed)
                 {
@@ -299,11 +319,11 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
 
                 if (tells > from)
                 {
-                    heard = from == 0 ? 1 : tells;
+                    _heard = from == 0 ? 1 : tells;
 
                     // Every telling counted, so what a held surface answers
                     // from is read again after it (Hold).
-                    Interlocked.Increment(ref told);
+                    Interlocked.Increment(ref _told);
 
                     if (readsAhead)
                     {
@@ -312,20 +332,20 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
 
                     if (from == 0)
                     {
-                        _ = begun.TrySetResult();
+                        _ = _begun.TrySetResult();
                     }
                     else
                     {
                         Tell(new SurfaceChange(
-                            revision, SurfaceChangeKind.All, DateTimeOffset.UtcNow, Source));
+                            revision, SurfaceChangeKind.All, clock.GetUtcNow(), Source));
                     }
                 }
 
-                lock (watchGate)
+                lock (_watchGate)
                 {
-                    if (watches.Count == 0)
+                    if (_watches.Count == 0)
                     {
-                        follower = null;
+                        _follower = null;
                         return;
                     }
                 }
@@ -339,9 +359,9 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
 
     private void Tell(SurfaceChange change)
     {
-        lock (watchGate)
+        lock (_watchGate)
         {
-            foreach (Channel<SurfaceChange> watch in watches)
+            foreach (Channel<SurfaceChange> watch in _watches)
             {
                 _ = watch.Writer.TryWrite(change);
             }
@@ -351,27 +371,28 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead) : IDisposab
     // Every watch ended, with what failed where the wait failed.
     private void End(Exception? failed)
     {
-        lock (watchGate)
+        lock (_watchGate)
         {
-            foreach (Channel<SurfaceChange> watch in watches)
+            foreach (Channel<SurfaceChange> watch in _watches)
             {
                 _ = watch.Writer.TryComplete(failed);
             }
 
-            follower = null;
+            _follower = null;
         }
 
-        _ = begun.TrySetResult();
+        _ = _begun.TrySetResult();
     }
 
-    // XMIP_ACTED_*, as section 28.3 numbers what came of an act.
-    private static ActOutcome Outcome(int outcome)
+    // XMIP_ACTED_*, as section 28.3 numbers what came of an act; any number
+    // the header does not name is refused.
+    private static Acted Outcome(int outcome)
     {
         return outcome switch
         {
-            0 => ActOutcome.Taken,
-            1 => ActOutcome.Asked,
-            _ => ActOutcome.Refused,
+            (int)Acted.Taken => Acted.Taken,
+            (int)Acted.Asked => Acted.Asked,
+            _ => Acted.Refused,
         };
     }
 }

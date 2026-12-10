@@ -17,10 +17,11 @@ namespace Xmip.Surface;
 /// ADR-0014, amendment 2026-10-13), loaded from the library the one
 /// discovery rule found. Each is an operator's act and is audited with what
 /// the runtime answered (ADR-0062): a save, every node's slice and ship, a
-/// refused edit, a validate and a plan.
+/// refused edit, a validate and a plan. It owns the runtime it loads, and
+/// lets go of it when disposed.
 /// </summary>
 public sealed class RuntimeCommands(
-    string libraryPath, ProgramAudit audit, SliceDelivery delivery)
+    string libraryPath, ProgramAudit audit, SliceDelivery delivery) : IDisposable
 {
     private ConfigurationRuntime? _own;
 
@@ -153,11 +154,11 @@ public sealed class RuntimeCommands(
 
         return Audited("plan node", sliced.Outcome switch
         {
-            NodeDelivery.Standing.Shipped placed => Runtime().Plan(placed.Path),
-            NodeDelivery.Standing.NotShipped written => Runtime().Plan(written.Path),
-            NodeDelivery.Standing.Refused => new ConfigurationVerdict(
+            SliceShipped placed => Runtime().Plan(placed.Path),
+            SliceNotShipped written => Runtime().Plan(written.Path),
+            SliceRefused => new ConfigurationVerdict(
                 delivery.ClusterPath, XmipStatus.Invalid, [], sliced.Said),
-            null => throw UnionDefault.Of<NodeDelivery.Standing>(),
+            null => throw UnionDefault.Of<SliceStanding>(),
         });
     }
 
@@ -179,10 +180,10 @@ public sealed class RuntimeCommands(
     {
         (string? slice, bool shipped) = node.Outcome switch
         {
-            NodeDelivery.Standing.Shipped placed => (placed.Path, true),
-            NodeDelivery.Standing.NotShipped written => (written.Path, false),
-            NodeDelivery.Standing.Refused => (null, false),
-            null => throw UnionDefault.Of<NodeDelivery.Standing>(),
+            SliceShipped placed => (placed.Path, true),
+            SliceNotShipped written => (written.Path, false),
+            SliceRefused => (null, false),
+            null => throw UnionDefault.Of<SliceStanding>(),
         };
         Dictionary<string, string> properties = new()
         {
@@ -226,6 +227,13 @@ public sealed class RuntimeCommands(
             });
 
         return verdict;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _own?.Dispose();
+        _own = null;
     }
 
     private ConfigurationRuntime Runtime()

@@ -9,9 +9,4 @@ namespace Xmip.Operate;
 /// means it is not, one problem per line; anything else is about the call
 /// rather than the document.
 /// </summary>
-public sealed record ValidationRecord(XmipStatus Status, IReadOnlyList<string> Problems)
-{
-    /// <summary>The configuration is good: the runtime validated it and found
-    /// nothing to say.</summary>
-    public bool IsValid => Status == XmipStatus.Ok && Problems.Count == 0;
-}
+public sealed record ValidationRecord(XmipStatus Status, IReadOnlyList<string> Problems);

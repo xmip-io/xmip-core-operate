@@ -36,7 +36,7 @@ public sealed class SliceDeliveryTest : IDisposable
         Assert.Equal([here, there], delivered.Select(node => node.Node));
 
         NodeDelivery shipped = delivered[0];
-        string placed = Assert.IsType<NodeDelivery.Standing.Shipped>(shipped.Outcome.Value).Path;
+        string placed = Assert.IsType<SliceShipped>(shipped.Outcome.Value).Path;
         Assert.Equal(delivery.PathOf(here), placed);
         Assert.True(NodeSlice.TrySlice(
             cluster.Text, here, out IReadOnlyList<NodeSlice> slice, out string why), why);
@@ -55,7 +55,7 @@ public sealed class SliceDeliveryTest : IDisposable
             Path.GetDirectoryName(cluster.Path)!, SliceDelivery.AuthorityFolder)));
 
         NodeDelivery written = delivered[1];
-        Assert.True(File.Exists(Assert.IsType<NodeDelivery.Standing.NotShipped>(
+        Assert.True(File.Exists(Assert.IsType<SliceNotShipped>(
             written.Outcome.Value).Path));
         Assert.Contains("not shipped", written.Said, StringComparison.Ordinal);
     }
@@ -77,10 +77,10 @@ public sealed class SliceDeliveryTest : IDisposable
         IReadOnlyList<NodeDelivery> delivered = delivery.Deliver(cluster);
 
         NodeDelivery bad = Assert.Single(delivered, node => node.Node == refused);
-        Assert.IsType<NodeDelivery.Standing.Refused>(bad.Outcome.Value);
+        Assert.IsType<SliceRefused>(bad.Outcome.Value);
         Assert.False(File.Exists(delivery.PathOf(refused)));
         Assert.NotEmpty(bad.Said);
-        Assert.Contains(delivered, node => node.Outcome is NodeDelivery.Standing.NotShipped);
+        Assert.Contains(delivered, node => node.Outcome is SliceNotShipped);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class SliceDeliveryTest : IDisposable
         {
             ClusterConfiguration cluster = ClusterConfiguration.Open(path);
             Assert.True(cluster.TryEdit(
-                new ClusterEdit.Set(["service"], ["name"], $"\"w{writer}\""), out string e), e);
+                new ValueAssignment(["service"], ["name"], $"\"w{writer}\""), out string e), e);
             return cluster.Text;
         })];
         string[] slices = [.. texts.Select(text =>
@@ -128,12 +128,15 @@ public sealed class SliceDeliveryTest : IDisposable
             // (Windows), the one refused says so in words, and the slice on
             // disk is still one writer's, whole.
             NodeDelivery[] delivered = await Task.WhenAll(deliveries);
-            Assert.Contains(delivered, node => node.Outcome is NodeDelivery.Standing.Shipped);
+            Assert.Contains(delivered, node => node.Outcome is SliceShipped);
             Assert.All(delivered, node => Assert.True(
-                node.Outcome is NodeDelivery.Standing.Shipped
+                node.Outcome is SliceShipped
                     || node.Said.StartsWith(NotWritten, StringComparison.Ordinal),
                 node.Said));
-            Assert.Contains(Unsigned(File.ReadAllText(delivery.PathOf(here))), slices);
+            Assert.Contains(
+                Unsigned(await File.ReadAllTextAsync(
+                    delivery.PathOf(here), TestContext.Current.CancellationToken)),
+                slices);
             Assert.Equal(
                 [SliceDelivery.FileName],
                 Directory.GetFiles(Path.GetDirectoryName(delivery.PathOf(here))!)
@@ -158,7 +161,7 @@ public sealed class SliceDeliveryTest : IDisposable
         {
             NodeDelivery delivered = delivery.Deliver(cluster.Text, here);
 
-            Assert.True(delivered.Outcome is NodeDelivery.Standing.Shipped, delivered.Said);
+            Assert.True(delivered.Outcome is SliceShipped, delivered.Said);
         }
     }
 
@@ -178,7 +181,7 @@ public sealed class SliceDeliveryTest : IDisposable
         Assert.Equal(cluster.Nodes, delivered.Select(node => node.Node));
         Assert.All(delivered, node =>
         {
-            Assert.IsType<NodeDelivery.Standing.Refused>(node.Outcome.Value);
+            Assert.IsType<SliceRefused>(node.Outcome.Value);
             Assert.StartsWith("REFUSED:", node.Said, StringComparison.Ordinal);
             Assert.Contains("a newer save replaced it", node.Said, StringComparison.Ordinal);
             Assert.False(File.Exists(delivery.PathOf(node.Node)));

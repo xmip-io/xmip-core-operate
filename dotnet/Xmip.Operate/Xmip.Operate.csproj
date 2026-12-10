@@ -21,19 +21,6 @@
     <!-- It calls the runtime's exports through function pointers. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
-    <!-- C# 15's updated memory safety rules, a preview (adopted until the
-         first Linear release): a pointer type is safe to name and pass; only
-         a dereference and a call through a function pointer need an unsafe
-         block, and a member whose safety rests on its caller is marked
-         unsafe, so its caller needs one too. The binding's own rules. -->
-    <LangVersion>preview</LangVersion>
-    <Features>$(Features);updated-memory-safety-rules</Features>
-    <!-- IDE0380 ("'unsafe' modifier is unnecessary") flags a member whose
-         body is all in unsafe blocks, where the modifier now says its caller
-         needs one; removing it drops that promise silently. Xmip.Abi says
-         why, and when this line goes. -->
-    <NoWarn>$(NoWarn);IDE0380</NoWarn>
-
     <!-- Xmip.Operations on an iPhone is compiled ahead of time and trimmed.
          A model it carries must not need anything the trimmer removes, and
          this asks the analyzers to say so. -->
@@ -47,9 +34,12 @@
   </ItemGroup>
 
   <!-- The load rule's platform choice is internal: only NativeRuntime makes
-       it, and its test proves each platform's way. -->
+       it, and its test proves each platform's way. The remote build's test
+       reads the library's file name and the words a remote build refuses
+       in. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Xmip.Operate.Test" />
+    <InternalsVisibleTo Include="Xmip.Operate.RemoteBuild.Test" />
   </ItemGroup>
 
   <!--

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Xmip.Abi.Operate;
 
@@ -15,7 +16,7 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeSecureSurfaceTest
 {
-    private static RuntimeSecureSurface Hosting => RuntimeRulesTest.Rules.Hosting;
+    private static RuntimeSecureSurface Hosting => RuntimeRulesTest.Hosting;
 
     [Fact]
     public void AHostIssuedUnderAKeptAuthorityIsListenedOnAndStopped()
@@ -24,25 +25,39 @@ public sealed class RuntimeSecureSurfaceTest
 
         string authority = place.Inside("authority");
         Assert.True(
-            Hosting.Issue(authority, "test", "127.0.0.1", place.Path,
-                out SecureSurfaceIssued issued, out string refused),
+            Hosting.TryIssue(authority, "test", "127.0.0.1", place.Path,
+                out SecureSurfaceIssued? issued, out string? refused),
             refused);
         using X509Certificate2 leaf =
             X509CertificateLoader.LoadCertificateFromFile(issued.Certificate);
         Assert.Equal("CN=127.0.0.1", leaf.Subject);
         Assert.Equal(Path.Combine(authority, "authority.pem"), issued.Anchor);
 
-        using SecureSurfaceListener? listener = Hosting.Open(
-            Protection.Tls, "127.0.0.1:0", File.ReadAllText(issued.Certificate),
-            File.ReadAllText(issued.Key), File.ReadAllText(issued.Anchor), out string reason);
-        Assert.NotNull(listener);
+        byte[] key = File.ReadAllBytes(issued.Key);
+        SecureSurfaceListener? opened;
+        string? reason;
+
+        try
+        {
+            Assert.True(
+                Hosting.TryOpen(
+                    Protection.Tls, "127.0.0.1:0", File.ReadAllText(issued.Certificate),
+                    key, File.ReadAllText(issued.Anchor), out opened, out reason),
+                reason);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+
+        using SecureSurfaceListener listener = opened;
         Assert.StartsWith("127.0.0.1:", listener.Address, StringComparison.Ordinal);
         listener.Stop();
-        Assert.True(listener.Accept() is SecureSurfaceAccepted.Stopped, reason);
+        Assert.True(listener.Accept() is ListenerStopped);
 
-        Assert.False(Hosting.Issue(authority, "test", " ", place.Path, out _, out refused));
+        Assert.False(Hosting.TryIssue(authority, "test", " ", place.Path, out _, out refused));
         Assert.Contains("host", refused, StringComparison.Ordinal);
-        Assert.Null(Hosting.Open((Protection)7, "127.0.0.1:0", "", "", "", out reason));
+        Assert.False(Hosting.TryOpen((Protection)7, "127.0.0.1:0", "", [], "", out _, out reason));
         Assert.Contains("no protection 7", reason, StringComparison.Ordinal);
     }
 }

@@ -1,5 +1,4 @@
-using System.Runtime.InteropServices;
-using System.Text.Json;
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -9,9 +8,9 @@ namespace Xmip.Operate;
 /// Section 21 of <c>include/xmip_operate.h</c>, crossed by P/Invoke: a web
 /// host's secure surface, protected by Xmip itself (ADR-0009, amendment
 /// 2026-10-21). A host hands the protection of its connections to the
-/// runtime and keeps HTTP: <see cref="Open"/> gives a
+/// runtime and keeps HTTP: <see cref="TryOpen"/> gives a
 /// <see cref="SecureSurfaceListener"/> whose sessions a web server reads and
-/// writes, the <see cref="Protection"/> a parameter, and <see cref="Issue"/>
+/// writes, the <see cref="Protection"/> a parameter, and <see cref="TryIssue"/>
 /// issues the host a certificate under an authority kept in a folder. The
 /// handshake, the anchors' verdict and every word are <c>xmip-core-library-tls</c>'s and
 /// <c>xmip-core-provision</c>'s; this binds each call once.
@@ -19,43 +18,13 @@ namespace Xmip.Operate;
 /// <remarks>A node's build only, as sections 10 to 16.</remarks>
 public sealed class RuntimeSecureSurface
 {
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int> _issue;
+    // Where a host's files were written, or why not, fits this; asked once,
+    // as asking again would find its own files there.
+    private const int Issued = 16 * 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<
-        int, XmipStr, XmipStr, XmipStr, XmipStr, nint*, byte*, nuint, nuint*, int> _open;
-
-    internal RuntimeSecureSurface(nint library, RuntimeSecurityRoles callers)
+    internal RuntimeSecureSurface(RuntimeSecurityRoles callers)
     {
         Callers = callers;
-        _issue = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr, XmipStr, XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.HostIssueEntrypoint);
-        _open = (delegate* unmanaged[Cdecl]<
-            int, XmipStr, XmipStr, XmipStr, XmipStr, nint*, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.ListenerOpenEntrypoint);
-        Address = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.ListenerAddressEntrypoint);
-        Accept = (delegate* unmanaged[Cdecl]<nint, nint*, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.ListenerAcceptEntrypoint);
-        Stop = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.ListenerStopEntrypoint);
-        Free = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.ListenerFreeEntrypoint);
-        Peer = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SessionPeerEntrypoint);
-        Caller = (delegate* unmanaged[Cdecl]<nint, ulong*, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.CallerProvenEntrypoint);
-        Ends = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SessionEndsEntrypoint);
-        Read = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SessionReadEntrypoint);
-        Write = (delegate* unmanaged[Cdecl]<nint, XmipStr, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SessionWriteEntrypoint);
-        Close = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.SessionCloseEntrypoint);
-        SessionFree = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.SessionFreeEntrypoint);
     }
 
     /// <summary>Section 21's symbols, which a node's runtime exports.</summary>
@@ -76,31 +45,8 @@ public sealed class RuntimeSecureSurface
         OperateAbi.SessionFreeEntrypoint,
     ];
 
-    // The calls a listener and a session make on their handles.
-    internal readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> Address;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, nint*, byte*, nuint, nuint*, int> Accept;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, void> Stop;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, void> Free;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> Peer;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, ulong*, byte*, nuint, nuint*, int> Caller;
-
     // Section 18's held callers, which a session's proven caller is one of.
     internal RuntimeSecurityRoles Callers { get; }
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> Ends;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> Read;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, XmipStr, int> Write;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, void> Close;
-
-    internal readonly delegate* unmanaged[Cdecl]<nint, void> SessionFree;
 
     /// <summary>
     /// The authority kept in the folder <paramref name="authority"/> — made
@@ -110,92 +56,98 @@ public sealed class RuntimeSecureSurface
     /// written by the runtime into <paramref name="folder"/> as private files,
     /// the key never entering this process: where the chain, the key and
     /// the authority's certificate, the anchor, are. Or false with the
-    /// runtime's sentence in <paramref name="refused"/>.
+    /// runtime's sentence in <paramref name="refusal"/>.
     /// </summary>
-    public bool Issue(
-        string authority, string name, string host, string folder,
-        out SecureSurfaceIssued issued, out string refused)
+    public bool TryIssue(
+        string authority,
+        string name,
+        string host,
+        string folder,
+        [NotNullWhen(true)] out SecureSurfaceIssued? issued,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(authority);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(folder);
 
-        Utf8Pack pack = new([authority, name, host, folder]);
-        byte[] room = new byte[RuntimeRemotes.Room];
-        nuint length = 0;
-        int status;
+        issued = null;
 
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = room)
+        XmipStatus status = NativeOnce.Ask(
+            (Authority: authority, Name: name, Host: host, Folder: folder),
+            Issued,
+            static (asked, into, out length) => RuntimeExports.HostIssue(
+                asked.Authority,
+                asked.Name,
+                asked.Host,
+                asked.Folder,
+                into,
+                (nuint)into.Length,
+                out length),
+            out string text);
+
+        if (status != XmipStatus.Ok)
         {
-            unsafe
-            {
-                status = _issue(
-                    pack.Borrow(data, 0), pack.Borrow(data, 1), pack.Borrow(data, 2),
-                    pack.Borrow(data, 3), written, (nuint)room.Length, &length);
-            }
-        }
-
-        string text = RuntimeRemotes.Said(room, length);
-        issued = new SecureSurfaceIssued(string.Empty, string.Empty, string.Empty);
-        refused = string.Empty;
-
-        if (status != 0)
-        {
-            refused = status == (int)XmipStatus.Invalid
-                ? text
-                : $"the runtime answered with {(XmipStatus)status}";
+            refusal = status == XmipStatus.Invalid ? text : $"the runtime answered with {status}";
             return false;
         }
 
-        using JsonDocument answer = JsonDocument.Parse(text);
-        JsonElement root = answer.RootElement;
+        HostIssuedWire written = OperateJson.Read(text, OperateJson.Default.HostIssuedWire);
         issued = new SecureSurfaceIssued(
-            root.GetProperty("certificate").GetString() ?? string.Empty,
-            root.GetProperty("key").GetString() ?? string.Empty,
-            root.GetProperty("anchor").GetString() ?? string.Empty);
+            OperateJson.Text(written.Certificate),
+            OperateJson.Text(written.Key),
+            OperateJson.Text(written.Anchor));
+        refusal = null;
         return true;
     }
 
     /// <summary>
     /// A listener on <paramref name="listen"/>, <c>host:port</c>, protected by
     /// <paramref name="protection"/> (<see cref="Protection.Tls"/>, the one
-    /// built), presenting
-    /// <paramref name="certificate"/> with <paramref name="key"/> and
-    /// verifying a browser's certificate against <paramref name="anchors"/>,
-    /// each PEM text; a browser that presents none is let through as no one.
-    /// Null with the runtime's reason.
+    /// built), presenting <paramref name="certificate"/> with
+    /// <paramref name="key"/>, its UTF-8 the caller holds and overwrites
+    /// (<see cref="PinnedSecret"/>), and verifying a browser's certificate
+    /// against <paramref name="anchors"/>, each PEM text; a browser that
+    /// presents none is let through as no one; in <paramref name="opened"/>.
+    /// False with the runtime's reason.
     /// </summary>
-    public SecureSurfaceListener? Open(
+    public bool TryOpen(
         Protection protection,
-        string listen, string certificate, string key, string anchors, out string reason)
+        string listen,
+        string certificate,
+        ReadOnlySpan<byte> key,
+        string anchors,
+        [NotNullWhen(true)] out SecureSurfaceListener? opened,
+        [NotNullWhen(false)] out string? reason)
     {
         ArgumentNullException.ThrowIfNull(listen);
         ArgumentNullException.ThrowIfNull(certificate);
-        ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(anchors);
 
-        Utf8Pack pack = new([listen, certificate, key, anchors]);
-        byte[] report = new byte[RuntimeRemotes.Room];
-        nuint length = 0;
-        nint handle = 0;
-        int status;
+        Span<byte> report = stackalloc byte[RuntimeRemotes.Report];
+        XmipStatus status = RuntimeExports.ListenerOpen(
+            protection,
+            listen,
+            certificate,
+            key,
+            anchors,
+            out ListenerHandle listener,
+            report,
+            (nuint)report.Length,
+            out nuint length);
 
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = report)
+        if (status == XmipStatus.Ok && !listener.IsInvalid)
         {
-            unsafe
-            {
-                status = _open(
-                    (int)protection,
-                    pack.Borrow(data, 0), pack.Borrow(data, 1), pack.Borrow(data, 2),
-                    pack.Borrow(data, 3), &handle, written, (nuint)report.Length, &length);
-            }
+            opened = new SecureSurfaceListener(Callers, listener);
+            reason = null;
+            return true;
         }
 
-        Array.Clear(pack.Bytes);
-        reason = status == 0 ? string.Empty : RuntimeRemotes.Said(report, length);
-        return status == 0 && handle != 0 ? new SecureSurfaceListener(this, handle) : null;
+        listener.Dispose();
+        opened = null;
+        reason = status == XmipStatus.Ok
+            ? "the runtime opened no listener"
+            : RuntimeRemotes.Said(report, length);
+        return false;
     }
 }

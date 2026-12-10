@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
@@ -7,35 +9,31 @@ namespace Xmip.Operate;
 /// browser's handshake finished by the runtime, a browser whose certificate
 /// the anchors refuse told and never accepted, one presenting none let
 /// through. <see cref="Stop"/> from any thread wakes every
-/// <see cref="Accept"/>; <see cref="Dispose"/> stops it, lets every accept
-/// in flight return and frees it. A session it handed over stays its
-/// holder's.
+/// <see cref="Accept"/>; <see cref="Dispose"/> stops it and frees it once
+/// every accept in flight has returned (<see cref="ListenerHandle"/>). A
+/// session it handed over stays its holder's.
 /// </summary>
 public sealed class SecureSurfaceListener : IDisposable
 {
-    private readonly RuntimeSecureSurface calls;
+    // Where it listens fits this first: host:port.
+    private const int Endpoint = 256;
 
-    private nint handle;
+    private readonly RuntimeSecurityRoles _callers;
 
-    private int inFlight;
+    private readonly ListenerHandle _handle;
 
-    internal SecureSurfaceListener(RuntimeSecureSurface calls, nint handle)
+    private bool _disposed;
+
+    internal SecureSurfaceListener(RuntimeSecurityRoles callers, ListenerHandle handle)
     {
-        this.calls = calls;
-        this.handle = handle;
-
-        byte[] text = new byte[256];
-        nuint length = 0;
-
-        fixed (byte* written = text)
-        {
-            unsafe
-            {
-                _ = calls.Address(handle, written, (nuint)text.Length, &length);
-            }
-        }
-
-        Address = RuntimeRemotes.Said(text, length);
+        _callers = callers;
+        _handle = handle;
+        Address = NativeAnswer.Ask(
+            handle,
+            Endpoint,
+            static (listener, into, out length) => RuntimeExports.ListenerAddress(
+                listener, into, (nuint)into.Length, out length),
+            static (_, _, address) => Encoding.UTF8.GetString(address));
     }
 
     /// <summary>Where it listens, <c>host:port</c>, the port a bind to port 0
@@ -46,48 +44,48 @@ public sealed class SecureSurfaceListener : IDisposable
     /// The next connection whose handshake finished, waiting until there is
     /// one: a session, or a handshake that did not finish — refused by the
     /// anchors, or for any other reason — which never ends the listener, or
-    /// <see cref="SecureSurfaceAccepted.Stopped"/> once it is stopped or disposed.
+    /// <see cref="ListenerStopped"/> once it is stopped or disposed.
     /// </summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "The caller owns a finished session; a refused one is disposed here.")]
+    [SuppressMessage("Style", "IDE0072:Add missing cases",
+        Justification = "XmipStatus is extensible: a module may add values.")]
     public SecureSurfaceAccepted Accept()
     {
-        Interlocked.Increment(ref inFlight);
+        if (!Enter())
+        {
+            return new ListenerStopped();
+        }
 
         try
         {
-            nint held = Volatile.Read(ref handle);
+            Span<byte> report = stackalloc byte[RuntimeRemotes.Report];
+            XmipStatus status = RuntimeExports.ListenerAccept(
+                _handle,
+                out SessionHandle session,
+                report,
+                (nuint)report.Length,
+                out nuint length);
 
-            if (held == 0)
+            if (status == XmipStatus.Ok && !session.IsInvalid)
             {
-                return new SecureSurfaceAccepted.Stopped();
+                return new HandshakeFinished(
+                    new SecureSurfaceSession(_callers, session));
             }
 
-            byte[] report = new byte[RuntimeRemotes.Room];
-            nuint length = 0;
-            nint session = 0;
-            int status;
-
-            fixed (byte* written = report)
-            {
-                unsafe
-                {
-                    status = calls.Accept(held, &session, written, (nuint)report.Length, &length);
-                }
-            }
-
+            session.Dispose();
             string said = RuntimeRemotes.Said(report, length);
 
             return status switch
             {
-                0 when session != 0 => new SecureSurfaceAccepted.Accepted(
-                    new SecureSurfaceSession(calls, session)),
-                (int)XmipStatus.Cancelled => new SecureSurfaceAccepted.Stopped(),
-                (int)XmipStatus.Auth => new SecureSurfaceAccepted.Refused(said),
-                _ => new SecureSurfaceAccepted.Failed(said),
+                XmipStatus.Cancelled => new ListenerStopped(),
+                XmipStatus.Auth => new BrowserRefused(said),
+                _ => new HandshakeFailed(said),
             };
         }
         finally
         {
-            Interlocked.Decrement(ref inFlight);
+            Exit();
         }
     }
 
@@ -95,54 +93,44 @@ public sealed class SecureSurfaceListener : IDisposable
     /// any thread.</summary>
     public void Stop()
     {
-        Interlocked.Increment(ref inFlight);
+        if (!Enter())
+        {
+            return;
+        }
 
         try
         {
-            nint held = Volatile.Read(ref handle);
-
-            if (held != 0)
-            {
-                unsafe
-                {
-                    calls.Stop(held);
-                }
-            }
+            RuntimeExports.ListenerStop(_handle);
         }
         finally
         {
-            Interlocked.Decrement(ref inFlight);
+            Exit();
         }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        // Taken first, so no call begun after sees it; a call begun before
-        // is counted, and the handle is freed once each has returned. A
-        // stopped listener answers every accept at once.
-        nint held = Interlocked.Exchange(ref handle, 0);
-
-        if (held == 0)
+        if (Interlocked.Exchange(ref _disposed, true))
         {
             return;
         }
 
-        unsafe
-        {
-            calls.Stop(held);
-        }
+        // A stopped listener answers every accept at once; the handle is
+        // freed once the last has returned.
+        RuntimeExports.ListenerStop(_handle);
+        _handle.Dispose();
+    }
 
-        SpinWait waiting = default;
+    // A call crosses only while the listener is not disposed, the handle
+    // held until it returns.
+    private bool Enter()
+    {
+        return !Volatile.Read(ref _disposed) && HandleHold.Enter(_handle);
+    }
 
-        while (Volatile.Read(ref inFlight) > 0)
-        {
-            waiting.SpinOnce();
-        }
-
-        unsafe
-        {
-            calls.Free(held);
-        }
+    private void Exit()
+    {
+        HandleHold.Exit(_handle);
     }
 }

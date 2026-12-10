@@ -1,5 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
 
@@ -14,34 +15,57 @@ public sealed partial class SurfaceNode
     /// <paramref name="caller"/>: each node is asked once with every object
     /// of its own (<c>xmip_surface_act_v1</c>), and what came of each,
     /// XMIP_ACTED_*, and the node's sentence are answered in the objects'
-    /// order.</summary>
-    public IReadOnlyList<(string Node, string Target, int Outcome, string Said)> Act(
-        HeldCaller? caller, uint action, IReadOnlyList<IActionable> objects)
+    /// order, true. False with the surface's words in
+    /// <paramref name="refusal"/> where it refused the call whole: no action
+    /// Xmip declares, or input that does not read.</summary>
+    public bool TryAct(
+        HeldCaller? caller,
+        uint action,
+        IReadOnlyList<IActionable> objects,
+        [NotNullWhen(true)] out IReadOnlyList<(
+            string Node, string Target, int Outcome, string Said)>? acted,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(objects);
 
-        JsonArray asked = [];
+        SurfaceObjectWire[] asked = new SurfaceObjectWire[objects.Count];
 
-        foreach (IActionable one in objects)
+        for (int at = 0; at < asked.Length; at++)
         {
-            asked.Add((JsonNode)new JsonObject
-            {
-                ["node"] = one.Node,
-                ["target"] = one.Target,
-                ["expected"] = one.State,
-            });
+            IActionable one = objects[at];
+            asked[at] = new SurfaceObjectWire(one.Node, one.Target, one.State);
         }
 
-        string input = new JsonObject
+        string input = JsonSerializer.Serialize(
+            new SurfaceActAskedWire(action, asked), OperateJson.Default.SurfaceActAskedWire);
+        if (!TryTaken(
+            RuntimeExports.SurfaceAct,
+            caller?.Handle ?? 0,
+            input,
+            again: false,
+            OperateJson.Default.SurfaceActedWire,
+            out SurfaceActedWire? said,
+            out refusal))
         {
-            ["action"] = action,
-            ["objects"] = asked,
-        }.ToJsonString();
-        JsonElement said = Asked(() => Taken(
-            calls.Act(handle, caller?.Handle ?? 0, input, out string text), text));
-        return [.. said.GetProperty("results").EnumerateArray().Select(one => (
-            Text(one, "node"), Text(one, "target"), one.GetProperty("outcome").GetInt32(),
-            Text(one, "said")))];
+            acted = null;
+            return false;
+        }
+
+        (string, string, int, string)[] results = new (string, string, int, string)[
+            said.Results.Count];
+
+        for (int at = 0; at < results.Length; at++)
+        {
+            SurfaceResultWire one = said.Results[at];
+            results[at] = (
+                OperateJson.Text(one.Node),
+                OperateJson.Text(one.Target),
+                one.Outcome,
+                OperateJson.Text(one.Said));
+        }
+
+        acted = results;
+        return true;
     }
 
     /// <summary>Pause or resume <paramref name="scope"/>, the action
@@ -52,18 +76,20 @@ public sealed partial class SurfaceNode
     public (bool Applied, int Outcome, string Result) Control(
         HeldCaller? caller, string scope, string action, string who)
     {
-        string asked = new JsonObject
-        {
-            ["scope"] = scope,
-            ["action"] = action,
-            ["who"] = who,
-        }.ToJsonString();
-        JsonElement said = Asked(() => Taken(
-            calls.Control(handle, caller?.Handle ?? 0, asked, out string text), text));
-        return (
-            said.GetProperty("applied").GetBoolean(),
-            said.GetProperty("outcome").GetInt32(),
-            Text(said, "result"));
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(who);
+
+        string asked = JsonSerializer.Serialize(
+            new ControlAskedWire(scope, action, who), OperateJson.Default.ControlAskedWire);
+        ControlledWire said = Taken(
+            RuntimeExports.SurfaceControl,
+            caller?.Handle ?? 0,
+            asked,
+            again: false,
+            OperateJson.Default.ControlledWire);
+
+        return (said.Applied, said.Outcome, OperateJson.Text(said.Result));
     }
 
     /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,
@@ -72,51 +98,111 @@ public sealed partial class SurfaceNode
     /// <c>failure</c>.</summary>
     public string Failed(string scope, ulong from, uint most)
     {
-        string asked = new JsonObject
+        ArgumentNullException.ThrowIfNull(scope);
+        ObjectDisposedException.ThrowIf(!Enter(), this);
+
+        try
         {
-            ["scope"] = scope,
-            ["from"] = from,
-            ["most"] = most,
-        }.ToJsonString();
-        return Within(() => Taken(calls.Failed(handle, asked, out string text), text));
+            string asked = JsonSerializer.Serialize(
+                new FailedAskedWire(scope, from, most), OperateJson.Default.FailedAskedWire);
+            (XmipStatus status, string text) = Text(RuntimeExports.SurfaceFailed, 0, asked);
+
+            return status == XmipStatus.Ok ? text : throw new InvalidOperationException(text);
+        }
+        finally
+        {
+            Exit();
+        }
     }
 
     /// <summary>The secrets the node at <paramref name="node"/> keeps, as
-    /// <paramref name="caller"/>: true with their JSON, false with why not.</summary>
-    public bool Secrets(HeldCaller? caller, string node, out string said)
+    /// <paramref name="caller"/>: true with their JSON in
+    /// <paramref name="secrets"/>, false with why not.</summary>
+    public bool TrySecrets(
+        HeldCaller? caller,
+        string node,
+        [NotNullWhen(true)] out string? secrets,
+        [NotNullWhen(false)] out string? refusal)
     {
-        string text = string.Empty;
-        int status = 0;
-        _ = Within(() =>
+        ArgumentNullException.ThrowIfNull(node);
+        ObjectDisposedException.ThrowIf(!Enter(), this);
+
+        try
         {
-            status = calls.Secrets(handle, caller?.Handle ?? 0, node, out text);
-            return text;
-        });
-        said = text;
-        return status == 0;
+            (XmipStatus status, string said) = Text(
+                RuntimeExports.SurfaceSecrets, caller?.Handle ?? 0, node);
+
+            if (status != XmipStatus.Ok)
+            {
+                secrets = null;
+                refusal = said;
+                return false;
+            }
+
+            secrets = said;
+            refusal = null;
+            return true;
+        }
+        finally
+        {
+            Exit();
+        }
     }
 
     /// <summary>Set the secret <paramref name="name"/> of <paramref name="kind"/>
-    /// to <paramref name="value"/> through the node at <paramref name="node"/>,
-    /// as <paramref name="caller"/>: whether it was set, and the sentence.</summary>
+    /// to the UTF-8 <paramref name="utf8"/>, which the caller holds and
+    /// overwrites (<see cref="PinnedSecret"/>), through the node at
+    /// <paramref name="node"/>, as <paramref name="caller"/>: whether it was
+    /// set, and the sentence.</summary>
     public (bool Applied, string Result) SetSecret(
-        HeldCaller? caller, string node, string name, string kind, string value)
+        HeldCaller? caller, string node, string name, string kind, ReadOnlySpan<byte> utf8)
     {
-        string asked = new JsonObject
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(kind);
+        ObjectDisposedException.ThrowIf(!Enter(), this);
+
+        try
         {
-            ["node"] = node,
-            ["name"] = name,
-            ["kind"] = kind,
-        }.ToJsonString();
-        JsonElement said = Asked(() => Taken(
-            calls.SetSecret(handle, caller?.Handle ?? 0, asked, value, out string text), text));
-        return (said.GetProperty("applied").GetBoolean(), Text(said, "result"));
+            string asked = JsonSerializer.Serialize(
+                new SecretAskedWire(node, name, kind), OperateJson.Default.SecretAskedWire);
+
+            // Setting a secret is asked once: asking again would set it again.
+            SecretSetWire said = NativeOnce.Ask<Setting, SecretSetWire>(
+                new Setting
+                {
+                    Surface = _handle,
+                    Caller = caller?.Handle ?? 0,
+                    Asked = asked,
+                    Value = utf8,
+                },
+                Answered,
+                static (setting, into, out length) => RuntimeExports.SurfaceSetSecret(
+                    setting.Surface,
+                    setting.Caller,
+                    setting.Asked,
+                    setting.Value,
+                    into,
+                    (nuint)into.Length,
+                    out length),
+                static (_, status, json) => status == XmipStatus.Ok
+                    ? OperateJson.Read(json, OperateJson.Default.SecretSetWire)
+                    : throw Refused(json));
+
+            return (said.Applied, OperateJson.Text(said.Result));
+        }
+        finally
+        {
+            Exit();
+        }
     }
 
-    // The runtime's answer where it took the asking, refused in its words
-    // where it did not.
-    private static string Taken(int status, string text)
+    // What a secret is set with: its value the caller's bytes.
+    private readonly ref struct Setting
     {
-        return status == 0 ? text : throw Refused(text);
+        internal SurfaceHandle Surface { get; init; }
+        internal ulong Caller { get; init; }
+        internal string Asked { get; init; }
+        internal ReadOnlySpan<byte> Value { get; init; }
     }
 }

@@ -30,20 +30,20 @@ public sealed class BrowserCallerTest : IDisposable
     private const string Claimed = "claimed-by-the-caller";
 
     // An address that is not this machine's loopback (RFC 5737).
-    private static readonly IPAddress Elsewhere = IPAddress.Parse("192.0.2.10");
+    private static readonly IPAddress s_elsewhere = IPAddress.Parse("192.0.2.10");
 
-    private readonly TestCluster cluster = TestCluster.Read();
+    private readonly TestCluster _cluster = TestCluster.Read();
 
-    private readonly TestAuthority authority = new("browser-caller");
+    private readonly TestAuthority _authority = new("browser-caller");
 
     // What a test opened — sessions, certificates, circuits — ended with it.
-    private readonly List<IDisposable> opened = [];
+    private readonly List<IDisposable> _opened = [];
 
-    private readonly TestFolder scratch = new("browser");
+    private readonly TestFolder _scratch = new("browser");
 
     // What the machine's environment states, set aside so the run's own
     // statement is the only one these tests read.
-    private readonly string? stated =
+    private readonly string? _stated =
         Environment.GetEnvironmentVariable(RoleAssignment.EnvironmentVariable);
 
     public BrowserCallerTest()
@@ -51,15 +51,15 @@ public sealed class BrowserCallerTest : IDisposable
         Environment.SetEnvironmentVariable(RoleAssignment.EnvironmentVariable, null);
     }
 
-    private string Audit => scratch.Inside("audit");
+    private string Audit => _scratch.Inside("audit");
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable(RoleAssignment.EnvironmentVariable, stated);
-        opened.Reverse();
-        opened.ForEach(one => one.Dispose());
-        authority.Dispose();
-        scratch.Dispose();
+        Environment.SetEnvironmentVariable(RoleAssignment.EnvironmentVariable, _stated);
+        _opened.Reverse();
+        _opened.ForEach(one => one.Dispose());
+        _authority.Dispose();
+        _scratch.Dispose();
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class BrowserCallerTest : IDisposable
     {
         RoleContext caller = Circuit(
             Configured((RoleAssignment.ConfigurationKey, "operator")),
-            Request(Elsewhere, certificate: null));
+            Request(s_elsewhere, certificate: null));
 
         Assert.Null(caller.Who);
         Assert.Equal(Role.Observer, caller.Role);
@@ -131,7 +131,7 @@ public sealed class BrowserCallerTest : IDisposable
         X509Certificate2 certificate = Certificate("observer");
         RoleContext caller = Circuit(
             Configured((RoleAssignment.ConfigurationKey, "observer")),
-            Request(Elsewhere, certificate));
+            Request(s_elsewhere, certificate));
 
         Assert.Equal(certificate.Subject, caller.Who);
 
@@ -150,7 +150,7 @@ public sealed class BrowserCallerTest : IDisposable
         X509Certificate2 certificate = Certificate("operator");
         RoleContext caller = Circuit(
             Configured((RoleAssignment.ConfigurationKey, "operator")),
-            Request(Elsewhere, certificate));
+            Request(s_elsewhere, certificate));
 
         ObjectActed done = Pause(caller);
 
@@ -223,7 +223,7 @@ public sealed class BrowserCallerTest : IDisposable
         Assert.Equal((null, Role.Observer), (caller.Who, caller.Role));
         Assert.False(Passes(caller));
         Assert.False(RuntimeLibrary.Rules.SecurityRoles.Admitted(
-            null, (int)Role.Developer, "pause", "x", out string refused));
+            null, (int)Role.Developer, "pause", "x", out string? refused));
         Assert.StartsWith("REFUSED. Nothing proved", refused, StringComparison.Ordinal);
     }
 
@@ -231,7 +231,7 @@ public sealed class BrowserCallerTest : IDisposable
     public void ACircuitOutlivesItsSessionAndEndsWithItselfOrItsListener()
     {
         IConfiguration operators = Configured((RoleAssignment.ConfigurationKey, "operator"));
-        ProvenSession session = Opened(new ProvenSession(authority, Certificate("circuit")));
+        ProvenSession session = Opened(new ProvenSession(_authority, Certificate("circuit")));
         DefaultHttpContext request = new();
         request.Features.Set(new ProvenConnection(session.Session.Caller));
         ProvenCaller.Prove(request);
@@ -250,7 +250,7 @@ public sealed class BrowserCallerTest : IDisposable
         Assert.Null(RuntimeLibrary.Rules.SecurityRoles.Hold(handle));
 
         // The listener stops: every circuit its sessions proved is no one.
-        ProvenSession another = Opened(new ProvenSession(authority, Certificate("stopped")));
+        ProvenSession another = Opened(new ProvenSession(_authority, Certificate("stopped")));
         DefaultHttpContext second = new();
         second.Features.Set(new ProvenConnection(another.Session.Caller));
         ProvenCaller.Prove(second);
@@ -286,7 +286,7 @@ public sealed class BrowserCallerTest : IDisposable
     // certificate, and its user proved by the host's middleware.
     private DefaultHttpContext Request(IPAddress from, X509Certificate2? certificate)
     {
-        ProvenSession session = Opened(new ProvenSession(authority, certificate));
+        ProvenSession session = Opened(new ProvenSession(_authority, certificate));
         DefaultHttpContext context = new();
         context.Connection.RemoteIpAddress = from;
         context.Connection.ClientCertificate = certificate;
@@ -300,7 +300,7 @@ public sealed class BrowserCallerTest : IDisposable
     // the test's life.
     private HeldCaller Held(string name)
     {
-        return Opened(new ProvenSession(authority, Certificate(name))).Session.Caller
+        return Opened(new ProvenSession(_authority, Certificate(name))).Session.Caller
             ?? throw new InvalidOperationException("the runtime proved no one");
     }
 
@@ -338,7 +338,7 @@ public sealed class BrowserCallerTest : IDisposable
     // the identifier the runtime declares.
     private ObjectActed Pause(RoleContext caller)
     {
-        SnapshotOperator inner = TestHost.Acting(cluster, scratch.Path);
+        using SnapshotOperator inner = TestHost.Acting(_cluster, _scratch.Path);
         GatedOperator gated = new(inner, caller, new ProgramAudit("Xmip.Surface.Test", Audit));
         uint pause = RuntimeLibrary.Rules.Actions.Named(ObjectTypeNumber.Subscription, "pause")!.Id;
 
@@ -374,7 +374,7 @@ public sealed class BrowserCallerTest : IDisposable
     // presents it.
     private X509Certificate2 Certificate(string name)
     {
-        return Opened(ProvenSession.Presentable(authority.Client(name)));
+        return Opened(ProvenSession.Presentable(_authority.Client(name)));
     }
 
     private RoleContext Kept(RoleContext context)
@@ -385,7 +385,7 @@ public sealed class BrowserCallerTest : IDisposable
     private T Opened<T>(T one)
         where T : IDisposable
     {
-        opened.Add(one);
+        _opened.Add(one);
         return one;
     }
 }

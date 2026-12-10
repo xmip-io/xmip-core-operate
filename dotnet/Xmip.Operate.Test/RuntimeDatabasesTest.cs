@@ -10,28 +10,23 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeDatabasesTest
 {
-    private static RuntimeRules Rules => RuntimeRulesTest.Rules;
-
     [Theory]
     [InlineData("postgresql")]
     [InlineData("mssql")]
     [InlineData("mariadb")]
     public void AnUpgradeToTheFirstReleaseIsNoneAndIsRefusedInWords(string server)
     {
-        DatabaseUpgrade upgrade = Rules.Databases.Upgrade(server, 1, 0);
-
-        Assert.False(upgrade.Ok);
-        Assert.Empty(upgrade.Scripts);
-        Assert.Contains("is none", upgrade.Refused, StringComparison.Ordinal);
-        Assert.Equal(server, upgrade.Server);
+        Assert.False(RuntimeRulesTest.Databases.TryUpgrade(
+            server, 1, 0, out DatabaseUpgrade? upgrade, out string? refusal));
+        Assert.Null(upgrade);
+        Assert.Contains("is none", refusal, StringComparison.Ordinal);
     }
 
     [Fact]
     public void AServerXmipStorageKeepsNoDatabaseOnIsRefusedNamingTheOnesItDoes()
     {
-        DatabaseUpgrade upgrade = Rules.Databases.Upgrade("rocksdb", 1, 2);
-
-        Assert.False(upgrade.Ok);
-        Assert.Contains("postgresql, mssql, mariadb", upgrade.Refused, StringComparison.Ordinal);
+        Assert.False(RuntimeRulesTest.Databases.TryUpgrade(
+            "rocksdb", 1, 2, out _, out string? refusal));
+        Assert.Contains("postgresql, mssql, mariadb", refusal, StringComparison.Ordinal);
     }
 }

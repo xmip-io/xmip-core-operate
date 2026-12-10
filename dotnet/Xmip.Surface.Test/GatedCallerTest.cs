@@ -13,18 +13,18 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class GatedCallerTest : IDisposable
 {
-    private readonly TestFolder scratch = new("gated");
+    private readonly TestFolder _scratch = new("gated");
 
     public void Dispose()
     {
-        scratch.Dispose();
+        _scratch.Dispose();
     }
 
     [Fact]
     public async Task TwoCallersActingAtOnceEachReachTheSurfaceBehindTheGateAsTheirOwn()
     {
         Recording inner = new();
-        ProgramAudit audit = new("Xmip.Surface.Test", scratch.Path);
+        ProgramAudit audit = new("Xmip.Surface.Test", _scratch.Path);
         using RoleContext first = new(Role.Operator, RoleAssignment.ProcessCaller());
         using RoleContext second = new(Role.Operator, RoleAssignment.ProcessCaller());
         ulong firstHandle = first.Caller?.Handle ?? 0;
@@ -84,7 +84,7 @@ public sealed class GatedCallerTest : IDisposable
             {
                 Acts.Add((one.Target, caller?.Handle ?? 0));
                 return new ObjectActed(
-                    one.Node, one.Target, "Journey", "Resume", ActOutcome.Taken, "taken");
+                    one.Node, one.Target, "Journey", "Resume", Acted.Taken, "taken");
             })];
         }
 

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
@@ -22,14 +22,10 @@ public sealed class RuntimeCatalogue
 {
     // What a catalogue is in practice, so one call answers; a longer one is
     // asked for again at its true length.
-    private const int Room = 64 * 1024;
+    private const int Catalogued = 64 * 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> _catalogue;
-
-    internal RuntimeCatalogue(nint library)
+    internal RuntimeCatalogue()
     {
-        _catalogue = (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.TechnologyCatalogueEntrypoint);
     }
 
     /// <summary>Section 12's symbol, which a runtime must export.</summary>
@@ -39,45 +35,37 @@ public sealed class RuntimeCatalogue
     /// <summary>
     /// The technologies the runtime carries, each with its capability and its
     /// settings, as the header's JSON — or the one <paramref name="technology"/>
-    /// names alone. False, with the runtime's sentence in
-    /// <paramref name="answer"/>, when it carries no technology of that name.
+    /// names alone, in <paramref name="catalogue"/>. False, with the runtime's
+    /// sentence in <paramref name="refusal"/>, when it carries no technology
+    /// of that name.
     /// </summary>
-    public bool TryRead(string? technology, out string answer)
+    public bool TryRead(
+        string? technology,
+        [NotNullWhen(true)] out string? catalogue,
+        [NotNullWhen(false)] out string? refusal)
     {
-        byte[] name = Encoding.UTF8.GetBytes(technology ?? string.Empty);
-        byte[] text = new byte[Room];
-        nuint needed = 0;
-        int status = Call(name, text, ref needed);
+        (XmipStatus status, string said) = NativeAnswer.Ask(
+            technology ?? string.Empty,
+            Catalogued,
+            static (name, into, out length) =>
+                RuntimeExports.TechnologyCatalogue(name, into, (nuint)into.Length, out length),
+            static (_, status, said) => (status, Encoding.UTF8.GetString(said)));
 
-        if (needed > (nuint)text.Length)
+        if (status is not (XmipStatus.Ok or XmipStatus.Invalid))
         {
-            text = new byte[(int)needed];
-            status = Call(name, text, ref needed);
+            throw new InvalidOperationException(
+                $"the runtime answered the technology catalogue with {status}");
         }
 
-        answer = Encoding.UTF8.GetString(text, 0, (int)Math.Min(needed, (nuint)text.Length));
-
-        return status switch
+        if (status == XmipStatus.Ok)
         {
-            0 => true,
-            (int)XmipStatus.Invalid => false,
-            _ => throw new InvalidOperationException(
-                $"the runtime answered the technology catalogue with {(XmipStatus)status}"),
-        };
-    }
-
-    private int Call(byte[] name, byte[] text, ref nuint needed)
-    {
-        fixed (byte* nameData = name)
-        fixed (byte* textData = text)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _catalogue(
-                    new XmipStr(nameData, (nuint)name.Length), textData, (nuint)text.Length,
-                    length);
-            }
+            catalogue = said;
+            refusal = null;
+            return true;
         }
+
+        catalogue = null;
+        refusal = said;
+        return false;
     }
 }

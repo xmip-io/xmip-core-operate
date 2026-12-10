@@ -35,8 +35,8 @@ public static class OperatorCertificate
         ArgumentNullException.ThrowIfNull(person);
         ArgumentNullException.ThrowIfNull(folder);
 
-        return certificates.Request(
-                person, folder, out string key, out string request, out string no)
+        return certificates.TryRequest(
+                person, folder, out string? key, out string? request, out string? no)
             ? new OperatorRequested(person, key, request, string.Empty)
             : new OperatorRequested(person, string.Empty, string.Empty, $"REFUSED: {no}");
     }
@@ -58,9 +58,9 @@ public static class OperatorCertificate
 
         // The checks, the signing and the keeping are the runtime's
         // (xmip_operator_sign_file_v1), the ones xmip certificate --sign makes.
-        return certificates.SignFile(
+        return certificates.TrySignFile(
                 request, configuration, chain is null ? null : Path.GetFullPath(chain),
-                out string signed, out string no)
+                out string? signed, out string? no)
             ? new OperatorSigned(request, chain, signed, string.Empty)
             : new OperatorSigned(request, chain, string.Empty, no);
     }
@@ -87,10 +87,10 @@ public static class OperatorCertificate
             bool made = !keeper.Holds(KeptAlias);
             byte[] publicKey = made ? keeper.Make(KeptAlias) : keeper.PublicKey(KeptAlias);
 
-            return !certificates.Information(
-                    person, publicKey, out byte[] information, out string no)
-                || !certificates.Assemble(
-                    information, keeper.Sign(KeptAlias, information), out string request, out no)
+            return !certificates.TryInformation(
+                    person, publicKey, out byte[]? information, out string? no)
+                || !certificates.TryAssemble(
+                    information, keeper.Sign(KeptAlias, information), out string? request, out no)
                 ? new OperatorKept(person, keeper.Name, string.Empty, made, $"REFUSED: {no}")
                 : new OperatorKept(person, keeper.Name, request, made, string.Empty);
         }
@@ -172,7 +172,7 @@ public static class OperatorCertificate
     // half of it. Empty where kept; else why not.
     private static string Kept(RuntimeCertificates certificates, string path, string text)
     {
-        return certificates.Keep(Path.GetFullPath(path), text, true, out string refused)
+        return certificates.TryKeep(Path.GetFullPath(path), text, true, out string? refused)
             ? string.Empty
             : $"REFUSED: {refused}";
     }

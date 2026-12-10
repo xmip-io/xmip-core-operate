@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
@@ -19,7 +20,7 @@ public sealed record SubscriptionQuery
     /// them. The first is the default. The runtime's
     /// (<c>xmip_list_columns_v1</c>).</summary>
     public static IReadOnlyList<string> Columns =>
-        RuntimeLibrary.Rules.Sentences.Columns(OperateAbi.List.Subscriptions);
+        RuntimeLibrary.Rules.Sentences.Columns(NounList.Subscriptions);
 
     /// <summary>The scope pattern, <c>*</c> and <c>?</c>: a Subscription
     /// matches when its node, or its node and name as one scope, does.</summary>
@@ -60,7 +61,6 @@ public sealed record SubscriptionQuery
         return ScopeTree.Node(subscription.Node);
     }
 
-
     /// <summary>A Subscription as one scope: its node's, then its name —
     /// what a pattern is matched against beside the node.</summary>
     public static string Scope(SubscriptionRecord subscription)
@@ -68,29 +68,38 @@ public sealed record SubscriptionQuery
         ArgumentNullException.ThrowIfNull(subscription);
 
         return ListQuery.Word(
-            OperateAbi.ListWord.SubscriptionScope, subscription.Node, subscription.Name);
+            ListWord.SubscriptionScope, subscription.Node, subscription.Name);
     }
 
     /// <summary>
     /// What this query selects of <paramref name="subscriptions"/>, in its
-    /// order, with ties by node and name: the runtime's
-    /// (<c>operate::surface::subscription_query</c>).
+    /// order, with ties by node and name, in <paramref name="chosen"/>: the
+    /// runtime's (<c>operate::surface::subscription_query</c>). False, with
+    /// its REFUSED sentence in <paramref name="refusal"/>, for a sort that is
+    /// no column or an order that is neither word.
     /// </summary>
-    /// <exception cref="ArgumentException">REFUSED: a sort that is no column or
-    /// an order that is neither word.</exception>
-    public IReadOnlyList<SubscriptionRecord> Apply(IEnumerable<SubscriptionRecord> subscriptions)
+    public bool TryApply(
+        IEnumerable<SubscriptionRecord> subscriptions,
+        [NotNullWhen(true)] out IReadOnlyList<SubscriptionRecord>? chosen,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(subscriptions);
 
-        return ListQuery.Chosen(
-            OperateAbi.List.Subscriptions, subscriptions, "subscriptions", Write, writer =>
+        return ListQuery.TryChosen(
+            NounList.Subscriptions,
+            subscriptions,
+            "subscriptions",
+            Write,
+            writer =>
             {
                 ListQuery.Text(writer, "pattern", Pattern);
                 ListQuery.Text(writer, "location", Location);
                 ListQuery.Text(writer, "name", Name);
                 ListQuery.Text(writer, "sort", Sort);
                 ListQuery.Text(writer, "order", Order);
-            });
+            },
+            out chosen,
+            out refusal);
     }
 
     // One Subscription in section 14's JSON: the members the query reads.

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Xmip.Abi.Operate;
 
 namespace Xmip.Surface;
 
@@ -19,61 +21,104 @@ internal static class ListQuery
     // every render over it, so each question crosses once a publication. A
     // list's answer has one form, so the list and the question key it.
     private static readonly ConditionalWeakTable<object, ConcurrentDictionary<string, object>>
-        Answered = [];
+        s_answered = [];
 
     /// <summary>
     /// The entries of <paramref name="entries"/> that <paramref name="query"/>
-    /// chooses, in its order: the list <paramref name="list"/> written under
-    /// <paramref name="key"/> by <paramref name="write"/>, each entry an
-    /// object with the members the query reads. A list that cannot change —
-    /// a publication's — is asked each question once.
+    /// chooses, in its order, in <paramref name="chosen"/>: the list
+    /// <paramref name="list"/> written under <paramref name="key"/> by
+    /// <paramref name="write"/>, each entry an object with the members the
+    /// query reads. False, with the runtime's REFUSED sentence in
+    /// <paramref name="refusal"/>, for a sort that is no column or an order
+    /// that is neither word: a query a person wrote wrong. A list that cannot
+    /// change — a publication's — is asked each question once.
     /// </summary>
-    /// <exception cref="ArgumentException">REFUSED: a sort that is no column or
-    /// an order that is neither word.</exception>
-    public static IReadOnlyList<T> Chosen<T>(
-        int list,
+    public static bool TryChosen<T>(
+        NounList list,
         IEnumerable<T> entries,
         string key,
         Action<Utf8JsonWriter, T> write,
-        Action<Utf8JsonWriter> query)
+        Action<Utf8JsonWriter> query,
+        [NotNullWhen(true)] out IReadOnlyList<T>? chosen,
+        [NotNullWhen(false)] out string? refusal)
     {
         T[] given = [.. entries];
-        int[] places = Answer<T, int[]>(
-            list, (entries, given), (key, write), query, answer => [.. Places(answer, "places")]);
 
-        return [.. places.Select(at => given[at])];
+        if (!TryAnswer<T, int[]>(
+            list,
+            (entries, given),
+            (key, write),
+            query,
+            static answer => [.. Places(answer, "places")],
+            out int[]? places,
+            out refusal))
+        {
+            chosen = null;
+            return false;
+        }
+
+        chosen = [.. places.Select(at => given[at])];
+        return true;
     }
 
     /// <summary>
     /// The runtime's answer to <paramref name="query"/> over the list
-    /// <paramref name="list"/>, read by <paramref name="read"/>: the entries
-    /// as given, and as one array to write; each written under its key by its
-    /// writer. A list that cannot change — a publication's — is asked each
-    /// question once.
+    /// <paramref name="list"/>, read by <paramref name="read"/> into
+    /// <paramref name="answer"/>: the entries as given, and as one array to
+    /// write; each written under its key by its writer. False, with what the
+    /// runtime refused of the query in <paramref name="refusal"/>. A list
+    /// that cannot change — a publication's — is asked each question once; a
+    /// refusal is not kept.
     /// </summary>
-    /// <exception cref="ArgumentException">REFUSED: what the runtime refused
-    /// of the query.</exception>
-    public static TRead Answer<T, TRead>(
-        int list,
+    public static bool TryAnswer<T, TRead>(
+        NounList list,
         (IEnumerable<T> Entries, T[] Given) listed,
         (string Key, Action<Utf8JsonWriter, T> Write) written,
         Action<Utf8JsonWriter> query,
-        Func<JsonElement, TRead> read)
+        Func<JsonElement, TRead> read,
+        [NotNullWhen(true)] out TRead? answer,
+        [NotNullWhen(false)] out string? refusal)
         where TRead : class
     {
-        string asked = $"{list}{JsonText.Document(query)}";
+        string asked = JsonText.Document(query);
+        string question = $"{list:D}{asked}";
+        ConcurrentDictionary<string, object>? kept =
+            listed.Entries is IReadOnlyList<T> and not ICollection<T> { IsReadOnly: false }
+                ? s_answered.GetOrCreateValue(listed.Entries)
+                : null;
 
-        return listed.Entries is IReadOnlyList<T> and not ICollection<T> { IsReadOnly: false }
-            ? (TRead)Answered.GetOrCreateValue(listed.Entries).GetOrAdd(asked, _ => Read())
-            : Read();
+        if (kept is not null && kept.TryGetValue(question, out object? known))
+        {
+            answer = (TRead)known;
+            refusal = null;
+            return true;
+        }
+
+#pragma warning disable CA2000 // A refusal leaves no document; an answer's is disposed below
+        if (!TryAsked(
+            list,
+            Listed(listed.Given, written.Key, written.Write),
+            asked,
+            out JsonDocument? places,
+            out refusal))
+#pragma warning restore CA2000
+        {
+            answer = null;
+            return false;
+        }
 
         // The answer read whole before its document is let go.
-        TRead Read()
+        using (places)
         {
-            using JsonDocument answer = Asked(
-                list, Listed(listed.Given, written.Key, written.Write), query);
-            return read(answer.RootElement);
+            answer = read(places.RootElement);
         }
+
+        if (kept is not null)
+        {
+            answer = (TRead)kept.GetOrAdd(question, answer);
+        }
+
+        return true;
     }
 
     /// <summary>The list written as its section's JSON: <c>{"key": [...]}</c>.</summary>
@@ -94,11 +139,19 @@ internal static class ListQuery
         });
     }
 
-    /// <summary>The runtime's answer to <paramref name="query"/> over
-    /// <paramref name="listed"/>.</summary>
-    public static JsonDocument Asked(int list, string listed, Action<Utf8JsonWriter> query)
+    /// <summary>The runtime's answer to <paramref name="query"/>, its JSON,
+    /// over <paramref name="listed"/>, which the caller disposes; false, with
+    /// the runtime's sentence in <paramref name="refusal"/>, for a query a
+    /// person wrote wrong.</summary>
+    public static bool TryAsked(
+        NounList list,
+        string listed,
+        string query,
+        [NotNullWhen(true)] out JsonDocument? places,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return RuntimeLibrary.Rules.Sentences.ListQuery(list, listed, JsonText.Document(query));
+        return RuntimeLibrary.Rules.Sentences.TryListQuery(
+            list, listed, query, out places, out refusal);
     }
 
     /// <summary>The places an answer lists under <paramref name="name"/>.</summary>
@@ -123,7 +176,7 @@ internal static class ListQuery
     }
 
     /// <summary>The words a row shows (<c>xmip_list_words_v1</c>).</summary>
-    public static string Word(int which, string first, string second)
+    public static string Word(ListWord which, string first, string second)
     {
         return RuntimeLibrary.Rules.Sentences.ListWord(which, first, second);
     }

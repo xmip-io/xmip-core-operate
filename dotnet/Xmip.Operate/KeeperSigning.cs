@@ -6,54 +6,48 @@ using Xmip.Abi.Module;
 namespace Xmip.Operate;
 
 /// <summary>
-/// What section 17's kept open calls back into .NET on the runtime's own
-/// threads (ADR-0034, amendment 2026-10-15): the keeper's signature over
-/// what a handshake signs — ECDSA on P-256 with SHA-256, DER — written into
-/// the runtime's room. A keeper that throws refuses the handshake with its
-/// message. Nothing may unwind into Rust.
+/// What section 17's kept open and section 28.2's kept surface call back
+/// into .NET on the runtime's own threads (ADR-0034, amendment 2026-10-15):
+/// the keeper's signature over what a handshake signs — ECDSA on P-256 with
+/// SHA-256, DER — written into the runtime's room. A keeper that throws
+/// refuses the handshake with its message. Nothing may unwind into Rust.
 /// </summary>
 internal static class KeeperSigning
 {
     // The runtime calls this from any thread while the handle lives; the
-    // context is a GCHandle the RemoteNode frees after the handle.
+    // context is the keeper the handle frees after itself (KeptHandle).
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    internal static int Sign(
+    internal static XmipStatus Sign(
         void* context, XmipStr message, byte* written, nuint cap, nuint* length)
     {
         byte[] answer;
-        int status;
+        XmipStatus status;
 
         try
         {
-            // The context is the handle the RemoteNode keeps, and the message
-            // is borrowed for this call.
-            object? held;
-            byte[] signed = new byte[(int)message.Len];
+            // The context is the keeper the handle holds, and the message is
+            // borrowed for this call.
+            Func<byte[], byte[]>? sign;
+            byte[] signed;
 
             unsafe
             {
-                held = GCHandle.FromIntPtr((nint)context).Target;
-
-                if (message.Len > 0)
-                {
-                    new ReadOnlySpan<byte>(message.Data, (int)message.Len).CopyTo(signed);
-                }
+                sign = GCHandle<Func<byte[], byte[]>>.FromIntPtr((nint)context).Target;
+                signed = message.Len > 0
+                    ? new ReadOnlySpan<byte>(message.Data, (int)message.Len).ToArray()
+                    : [];
             }
 
-            if (held is not Func<byte[], byte[]> sign)
-            {
-                throw new InvalidOperationException("no keeper is held for this handle");
-            }
-
-            answer = sign(signed);
-            status = (int)XmipStatus.Ok;
+            (answer, status) = sign is null
+                ? ("no keeper is held for this handle"u8.ToArray(), XmipStatus.Auth)
+                : (sign(signed), XmipStatus.Ok);
         }
-#pragma warning disable CA1031 // Whatever it is, it must not unwind into Rust.
+#pragma warning disable CA1031 // A keeper refuses by throwing; nothing unwinds into Rust.
         catch (Exception refused)
 #pragma warning restore CA1031
         {
             answer = Encoding.UTF8.GetBytes(refused.Message);
-            status = (int)XmipStatus.Auth;
+            status = XmipStatus.Auth;
         }
 
         // The runtime hands room for cap bytes at written, and length.

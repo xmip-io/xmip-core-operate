@@ -256,7 +256,7 @@ public sealed record ReportProbe(string Report, string Configuration)
     public string? Node { get; init; }
 
     /// <summary>The publication a surface holds, as its TOML text — a
-    /// node's own or its cluster's gathered one: what the Firewall Report
+    /// node's own or its cluster's gathered one: what the Firewall &amp; Proxy Report
     /// counts each crossing's attempts from, every other Report ignoring it;
     /// without one, nothing is counted.</summary>
     public string? Publication { get; init; }

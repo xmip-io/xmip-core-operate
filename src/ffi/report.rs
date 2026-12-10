@@ -122,10 +122,9 @@ mod tests {
             serde_json::json!(REGULATIONS),
             "every regulation a surface offers, each a module's, once"
         );
-        assert!(named("Firewall").is_some(), "{said}");
-        let proxy = named("Proxy").expect("the Proxy Report listed beside the Firewall Report");
-        assert!(proxy["parameter"].is_null(), "{said}");
-        assert_eq!(proxy["available"], true, "{said}");
+        let crossing = named(::report::firewall::NAME).expect("the Firewall & Proxy Report");
+        assert!(crossing["parameter"].is_null(), "{said}");
+        assert_eq!(crossing["available"], true, "{said}");
     }
 
     /// Every regulation, in the order every surface offers them, each in a

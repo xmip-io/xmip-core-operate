@@ -24,9 +24,7 @@
 use std::sync::Once;
 
 use abi::operate::{audit, dead_message};
-use report::{
-    Data, FirewallReport, Listed, ProxyReport, Regulation, RegulationReport, Regulations, Report,
-};
+use report::{Data, FirewallReport, Listed, Regulation, RegulationReport, Regulations, Report};
 use report_capacity::CapacityReport;
 use report_expiring::ExpiringReport;
 use report_parties::PartiesReport;
@@ -72,8 +70,9 @@ const QUICK: [Listed; 6] = [
     },
 ];
 
-/// Xmip's own Reports a Quest probes for after the Regulation, Firewall and
-/// Proxy Reports, in the order the list shows them: none built yet.
+/// Xmip's own Reports a Quest probes for after the Regulation and the
+/// Firewall & Proxy Reports, in the order the list shows them: none built
+/// yet.
 /// Security takes in each identity context and the isolation rules
 /// evaluated on it (ADR-0022 clause 5); Resilience what Redundancy and Fail
 /// Over were named for; the Dependency Quest every gap per integration
@@ -141,16 +140,14 @@ pub fn regulations() -> Regulations {
 }
 
 /// Xmip's own, in the order the list shows them: the quick ones, then the
-/// Regulation Report over [`regulations`], the Firewall Report and the
-/// Proxy Report beside it (ADR-0072, amendment 2026-12-08; ADR-0079), then
-/// the other Quests.
+/// Regulation Report over [`regulations`] and the Firewall & Proxy Report
+/// (ADR-0072, amendments 2026-12-08 and 2026-12-10), then the other Quests.
 #[must_use]
 pub fn own() -> Vec<Box<dyn Report>> {
     let listed = |listed: &Listed| Box::new(*listed) as Box<dyn Report>;
     let mut own: Vec<Box<dyn Report>> = QUICK.iter().map(listed).collect();
     own.push(Box::new(RegulationReport::new(regulations())));
     own.push(Box::new(FirewallReport));
-    own.push(Box::new(ProxyReport));
     own.extend(QUESTS.iter().map(listed));
     own
 }

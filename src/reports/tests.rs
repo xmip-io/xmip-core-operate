@@ -20,8 +20,7 @@ fn xmips_own_list_holds_every_report_quick_first() {
             "Expiring certificates and secrets",
             "Parties",
             "Regulation",
-            "Firewall",
-            "Proxy",
+            "Firewall & Proxy",
             "Security",
             "Resilience",
             "Dependency",
@@ -29,11 +28,11 @@ fn xmips_own_list_holds_every_report_quick_first() {
     );
     let kinds: Vec<Kind> = own.iter().map(|held| held.data().kind()).collect();
     assert_eq!(kinds[..6], [Kind::ExistingData; 6]);
-    assert_eq!(kinds[6..], [Kind::Quest; 6]);
+    assert_eq!(kinds[6..], [Kind::Quest; 5]);
 }
 
 #[test]
-fn every_quest_but_the_regulation_firewall_and_proxy_is_not_yet_available() {
+fn every_quest_but_the_regulation_and_the_firewall_and_proxy_is_not_yet_available() {
     let own = own();
     let named = |name: &str| {
         own.iter()
@@ -69,7 +68,7 @@ fn every_quest_but_the_regulation_firewall_and_proxy_is_not_yet_available() {
             "{read} is read by section 25 itself"
         );
     }
-    for probed in ["Regulation", "Firewall", "Proxy"] {
+    for probed in ["Regulation", "Firewall & Proxy"] {
         assert!(
             matches!(named(probed).data(), Data::Quest(Some(_))),
             "{probed} is probed by its Quest"

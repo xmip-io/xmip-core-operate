@@ -23,7 +23,7 @@ use crate::ffi::rule::refuse;
 /// The publication the surface answers from now as TOML, as its publisher
 /// writes it (`observe::Publication::to_toml`), empty where nothing was
 /// published; `input` and `argument` unused, nothing asked of a node. What
-/// a surface opens the Firewall Report with (section 25): written here when
+/// a surface opens the Firewall & Proxy Report with (section 25): written here when
 /// asked, never on a tick.
 ///
 /// # Safety

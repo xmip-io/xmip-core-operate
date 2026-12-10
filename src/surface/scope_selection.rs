@@ -4,6 +4,8 @@
 //! which of the matches stand — the topmost, none beneath another — and the
 //! refusal of a pattern that matches nothing are written here once.
 
+use observe::grouped;
+
 use crate::surface::OperatorSurface;
 use crate::surface::scope_index::ScopeIndex;
 use crate::surface::scope_tree::{self, ROOT};
@@ -156,22 +158,6 @@ fn literal(pattern: &str) -> &str {
     }
 }
 
-/// A count with a comma between each group of three digits, `1,234`.
-#[must_use]
-pub fn grouped(value: u64) -> String {
-    let digits = value.to_string();
-    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
-
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-
-    grouped
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,15 +167,20 @@ mod tests {
         let test = configure::fixture::test_cluster();
         let (a, b) = (test.node_scope(0), test.node_scope(1));
         let beside = format!("{a}-x");
-        let scopes = [format!("{a}/receive"), a.clone(), beside.clone(), a.clone()];
+        let scopes = [
+            format!("{a}/ReceiveLocation"),
+            a.clone(),
+            beside.clone(),
+            a.clone(),
+        ];
 
         assert_eq!(topmost(scopes), [a.clone(), beside]);
         // What is beneath another goes, whatever order it came in; the root
         // swallows everything beneath it.
         let beneath = [
-            format!("{a}/receive"),
+            format!("{a}/ReceiveLocation"),
             a.clone(),
-            format!("{a}/receive/tcp"),
+            format!("{a}/ReceiveLocation/tcp"),
             b.clone(),
         ];
         let mut both = [a.clone(), b];
@@ -203,13 +194,11 @@ mod tests {
     fn a_pattern_s_literal_part_is_before_its_wild_segment() {
         let cluster = configure::fixture::test_cluster().scope();
         assert_eq!(
-            literal(&format!("{cluster}/node/*/send")),
+            literal(&format!("{cluster}/node/*/SendPort")),
             format!("{cluster}/node")
         );
         assert_eq!(normal(literal(&format!("{cluster}*"))), ROOT);
         assert_eq!(literal("plain"), "plain");
         assert!(has_wildcard("a?") && !has_wildcard("a"));
-        assert_eq!(grouped(1_234_567), "1,234,567");
-        assert_eq!(grouped(12), "12");
     }
 }

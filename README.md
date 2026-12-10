@@ -20,7 +20,7 @@ module's library (ADR-0057).
 | --- | --- |
 | `ffi` | Every export of `xmip_operate.h`, and the one folder of the crate that may hold unsafe code (ADR-0050, amendment 2026-11-16): the operator's table, starting and validating a node, the rules a surface calls instead of keeping its own, a publication read, a program's audit record, `cluster.xmip` read, edited and sliced, Events, the technology catalogue, System Processes, a node's Subscriptions, Dead Message Queue and failed Messages, a node reached and served at its operate listener, the security roles, a person's certificate, a host's secure listener, a node's certificate and the cluster's authority, the database scripts and every Report. Each reads what a surface handed over, calls the crate that owns the rule and writes the answer where it was told; none decides. `resident` pins the library as Windows loads it, and `build.rs` links it `-z nodelete` elsewhere, so the threads it starts outlive an unload (section 1) |
 | `operator` | The operator a surface's table stands for: the snapshot it answers from, what it last handed out, and what this process published — `start_published`, a node's plan, the first three startup phases, which `xmip_start_v1` publishes |
-| `design` | The designer's view of `cluster.xmip`, artifact by artifact (`views`), an Xmip Application's routes (`routes`), a filter's rows and its text (`filter`), every edit (`edit`, `view_edit`), what an editor suggests, looks up and renames by (`keys`, `shape`, `written`, `references`, `offered`), and each node's slice, signed by the cluster's authority: the JSON section 10 hands the language server and the Operation Desktop, in memory only (ADR-0064; ADR-0031 clause 2). What a document means — its reading, binding and slicing — is xmip-core-configure's |
+| `design` | The designer's view of `cluster.xmip`, artifact by artifact (`views`), a Xmip Application's routes (`routes`), a filter's rows and its text (`filter`), every edit (`edit`, `view_edit`), what an editor suggests, looks up and renames by (`keys`, `shape`, `written`, `references`, `offered`), and each node's slice, signed by the cluster's authority: the JSON section 10 hands the language server and the Operation Desktop, in memory only (ADR-0064; ADR-0031 clause 2). What a document means — its reading, binding and slicing — is xmip-core-configure's |
 | `wire` | The header's integers for the crates' enums, in both directions, converted here and nowhere else |
 | `surface` | What every screen, command and cmdlet reads, once in Rust (ADR-0052 clause 1; ADR-0014, amendment 2026-11-17): the `OperatorSurface` trait, over a published snapshot (`snapshot`, followed by the runtime's directory watch) or a node's operate listener here or on another machine (`listener`, over `runtime::plane::Remote`), chosen by the line over the host's document (`choice`, read by `configure::document`, in the words `choice::table` holds, which also writes the `cli.toml` `xmip-service --install` leaves beside the programs, stating the node it installed); the scope tree a publication is (`scope_index`, `scope_tree`), its rows (`scope_item`), what an argument selects (`scope_selection`), the six figures (`figures`), the pressure on what a node bounds beside them (`pressure_figures`; ADR-0076 clause 5), the English (`english`, a figure's meaning `observe::Figure`'s), the run and a node's declaration (`run_header`, `node_capability`), how a cluster is shown and its tooltip (`cluster_named`), a validation's verdict (`configuration_verdict`), the three noun queries and the one order they sort by (`subscription_query`, `event_subscription_query`, `dead_message_query`, `list_order`), the Messages that failed (`failed_message_list`) and what came of an act (`acted`). The command line calls it Rust to Rust |
 | `audit_read`, `authority`, `certificate`, `database`, `module_probe` | What an export answers by, outside the boundary: the audit read back by its one reader, the cluster's authority's acts, a person's request signed, the database scripts written, and a probe's answer as its JSON — each the one the command line calls and the export forwards to |
@@ -70,7 +70,7 @@ The library stays in the process once loaded (`xmip_operate.h` section 1): its o
 
 ### What each export does
 
-Every export runs its body within `abi::guarded`, the boundary's one panic guard, so a panic answers `XMIP_E_PANIC` and never aborts the surface's process (specification section 6). `xmip_start_v1` is the runtime's `start::start`, the first three phases alone, its plan published for the operator's table (`operator`): it validates and plans a node against the technologies the runtime carries, every technology's declaration among them (`catalogue`), and says in every record that nothing runs, since a surface's process links no technology's code (whether it may run a node at all is open problem 20); `xmip_validate_v1`, the runtime's `start::validate`, reads a node's configuration, its bindings with the Application sections they bind, or a cluster's `cluster.xmip` node by node. Section 7 — the rules a surface calls instead of keeping its own — is `src/ffi/rule.rs` and `src/ffi/rule/node.rs`, forwarding each rule to the crate that owns it (`node::Scope`, its containment, parts, node and stage, `node::wildcard`, the one wildcard, as `xmip_scope_matches_v1`, `observe::Health`, `observe::Standing`, `observe::Counted`, `observe::capability`, `node::Stage`, `node::Capability`), one call per export and no rule of its own; section 8, `src/ffi/publication.rs`, reads a publication by `observe::Publication`, `src/ffi/from_to.rs` says where the work at a scope of it came from and went by `observe::topology::from_to` (`xmip_publication_from_to_v1`; ADR-0052, amendment 2026-11-11), `src/ffi/layout.rs` where each thing it draws beneath a focus stands on the map by `observe::topology::layout`, by role and never by traffic or a name (`xmip_publication_layout_v1`; ADR-0052 and ADR-0056, amendments 2026-11-13), and `src/ffi/topology.rs` says what a topology kind, origin, pattern or relation is called and what a pattern's or a relation's line means (ADR-0027 and ADR-0052, amendments); section 7's `xmip_role_purpose_v1` says what a node's roles are for, by `node::NodeRole::purpose`. Section 9, `src/ffi/audit.rs`, forwards `xmip_audit_v1` to `xmip-core-audit`'s `ProgramAudit` (ADR-0062), and `xmip_audit_read_v1` to its reader and `AuditQuery`, answering the header's JSON (ADR-0062, amendment 2026-09-29) — with each writer's audit chain walked over the file as it is now where the query asks `verify` (ADR-0070 clause 5). Section 10 is the designer's, over the cluster's one `cluster.xmip`: `src/design.rs` reads the JSON a surface hands over into the designer's types and `src/ffi/design.rs` holds `xmip_cluster_views_v1` (the file as one view per artifact kind, an Xmip Application's routes among them), `xmip_filter_structure_v1`, `xmip_filter_text_v1`, `xmip_cluster_edit_v1` and `xmip_cluster_slices_v1`, each node's document by `configure::slice`, a node's own document refused (ADR-0064, amendment 2026-10-03; ADR-0031, amendment 2026-10-05); the views say `document`, `cluster` or `node`, by `configure::document_kind`, so the Operation Desktop offers no node's file for editing. Section 11 is Events (ADR-0065): `src/ffi/event.rs` holds the six exports, each a thin forwarder into `xmip-core-cluster`'s process hub (`delivery::hub::Hub::process`, taken with `xmip-core-cluster`'s `delivery` under the `node` feature), and `src/ffi/event/crossing.rs` reads and writes the header's Event and filter and says who subscribes: no argument names a Party, and the subscriber is the account the operating system says the process runs as, proven by the operate plane's gate and resolved to the one Party whose `peer-credentials` identity names it by the runtime's one rule, `plane::caller::subscriber` (the System Tests' nodes call it too), through the Parties every node serving in the process lends it as it starts (the runtime's `parties::Parties::serve`, `Parties::serving`), a caller no Party holds, or more than one holds — each named, whichever node lent first (`Parties::holding`) — refused `XMIP_E_AUTH` with the sentence and audited in the program's audit with who asked and what for (`xmip-core-cluster`'s `delivery::subscriber::refused`; ADR-0019, amendment 2026-11-11); `src/ffi/event/subscription.rs` holds what an operator lists and does of Event subscriptions — `xmip_event_subscriptions_v1` (the hub's standing, as JSON), `xmip_event_subscription_act_v1` (pause, resume or remove) and `xmip_publication_event_subscriptions_v1` (what a read publication carries) — each forwarding to the cluster's hub (ADR-0065, amendments 2026-09-29 and 2026-09-30). Section 12, `src/ffi/catalogue.rs`, answers `xmip_technology_catalogue_v1` from the runtime's `catalogue`: every technology's declaration the gathering crate holds, carried once in the process (`catalogue::carried`; ADR-0064, amendment 2026-11-26), and each technology a node in this process loaded, carried with its settings declaration as it loaded (ADR-0064, amendment 2026-09-26). Section 13, `src/ffi/process.rs`, forwards `xmip_process_declare_v1`, `xmip_process_declarations_v1` and `xmip_process_undeclare_v1` to the runtime's `declared` (ADR-0053): the one writer of a System Process's declaration file, its directory (`XMIP_PROCESS_DIRECTORY`, else `xmip/process` under the system's temporary directory), `declared::standing`, every declaration in a directory, each read by `node::Standing::read`, and the one remover, `declared::undeclare`, which takes away only a file named `xmip-*.toml` and is what a dropped `declared::Declared` calls, what a caller across the boundary handed its file calls where its process ends, and what a listing calls for a process it found gone; what a declaration says and its text stay `xmip-core-node`'s, which opens no file (ADR-0058, amendment 2026-11-13). `xmip-service` and the System Tests' roll, cluster and nodes declare through it too. Section 14 is a node's Subscriptions (ADR-0013, amendment 2026-09-30): `src/ffi/subscription.rs` holds `xmip_subscriptions_v1` (every node's in this process, as JSON, each with the Send Ports it reaches, and none of a node that routes by none, `Pickup::routing_none`) and `xmip_publication_subscriptions_v1`, each forwarding to the pickup; a pause or resume, like a Replay, a Retry and a Dismiss, is asked at a node's door through section 17's `xmip_remote_act_v1`, written to Xmip Storage and applied by the node it names (the runtime's `act_watch`, `applied`; ADR-0014, amendment 2026-11-13), and a snapshot is never acted on. Section 25, `src/ffi/report.rs`, answers `xmip_report_v1` from the runtime's `report` (ADR-0072, amendment 2026-11-10): `list`, every Report in `xmip-core-report`'s one list, each saying whether it presents data that already exists or what a Quest probes first, with each Quest's last probe read back from the audit through `AuditQuery` (action `quest.probe`, the newest finished record of each Report), or the one Report `report` names, a name that is none refused in `xmip-core-report`'s one sentence, and every Report listed all the same where the audit cannot be read, the answer saying why (`unread`); and `open`, a Report's Quest probing a node's configuration given by path — a node's own, or a cluster's `cluster.xmip` sliced for the node named by `configure::slice`, told apart by `configure::document_kind` — composed into an `Installation` whose every Location's wire is undeclared (ADR-0072 Open 1) and whose data domains are kept where `storage::keeping` says, the one decision `storage::plan` starts a node by, each table's storage read by `xmip-core-persist`'s `database::technology`, so a word that names no technology is refused as a node starting is; a Report that cannot be opened is refused by `report::answer::probe_of` before the file is read. Each probe whose answer the caller has room for is recorded through `ProgramAudit` under the program the surface names, with how long it took, as "The Regulation Report's Quest probed node X for GDPR in 3 ms and changed nothing."; a call asking its length alone is answered and not recorded. `report::carry` adds a module's Report to the list. Section 26, `src/ffi/module_probe.rs`, answers `xmip_module_probe_v1` from the runtime's loader (`runtime::ffi::probed`, behind the runtime's `loader` feature): the library opened as a node opens one, its descriptor judged by `abi::validate_module_abi`, its lines heard through the host table's log, and nothing of it left loaded (ADR-0012, amendment 2026-11-17). Section 27, `src/ffi/document.rs` over `src/document.rs`, answers `xmip_document_read_v1`, `xmip_document_write_v1` and `xmip_document_set_v1` from `configure::document`, the runtime's one reader, turning its tables into JSON and back and nothing else — in a remote build too, so a phone reads its own document (ADR-0031, amendment 2026-11-17); it answers through `src/ffi/text.rs`'s `answer`, the text shape section 10 takes too. Section 28 is what every surface shares, once, in `surface` (ADR-0052, amendment 2026-11-18): `src/ffi/scope_index.rs` (28.1) lends a publication's scope tree as a handle — built, drilled, measured, selected and labelled by `surface::scope_index`, its records handed as places in the publication, never copied; `src/ffi/surface.rs` (28.2) opens the surface `surface::choice` decides for a host's document — a snapshot, a node here or on another machine — and reads it, its reading's publication and tree handed only where it changed and nothing made where it did not, follows it (`xmip_surface_wait_v1`) and asks its acts; `src/ffi/words.rs` (28.3) says the sentences, the list queries, what a status means and the boundary's limits; and `src/ffi/written.rs`, a node's build only, writes what is signed and upgraded to a file (`xmip_operator_sign_file_v1`, `xmip_authority_name_v1`, `xmip_database_write_v1`). The command line calls `surface` Rust to Rust; .NET calls these exports.
+Every export runs its body within `abi::guarded`, the boundary's one panic guard, so a panic answers `XMIP_E_PANIC` and never aborts the surface's process (specification section 6). `xmip_start_v1` is the runtime's `start::start`, the first three phases alone, its plan published for the operator's table (`operator`): it validates and plans a node against the technologies the runtime carries, every technology's declaration among them (`catalogue`), and says in every record that nothing runs, since a surface's process links no technology's code (whether it may run a node at all is open problem 20); `xmip_validate_v1`, the runtime's `start::validate`, reads a node's configuration, its bindings with the Application sections they bind, or a cluster's `cluster.xmip` node by node. Section 7 — the rules a surface calls instead of keeping its own — is `src/ffi/rule.rs` and `src/ffi/rule/node.rs`, forwarding each rule to the crate that owns it (`node::Scope`, its containment, parts, node and stage, `node::wildcard`, the one wildcard, as `xmip_scope_matches_v1`, `observe::Health`, `observe::Standing`, `observe::Counted`, `observe::capability`, `node::Stage`, `node::Capability`), one call per export and no rule of its own; section 8, `src/ffi/publication.rs`, reads a publication by `observe::Publication`, `src/ffi/from_to.rs` says where the work at a scope of it came from and went by `observe::topology::from_to` (`xmip_publication_from_to_v1`; ADR-0052, amendment 2026-11-11), `src/ffi/layout.rs` where each thing it draws beneath a focus stands on the map by `observe::topology::layout`, by role and never by traffic or a name (`xmip_publication_layout_v1`; ADR-0052 and ADR-0056, amendments 2026-11-13), and `src/ffi/topology.rs` says what a topology kind, origin, pattern or relation is called and what a pattern's or a relation's line means (ADR-0027 and ADR-0052, amendments); section 7's `xmip_role_purpose_v1` says what a node's roles are for, by `node::NodeRole::purpose`. Section 9, `src/ffi/audit.rs`, forwards `xmip_audit_v1` to `xmip-core-audit`'s `ProgramAudit` (ADR-0062), and `xmip_audit_read_v1` to its reader and `AuditQuery`, answering the header's JSON (ADR-0062, amendment 2026-09-29) — with each writer's audit chain walked over the file as it is now where the query asks `verify` (ADR-0070 clause 5). Section 10 is the designer's, over the cluster's one `cluster.xmip`: `src/design.rs` reads the JSON a surface hands over into the designer's types and `src/ffi/design.rs` holds `xmip_cluster_views_v1` (the file as one view per artifact kind, a Xmip Application's routes among them), `xmip_filter_structure_v1`, `xmip_filter_text_v1`, `xmip_cluster_edit_v1` and `xmip_cluster_slices_v1`, each node's document by `configure::slice`, a node's own document refused (ADR-0064, amendment 2026-10-03; ADR-0031, amendment 2026-10-05); the views say `document`, `cluster` or `node`, by `configure::document_kind`, so the Operation Desktop offers no node's file for editing. Section 11 is Events (ADR-0065): `src/ffi/event.rs` holds the six exports, each a thin forwarder into `xmip-core-cluster`'s process hub (`delivery::hub::Hub::process`, taken with `xmip-core-cluster`'s `delivery` under the `node` feature), and `src/ffi/event/crossing.rs` reads and writes the header's Event and filter and says who subscribes: no argument names a Party, and the subscriber is the account the operating system says the process runs as, proven by the operate plane's gate and resolved to the one Party whose `peer-credentials` identity names it by the runtime's one rule, `plane::caller::subscriber` (the System Tests' nodes call it too), through the Parties every node serving in the process lends it as it starts (the runtime's `parties::Parties::serve`, `Parties::serving`), a caller no Party holds, or more than one holds — each named, whichever node lent first (`Parties::holding`) — refused `XMIP_E_AUTH` with the sentence and audited in the program's audit with who asked and what for (`xmip-core-cluster`'s `delivery::subscriber::refused`; ADR-0019, amendment 2026-11-11); `src/ffi/event/subscription.rs` holds what an operator lists and does of Event subscriptions — `xmip_event_subscriptions_v1` (the hub's standing, as JSON), `xmip_event_subscription_act_v1` (an Event subscription's Pause, Resume or Remove, by its typed identifier) and `xmip_publication_event_subscriptions_v1` (what a read publication carries) — each forwarding to the cluster's hub (ADR-0065, amendments 2026-09-29 and 2026-09-30). Section 12, `src/ffi/catalogue.rs`, answers `xmip_technology_catalogue_v1` from the runtime's `catalogue`: every technology's declaration the gathering crate holds, carried once in the process (`catalogue::carried`; ADR-0064, amendment 2026-11-26), and each technology a node in this process loaded, carried with its settings declaration as it loaded (ADR-0064, amendment 2026-09-26). Section 13, `src/ffi/process.rs`, forwards `xmip_process_declare_v1`, `xmip_process_declarations_v1` and `xmip_process_undeclare_v1` to the runtime's `declared` (ADR-0053): the one writer of a System Process's declaration file, its directory (`XMIP_PROCESS_DIRECTORY`, else `xmip/process` under the system's temporary directory), `declared::standing`, every declaration in a directory, each read by `node::Standing::read`, and the one remover, `declared::undeclare`, which takes away only a file named `xmip-*.toml` and is what a dropped `declared::Declared` calls, what a caller across the boundary handed its file calls where its process ends, and what a listing calls for a process it found gone; what a declaration says and its text stay `xmip-core-node`'s, which opens no file (ADR-0058, amendment 2026-11-13). `xmip-service` and the System Tests' roll, cluster and nodes declare through it too. Section 14 is a node's Subscriptions (ADR-0013, amendment 2026-09-30): `src/ffi/subscription.rs` holds `xmip_subscriptions_v1` (every node's in this process, as JSON, each with the Send Ports it reaches, and none of a node that routes by none, `Pickup::routing_none`) and `xmip_publication_subscriptions_v1`, each forwarding to the pickup; an action of a type — a Subscription's Pause or Resume, a Message's Replay, a Journey's Resume or Dismiss — is asked at a node's door through section 17's `xmip_remote_act_v1`, every object of that node in one call, each with the state it was found in, written to Xmip Storage and applied by the node it names (the runtime's `act_watch`, `applied`; ADR-0014, amendment 2026-11-13), and a snapshot is never acted on. Section 25, `src/ffi/report.rs`, answers `xmip_report_v1` from the runtime's `report` (ADR-0072, amendment 2026-11-10): `list`, every Report in the runtime's one list, Xmip's own carried into it first (`src/reports.rs`, `reports::carried`, once in the process: the Audit, the Dead Message Queue, each Report a module of its own beneath `xmip-core-report` — `xmip-core-report-throughput`, `-capacity`, `-expiring` and `-parties` — the Regulation Report and the Quests; ADR-0072, amendment 2026-12-09), each saying whether it presents data that already exists or what a Quest probes first, with each Quest's last probe read back from the audit through `AuditQuery` (action `quest.probe`, the newest finished record of each Report), or the one Report `report` names, a name that is none refused in `xmip-core-report`'s one sentence, and every Report listed all the same where the audit cannot be read, the answer saying why (`unread`); and `open`, a Report's Quest probing a node's configuration given by path — a node's own, or a cluster's `cluster.xmip` sliced for the node named by `configure::slice`, told apart by `configure::document_kind` — composed into an `Installation` whose every Location's wire is undeclared (ADR-0072 Open 1) and whose data domains are kept where `storage::keeping` says, the one decision `storage::plan` starts a node by, each table's storage read by `xmip-core-persist`'s `database::technology`, so a word that names no technology is refused as a node starting is; a Report that cannot be opened is refused by `report::answer::probe_of` before the file is read. Each probe whose answer the caller has room for is recorded through `ProgramAudit` under the program the surface names, with how long it took, as "The Regulation Report's Quest probed node X for GDPR in 3 ms and changed nothing."; a call asking its length alone is answered and not recorded. `report::carry` adds a module's Report to the list. Section 26, `src/ffi/module_probe.rs`, answers `xmip_module_probe_v1` from the runtime's loader (`runtime::ffi::probed`, behind the runtime's `loader` feature): the library opened as a node opens one, its descriptor judged by `abi::validate_module_abi`, its lines heard through the host table's log, and nothing of it left loaded (ADR-0012, amendment 2026-11-17). Section 27, `src/ffi/document.rs` over `src/document.rs`, answers `xmip_document_read_v1`, `xmip_document_write_v1` and `xmip_document_set_v1` from `configure::document`, the runtime's one reader, turning its tables into JSON and back and nothing else — in a remote build too, so a phone reads its own document (ADR-0031, amendment 2026-11-17); it answers through `src/ffi/text.rs`'s `answer`, the text shape section 10 takes too. Section 28 is what every surface shares, once, in `surface` (ADR-0052, amendment 2026-11-18): `src/ffi/scope_index.rs` (28.1) lends a publication's scope tree as a handle — built, drilled, measured, selected and labelled by `surface::scope_index`, its records handed as places in the publication, never copied; `src/ffi/surface.rs` (28.2) opens the surface `surface::choice` decides for a host's document — a snapshot, a node here or on another machine — and reads it, its reading's publication and tree handed only where it changed and nothing made where it did not, follows it (`xmip_surface_wait_v1`) and asks an action of every object selected, each node once (`xmip_surface_act_v1`); `src/ffi/words.rs` (28.3) says the sentences, the list queries, what a status means and the boundary's limits; and `src/ffi/written.rs`, a node's build only, writes what is signed and upgraded to a file (`xmip_operator_sign_file_v1`, `xmip_authority_name_v1`, `xmip_database_write_v1`). The command line calls `surface` Rust to Rust; .NET calls these exports. Section 30, `src/ffi/action.rs`, answers from `xmip-core-action` what the type of an object does (ADR-0052, amendment 2026-12-09): `xmip_action_types_v1`, every type Xmip declares and its actions, the descriptor every surface draws its actions from, and `xmip_action_preview_v1`, the one sentence a confirmation asks and, per object, whether the action applies and why not.
 
 ## Shared governance
 
@@ -178,7 +178,7 @@ amendment 2026-09-30) — is `RuntimeRules.Subscriptions`
 (`RuntimeSubscriptions`): `Standing`, the `SubscriptionList` of
 `SubscriptionRecord`s of every node running in the process; a `Publication`
 carries its own `Subscriptions`. A pause or resume — there is no remove —
-a Replay, a Retry and a Dismiss are each asked at a node's door,
+a Message's Replay and a Journey's Resume and Dismiss are each asked at a node's door,
 `RemoteNode.Act`, and reach their node through Xmip Storage (ADR-0014,
 amendment 2026-11-13); a publication is never acted on.
 Section 15 — a node's Dead Message Queue (ADR-0052, amendment 2026-10-01) —
@@ -207,26 +207,44 @@ rather than throwing. The evidence a Send
 Port publishes is read in one place each: the last Message that ever failed
 there by `MessageOperation.FailedIn`, how many wait in its queue now by
 `MessageOperation.FailingIn`.
-Section 29 — a Work Process's Instances (runtime-model.md section 22;
-ADR-0066, amendment 2026-11-25) — is `ffi::instance`: `xmip_instances_v1`
-the Instances of each Work Process of the nodes running in the process, read
-from the Ledger through `runtime::work_step::WorkStep::instances`, and
+Section 29 — the Instances of a Work Process, a Receive Location and a
+Send Location (runtime-model.md section 22; ADR-0066, amendments
+2026-11-25 and 2026-12-09) — is `ffi::instance`: `xmip_instances_v1` the
+Instances of each Definition of the nodes running in the process, read from
+the Ledger through `runtime::work_step::WorkStep::instances` and
+`located_instances`, each list with its `kind`, `kind_name` and a
+Location's `port`, and
 `xmip_publication_instances_v1` what a read publication carries; every
 surface chooses among them by the one query, `surface::instance_query`
-(`InstanceQuery`: where, the Work Process, one Instance, and the order —
-newest started first unless a column, `name`, `state`, `started` or
+(`InstanceQuery`: where, the kind, the Definition, one Instance, and the
+order —
+where is any step of an Instance's URI; newest started first unless a
+column, `name`, `state`, `started` or
 `duration`, is asked, the identifier breaking a tie; ADR-0066, amendment
 2026-12-08), which the CLI asks
 directly and .NET through section 28's list query, `XMIP_LIST_INSTANCES`;
 `OperatorSurface::work_process_instances` answers a publication's. Every
-surface heads an Instance as `surface::instance_heading` says, its kind, its
-Work Process's name, then its identifier, with the tooltip saying each
-(`InstanceHeading`; ADR-0066, amendment 2026-12-08): the CLI asks it
-directly, and section 29 carries it to .NET as each Instance's `heading` and
-`heading_title`, `WorkProcessInstanceRecord.Heading` and `HeadingTitle`; and
+surface names an Instance as `surface::instance_uri` says, by its complete
+Xmip URI in ADR-0027's layout — the cluster, the node that runs its
+Definition, a Location's Port, the Definition by its kind and name
+(`node::artifact`), then its identifier — every step drillable, with what
+it is as its tooltip (`InstanceUri`, `UriStep`; ADR-0066, amendment
+2026-12-09): the CLI asks it directly, and section 29 carries it to .NET as
+each list's and each Instance's `uri` and `uri_steps`,
+`WorkProcessInstances.Uri` and `UriSteps`, `WorkProcessInstanceRecord.Uri`
+and `UriSteps` (`UriStepRecord`); and
 when each started and stopped and how long it ran, `Started`, `Stopped`,
-`Duration` and `DurationSaid`, the duration said by `english::lasted`. A
-Message that failed at a Work Process takes section 16's acts.
+`Duration` and `DurationSaid`, the duration said by `english::lasted`. Each
+Instance says its path, every step a Message of it took, oldest first, as
+`surface::instance_path` says it (`InstancePath`; ADR-0066, amendment
+2026-12-09): each hop with its node, Definition, Port — a Receive
+Location's Receive Port, a Send Location's Send Port — Message, Journey,
+time, the URI of its Definition on its node and words — `sent by Billing through
+BillingHttps on TX3` — and the path by its nodes' names, `RX1 › WP1 › TX3`,
+its tooltip each hop's words; section 29 carries them as `path`,
+`path_shown` and `path_title`, `WorkProcessInstanceRecord.Path`
+(`InstanceHopRecord`), `PathShown` and `PathTitle`. A Message that failed
+at a Work Process takes section 16's acts.
 Section 17 — a node reached at its operate listener (ADR-0014, amendments
 2026-10-12 and 2026-10-13) — is `RuntimeRules.Remotes` (`RuntimeRemotes`):
 `Open` gives a `RemoteNode` over `host:port` with PEM certificate, key and
@@ -369,9 +387,9 @@ should know which one it is:
 | Reads | a node's publication on this machine, over gRPC to its operate listener's local endpoint — a named pipe on Windows, a Unix domain socket elsewhere (section 17) | a node's published `snapshot.xmip` | a node's publication on another machine, over gRPC to its operate listener in Xmip's mutual TLS (section 17) |
 | Topology | the node's publication's | the publication's, where it carries one | the node's publication's |
 | Failed Messages | what the node's publication carries: each Port's count and its oldest hundred; Unlisted while the node is unreachable | Listed: each Port's count and its oldest hundred; Unlisted with no file read | as local |
-| A failed Message's Retry or Dismiss; a Subscription's pause and resume; a Dead Message's Replay | asked at the node's door as the user this process runs as, behind the role its `[operate]` grants (section 18's gate), written to Xmip Storage and taken by the node that owns what it acts on, which audits it: *taken*, *asked* where that node has not taken it yet, or refused in its words (ADR-0014, amendment 2026-11-13) | declined: a snapshot is never acted on | as local, the act the certificate's subject's |
+| A Journey's Resume or Dismiss; a Subscription's Pause and Resume; a Message's Replay; the Pause and Resume of a node, a stage, a Receive Location, a Work Process or a Send Port, each its own type's, which takes no new work while paused (ADR-0014 and ADR-0052, amendments 2026-12-09) | asked at the node's door as the user this process runs as, behind the role its `[operate]` grants (section 18's gate), written to Xmip Storage and taken by the node that owns what it acts on, which audits it: *taken*, *asked* where that node has not taken it yet, or refused in its words (ADR-0014, amendment 2026-11-13) | declined: a snapshot is never acted on | as local, the act the certificate's subject's |
 | An Event subscription's pause, resume and remove | asked at the node's door as above, and refused by the node: the hub that holds it is another process's (open problem 303) | declined | as local |
-| A scope's pause and resume | declined: a node's operate listener takes the acts on what it publishes, not a scope's pause | declined: a snapshot cannot be paused | declined, as local |
+| A scope above its nodes paused or resumed — the cluster | refused in words: each node beneath it, or a scope beneath one, is paused | declined: a snapshot cannot be paused | as local |
 
 *Listed* is an
 answer even when it lists none; *Unlisted* is a source that cannot list;
@@ -404,7 +422,14 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   2026-11-13). A `ListenerOperator` tells every watch
   first and reads the publication by the next question: a change reaches a
   .NET watch in about 0.3 ms on the local endpoint (`LocalOperatorTest`
-  holds it under a millisecond). `ConfigurationRuntime` asks the runtime
+  holds it under a millisecond). One that nothing follows asks the node
+  for its publication on every question, unless it is held
+  (`ListenerOperator.Hold`): a surface opened for one answer, as every
+  cmdlet's is, then asks once and answers each question after it from that
+  reading, read again only where a follow tells of another; a question a
+  record, as `Get-XmipHealth` asks, is no longer a fetch a record
+  (`LocalAnswerCostTest` holds it under a tenth of a millisecond).
+  `ConfigurationRuntime` asks the runtime
   what has no node behind it: `Validate`, and `Plan`, which hands a node's
   file to `xmip_start_v1`, which reads, validates and publishes its plan and
   runs nothing; its sentence says *planned … not running*. A node that
@@ -426,21 +451,40 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   system's watch of the nearest folder above it and tells a change the
   moment the source is there — looking each tenth of a second only where not
   even the path's root exists to watch (`SurfaceArrivalTest`).
+- **Actions.** An action belongs to the type of an object (ADR-0052,
+  amendment 2026-12-09): every record a list holds is `IActionable`, its
+  type's number, its node, what it is called there and the state it was
+  found in, and the type's actions are the runtime's, read once
+  (`RuntimeRules.Actions`, section 30, `ObjectType` and `ActionDeclared`).
+  `IOperatorSurface.Preview` says per object whether an action applies and
+  why not, and `IOperatorSurface.Act` takes it on every object, each node
+  asked once with all of its own, answering an `ObjectActed` per object: by
+  the node, over its operate listener, for a `ListenerOperator`, and for
+  `SnapshotOperator` declined in words (`SnapshotOperator.NotActed`): a
+  snapshot is never acted on (ADR-0014, amendment 2026-11-13).
+  `IOperatorSurface.Declines` says so before an act is asked: why the
+  surface declines every act, in its own words, and empty where an act is
+  asked at a node's door. It is the runtime's `OperatorSurface::declines`,
+  carried in section 28.2's standing (`xmip_surface_standing_v1`'s
+  `declines`), and what every surface reads to offer no act it would only
+  decline, never the surface's kind or name: the GUI greys every act in
+  those words, the command line's preview says *Nothing is taken here* and
+  its `--yes` is refused once, up front, and `Invoke-XmipAction` refuses
+  once, up front — under `-WhatIf` it warns — each sending nothing (ADR-0052,
+  amendment 2026-12-09). `IOperatorSurface.Elsewhere` likewise says where
+  the cluster a surface reads runs, where that is another machine —
+  `RemoteOperator` says its address — so the GUI's Audit says its cluster's
+  audit stays there without asking what kind of surface it has.
 - **Subscriptions.** `IOperatorSurface.Subscriptions` lists what the nodes
-  route by and `IOperatorSurface.Act` pauses or resumes one (`SubscriptionAct`,
-  which holds no remove, answered as a `SubscriptionOperation`; a
-  Subscription is added and removed in the TOML configuration,
-  `SubscriptionOperation.Configured` says so in words): by the node, over
-  its operate listener, for a `ListenerOperator`, and for `SnapshotOperator`
-  declined in words (`SnapshotOperator.NotActed`): a snapshot is never acted
-  on (ADR-0014, amendment 2026-11-13). `SubscriptionQuery` is the
-  one drill, pattern and order every surface asks of them (ADR-0013,
+  route by, each a Subscription whose actions are Pause and Resume; a
+  Subscription is added and removed in the TOML configuration, and
+  `SubscriptionRecord.Configured` says so in words. `SubscriptionQuery` is
+  the one drill, pattern and order every surface asks of them (ADR-0013,
   amendment 2026-09-30).
 - **Event subscriptions.** `IOperatorSurface.EventSubscriptions` lists what
-  the nodes' hubs hold and `IOperatorSurface.Act` pauses, resumes or removes
-  one (`EventSubscriptionAct`, answered as an `EventSubscriptionOperation`),
-  asked at a node's door, where the node refuses it today (open problem
-  303). `EventSubscriptionQuery` is their one drill,
+  the nodes' hubs hold, each an Event subscription whose actions are Pause,
+  Resume and Remove, asked at a node's door, where the node refuses them
+  today (open problem 303). `EventSubscriptionQuery` is their one drill,
   pattern and order (ADR-0065, amendments 2026-09-29 and 2026-09-30), and
   `EventSubscriptionQuery.Unheard` and `Line` the one selection and wording
   of the members the nodes there do not hear — *RX1: not hearing
@@ -450,7 +494,11 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
 - **The tree.** `ScopeTree` — the tree, its rollup and the worst leaf beneath
   a scope, over the runtime's containment, parts, stage words and order;
   `ScopeIndex`, a publication read once as that tree with every answer a
-  lookup (ADR-0052, amendment 2026-09-15); `Branch` and `Crumb` for
+  lookup (ADR-0052, amendment 2026-09-15) — each scope read by its label,
+  a kind by its title and a name decoded (`node::artifact::label`), the
+  scopes where a stage begins (`StageScopes`) and every scope of the kind
+  it configures (`Configured`, `XMIP_SCOPE_LIST_CONFIGURED`; ADR-0027,
+  amendment 2026-12-09); `Branch` and `Crumb` for
   the drill-down, and `ScopeItem` for one row of it — its mood, its figures
   and the leaf that explains it (`Worst`), the next scope on the way to the
   cause — whether it `Exists`, and `Selected`, the rows a selection names,
@@ -501,7 +549,8 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   2026-10-01) — and `Topology` for the communication view.
 - **Acts and verdicts.** `ScopeAction`, the two acts `xmip_operate.h` carries
   and no start, stop or restart; `ScopeOperation`, the one shape they answer
-  in, so an exit code and a pipeline object agree, and `ScopeOperation.Who`,
+  in, so an exit code and a pipeline object agree, its `Outcome` the node's
+  — `Taken`, `Asked` or `Refused` (ADR-0014, amendment 2026-12-09) — and `ScopeOperation.Who`,
   who paused — the name stated, else the user the process runs as; and
   `ConfigurationVerdict` for what came of handing the runtime a node
   configuration — a saved file, or the text an editor holds.
@@ -572,19 +621,22 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   `ReportListing`, the kinds' words (`ReportKindWords`, *Report* and
   *Probing report*, the runtime's) and a `ReportEntry` for each Report, its kind and
   its kind's words (`Words`, set once as the list is read), whether it is
-  available, what to expect, the reader that presents a quick one (`ReadBy`,
-  an entrypoint of the header each surface maps to its own command) and a
-  Quest's parameter, row, levels and last probe, read back from where the
-  surface's `ProgramAudit` records go, with the runtime's sentence where
-  they cannot be (`Unread`); `Named` asks the runtime for the one Report of
-  a name, which finds it and refuses a name that is none in its own
-  sentence. `Open` probes the configuration a `ReportProbe` names — a
-  node's, or a cluster's `cluster.xmip` with its node — the probe audited
-  under the surface's program, and reads the `ReportProbed`: its tally, a
-  `ReportCount` per state, what a row is called, a `ReportRow` per
-  requirement and, for the row named, the `ReportRequirement` in full, what
-  is behind it (`ReportBehind`) and the actions that close it
-  (`ReportAction`); what a Quest does not answer is left empty. Every state,
+  available, what to expect, the reader that presents a quick one another
+  view presents (`ReadBy`, an entrypoint of the header each surface maps to
+  its own command), and, for one the runtime opens (`Opens`: a quick one it
+  reads, or a Quest's), its parameter, row and levels, and a Quest's last
+  probe, read back from where the surface's `ProgramAudit` records go, with
+  the runtime's sentence where they cannot be (`Unread`); `Named` asks the
+  runtime for the one Report of a name, which finds it and refuses a name
+  that is none in its own sentence. `Open` opens the Report on the
+  configuration a `ReportProbe` names — a node's, or a cluster's
+  `cluster.xmip` with its node — reading it or probing it, the opening
+  audited under the surface's program, and reads the `ReportProbed`: `Done`,
+  read or probed, its tally, a `ReportCount` per state, what a row and its
+  detail are called, a `ReportRow` per item and, for the row named, the
+  `ReportFull` row in full, what is behind it (`ReportBehind`) and the
+  actions that close it (`ReportAction`, configure or outside); what a
+  Report does not answer is left empty (amendment 2026-12-09). Every state,
   kind and word is the runtime's string; no list of them is kept in C#, and
   each list is an array, which PowerShell indexes.
 

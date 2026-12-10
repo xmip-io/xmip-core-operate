@@ -5,7 +5,7 @@
 //! writes back what it answers, as JSON — in memory, never to disk
 //! (ADR-0031 clause 2).
 //!
-//! The designer's view of an Xmip Application — its [`routes`], a filter's
+//! The designer's view of a Xmip Application — its [`routes`], a filter's
 //! structure ([`filter`]) and the edits it makes ([`mod@edit`]) — and of the
 //! cluster's one `cluster.xmip`, artifact by artifact ([`mod@views`]), and the
 //! edits it makes there ([`view_edit`]) are below; so is what an editor

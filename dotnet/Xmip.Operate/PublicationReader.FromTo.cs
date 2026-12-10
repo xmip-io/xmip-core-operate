@@ -7,9 +7,10 @@ namespace Xmip.Operate;
 // is observe's, and nothing here works a path out.
 public sealed partial class PublicationReader
 {
-    // A thing's from and to, by the scope it is drawn at: a node, a stage,
-    // a Receive Location, a Subscription, a Send Port. A scope beneath one of
-    // them has its from and to (TopologySnapshot.Paths).
+    // A thing's from and to, by the scope it is drawn at: a node, a Receive
+    // Location, a Subscription, a Send Port. A scope beneath one of the last
+    // three has its from and to; beneath a node, only theirs carry traffic
+    // (FromTo.Beneath, TopologySnapshot.Paths).
     private Dictionary<string, FromTo> Paths(nint handle, IEnumerable<TopologyNode> nodes)
     {
         Dictionary<string, FromTo> paths = [with(StringComparer.Ordinal)];

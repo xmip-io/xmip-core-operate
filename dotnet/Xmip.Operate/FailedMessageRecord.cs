@@ -4,7 +4,7 @@ namespace Xmip.Operate;
 
 /// <summary>
 /// One Message that failed, waiting in its Send Port's queue for an
-/// operator's Retry or Dismiss (runtime-model.md section 13):
+/// operator's Resume or Dismiss of its Journey (runtime-model.md section 13):
 /// <c>observe::FailedMessage</c>, read from the JSON section 16 writes.
 /// </summary>
 /// <param name="Node">The node that sends its Send Port:
@@ -14,7 +14,18 @@ namespace Xmip.Operate;
 /// <param name="Sequence">Its place in the queue, oldest lowest.</param>
 /// <param name="Reason">Why it failed, in words.</param>
 public sealed record FailedMessageRecord(
-    string Node, string SendPort, string Journey, ulong Sequence, string Reason);
+    string Node, string SendPort, string Journey, ulong Sequence, string Reason) : IActionable
+{
+    /// <summary>Its Journey: <see cref="ObjectTypeNumber.Journey"/>, whose
+    /// actions Resume and Dismiss apply to it.</summary>
+    public ushort TypeNumber => ObjectTypeNumber.Journey;
+
+    /// <summary>The Journey's identifier.</summary>
+    public string Target => Journey;
+
+    /// <summary>Failed, as it waits.</summary>
+    public string State => ObjectState.Failed;
+}
 
 /// <summary>
 /// The Messages that failed at one node's Send Port:
@@ -31,7 +42,7 @@ public sealed record FailedMessageRecord(
 /// <param name="Blocked">Whether one of them blocks its sequence now: its
 /// Send Port, or a Send Location it may leave by, names a Correlation
 /// whose <c>on_failure</c> is <c>block</c>, so every Message of its key waits
-/// behind it until an operator retries or dismisses it.</param>
+/// behind it until an operator resumes or dismisses it.</param>
 public sealed record FailedMessagePort(
     string Node,
     string SendPort,

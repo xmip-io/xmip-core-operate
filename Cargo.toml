@@ -37,9 +37,22 @@ runtime = { workspace = true, default-features = false }
 # settings by them. A platform service depends on no technology, so the
 # runtime cannot gather them (`catalogue`).
 declaration = { workspace = true, optional = true }
+# Xmip's own Reports, composed above them and carried into the runtime's
+# list before section 25 acts (`reports`; ADR-0072, amendment 2026-12-09):
+# the list's seam and the Regulation Report are the capability's, and each
+# Report section 25 reads itself is a module of its own beneath it, a
+# technology the runtime, a platform service, cannot depend on.
+report = { workspace = true, optional = true }
+report-parties = { workspace = true, optional = true }
+report-expiring = { workspace = true, optional = true }
+report-throughput = { workspace = true, optional = true }
+report-capacity = { workspace = true, optional = true }
 abi = { workspace = true }
 xcore = { workspace = true }
 node = { workspace = true }
+# What an operator can do to an object, each type's actions and the act
+# asked of a node (ADR-0052, amendment 2026-12-09).
+action = { workspace = true }
 observe = { workspace = true }
 # Section 9: a program's audit record, forwarded to the capability that owns
 # it (ADR-0062). xaudit, as xcore, because the export's own file is ffi/audit.rs.
@@ -73,7 +86,7 @@ serde_json = "1"
 toml = "1.2.1"
 toml_edit = { version = "0.25.19", features = ["serde"], optional = true }
 # A Subscription, its filter and where it routes are route's, read here from
-# an Xmip Application and never modelled again (ADR-0064); a filter is one
+# a Xmip Application and never modelled again (ADR-0064); a filter is one
 # line of Xmip's expression language, and the designer's rows are a view of
 # its compiled tree, never a second grammar (ADR-0066); the language is a
 # capability of its own (ADR-0066, amendment 2026-11-28).
@@ -97,8 +110,9 @@ provision = { workspace = true }
 # library to Windows by (`codec::wide`).
 codec = { workspace = true, optional = true }
 # Section 25: each regulation in a module of its own, a technology of
-# xmip-core-report, carried into the runtime's Regulation Report before an
-# export reads it (`regulation`; ADR-0072, amendment 2026-12-09). A platform
+# xmip-core-report, the Regulation Report of Xmip's own offers before it is
+# carried into the runtime's list (`reports::regulations`; ADR-0072,
+# amendment 2026-12-09). A platform
 # service depends on no technology, so the runtime cannot link them. First
 # the six xmip-core-report held until 2026-12-09, then the laws that reach
 # what a provider holds, the European Union's and Sweden's, in the order
@@ -184,6 +198,11 @@ node = [
     "runtime/node",
     "runtime/loader",
     "dep:declaration",
+    "dep:report",
+    "dep:report-parties",
+    "dep:report-expiring",
+    "dep:report-throughput",
+    "dep:report-capacity",
     "dep:serde",
     "dep:xevent",
     "xcluster/delivery",

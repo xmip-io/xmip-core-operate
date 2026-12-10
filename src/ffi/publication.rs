@@ -413,7 +413,7 @@ short_name = "Ab"
 file = "c/a.xmip"
 
 [[records]]
-scope = "{scope}/node/{first}/receive/tcp"
+scope = "{scope}/node/{first}/ReceiveLocation/tcp"
 state = "done"
 severity = 90
 evidence = "refused"

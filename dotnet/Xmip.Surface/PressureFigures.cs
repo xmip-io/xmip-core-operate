@@ -18,12 +18,15 @@ public sealed record PressureFigures(string Scope, IReadOnlyList<ulong?> Values)
 {
     /// <summary>The pressure kinds, in the order the header numbers them and
     /// every surface says them: <see cref="Counted.Threads"/> to
-    /// <see cref="Counted.RoomBytes"/>.</summary>
+    /// <see cref="Counted.RoomBytes"/>, as the header bounds them; a kind
+    /// numbered after them, such as <see cref="Counted.LatencyUs"/>, is no
+    /// pressure.</summary>
     public static IReadOnlyList<Counted> Kinds => Order;
 
     private static readonly Counted[] Order =
     [
-        .. Enum.GetValues<Counted>().Where(kind => kind >= Counted.Threads),
+        .. Enum.GetValues<Counted>()
+            .Where(kind => kind is >= Counted.Threads and <= Counted.RoomBytes),
     ];
 
     /// <summary>Nothing published at a scope.</summary>

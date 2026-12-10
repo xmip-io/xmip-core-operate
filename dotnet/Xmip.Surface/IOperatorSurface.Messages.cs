@@ -2,9 +2,11 @@ using Xmip.Operate;
 
 namespace Xmip.Surface;
 
-// The Messages a node holds for an operator, listed and acted on: what its
+// The Messages a node holds for an operator, listed: what its
 // Dead Message Queue keeps (ADR-0052, amendment 2026-10-01) and what failed
-// at its Send Ports (runtime-model.md section 13; ADR-0013).
+// at its Send Ports (runtime-model.md section 13; ADR-0013). An action on
+// one is its type's (IOperatorSurface.Actions): a Message's Replay, a
+// Journey's Resume and Dismiss.
 public partial interface IOperatorSurface
 {
     /// <summary>
@@ -17,39 +19,6 @@ public partial interface IOperatorSurface
     public DeadMessageList DeadMessages()
     {
         return DeadMessageList.Empty;
-    }
-
-    /// <summary>
-    /// Replay one Message from its node's Dead Message Queue, by
-    /// <paramref name="who"/>, and say what came of it. Who may act is
-    /// decided by role (ADR-0009): by the screen in its own process, and by
-    /// <see cref="GatedOperator"/> for an act from elsewhere; the node applies
-    /// what reaches it and audits it. The default declines: this surface
-    /// reaches no node.
-    /// </summary>
-    public DeadMessageOperation Act(
-        DeadMessageRecord message, DeadMessageAct act, string who, HeldCaller? caller)
-    {
-        return DeadMessageOperation.Declined(
-            message, act, $"{Source} does not replay from a Dead Message Queue");
-    }
-
-    /// <summary>
-    /// Retry or Dismiss the Message that failed whose Journey is
-    /// <paramref name="journey"/>, sent by the node at <paramref name="scope"/> —
-    /// the node, or the Send Port's scope beneath it, where the node publishes the
-    /// last Message that failed there — by <paramref name="who"/>, and say what came of it
-    /// (runtime-model.md section 13; ADR-0013). Who may act is decided by role
-    /// (ADR-0009): by the screen in its own process, and by
-    /// <see cref="GatedOperator"/> for an act from elsewhere; the node applies
-    /// what reaches it and audits it. The default declines: this surface
-    /// reaches no node.
-    /// </summary>
-    public MessageOperation Act(
-        string scope, string journey, MessageAct act, string who, HeldCaller? caller)
-    {
-        return MessageOperation.Declined(
-            scope, journey, act, $"{Source} does not act on failed Messages");
     }
 
     /// <summary>

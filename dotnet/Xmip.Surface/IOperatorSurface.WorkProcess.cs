@@ -15,17 +15,21 @@ public partial interface IOperatorSurface
     /// then says so, beside the Subscriptions it counts, rather than teach
     /// that a Subscription is a Work Process. A Subscription is known by its
     /// node and name in the Subscriptions the publication lists, never by
-    /// its name's words.
+    /// its name's words, at the scope of the kind configured at the stage
+    /// (ADR-0027, amendment 2026-12-09).
     /// </summary>
     public bool NoWorkProcessPlaced(string stage)
     {
-        IReadOnlyList<SubscriptionRecord> listed = Subscriptions().Subscriptions;
+        ScopeIndex index = Index();
+        HashSet<(string Node, string Name)> listed =
+        [
+            .. Subscriptions().Subscriptions.Select(one => (one.Node, one.Name)),
+        ];
         HashSet<string> subscriptions =
         [
-            .. listed.Select(one =>
-                ScopeTree.Join([.. ScopeTree.Parts(one.Node), stage, one.Name])),
+            .. index.Configured(stage).Where(scope =>
+                listed.Contains((ScopeTree.NodeScope(scope), index.Label(scope)))),
         ];
-        ScopeIndex index = Index();
         IReadOnlyList<string> configured =
         [
             .. index.StageScopes(stage)
@@ -40,7 +44,7 @@ public partial interface IOperatorSurface
     /// The Instances of each Work Process the nodes this surface reads run —
     /// the newest of each its node knows, running, waiting, failed, dismissed
     /// or completed, with their values and history — and the Messages that
-    /// failed in each one's queue, each retried or dismissed as every failed
+    /// failed in each one's queue, each resumed or dismissed as every failed
     /// Message is (runtime-model.md section 22; ADR-0066, amendment
     /// 2026-11-25). None where this surface cannot list them.
     /// </summary>

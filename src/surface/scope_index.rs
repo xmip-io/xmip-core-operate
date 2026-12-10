@@ -167,8 +167,10 @@ impl ScopeIndex {
                 let stage = scope_tree::stage(&joined);
                 let entry = self.entries.len();
                 self.entries.push(Entry {
+                    // A kind by its title, a name decoded
+                    // (`node::artifact::label`).
+                    label: node::artifact::label(&joined).into_owned(),
                     scope: joined.clone(),
-                    label: parts[depth].to_string(),
                     parent: Some(above),
                     stage,
                     begins_stage: !stage.is_empty() && self.entries[above].stage.is_empty(),
@@ -263,7 +265,7 @@ mod tests {
             count(&send, Counted::Waited, 900),
             count(&work, Counted::Waited, 61_000),
             count(&storage, Counted::Room, 7_000),
-            count(&format!("{node}/receive/in"), Counted::Streams, 3),
+            count(&format!("{node}/ReceiveLocation/in"), Counted::Streams, 3),
         ];
         let mood = HealthRecord {
             scope: send.clone(),
@@ -289,6 +291,49 @@ mod tests {
             index.own(&send).map(|own| own.health),
             Some(Health::Stressed)
         );
-        assert!(!index.pressure(&format!("{node}/receive")).has_values());
+        assert!(
+            !index
+                .pressure(&format!("{node}/ReceiveLocation"))
+                .has_values()
+        );
+    }
+
+    /// ADR-0027, amendment 2026-12-09: a kind reads by its title and a name
+    /// decoded, a stage begins at each kind beneath its node, and what a
+    /// stage configures is listed wherever its Port puts it.
+    #[test]
+    fn kinds_read_by_title_names_decoded_and_a_stage_lists_what_it_configures() {
+        use node::artifact::{self, ArtifactKind};
+        let node = configure::fixture::test_cluster().node_scope(0);
+        let port = artifact::beneath(&node, ArtifactKind::ReceivePort, "Orders");
+        let ported = artifact::beneath(&port, ArtifactKind::ReceiveLocation, "Orders in");
+        let alone = artifact::beneath(&node, ArtifactKind::ReceiveLocation, "Returns");
+        let records = [&ported, &alone].map(|scope| HealthRecord {
+            scope: scope.clone(),
+            health: Health::Fine,
+            severity: 0,
+            evidence: String::new(),
+            observed_unix_nanos: 5,
+        });
+        let index = ScopeIndex::build(records.to_vec(), &[], 1, "a test");
+
+        assert_eq!(index.label_borrowed(&port), "Orders");
+        assert_eq!(index.label_borrowed(&ported), "Orders in");
+        assert_eq!(
+            index.label_borrowed(&format!("{node}/ReceivePort")),
+            "Receive Port"
+        );
+        // On a node in the order the stage holds its kinds, never by name.
+        assert_eq!(
+            index.stage_scopes_borrowed("receive"),
+            [
+                format!("{node}/ReceivePort"),
+                format!("{node}/ReceiveLocation")
+            ]
+        );
+        let mut configured = vec![alone.as_str(), ported.as_str()];
+        configured.sort_unstable();
+        assert_eq!(index.configured_borrowed("receive"), configured);
+        assert!(index.configured_borrowed("nothing").is_empty());
     }
 }

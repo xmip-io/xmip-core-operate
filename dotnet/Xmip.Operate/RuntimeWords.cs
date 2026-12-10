@@ -17,7 +17,6 @@ public sealed partial class RuntimeWords
     private const int Room = 256;
 
     private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _phrase;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _actWord;
     private readonly delegate* unmanaged[Cdecl]<int, int*, XmipStr*, int> _actOutcome;
     private readonly delegate* unmanaged[Cdecl]<int, XmipStatusMeaning*, int> _statusMeaning;
     private readonly delegate* unmanaged[Cdecl]<XmipBoundaries*, int> _boundaries;
@@ -47,7 +46,6 @@ public sealed partial class RuntimeWords
         int, XmipStr, XmipStr, byte*, nuint, nuint*, int> _listWords;
 
     private readonly string[] _phrases;
-    private readonly string[] _actWords;
     private readonly string[] _outcomeWords;
     private readonly string[][] _columns;
 
@@ -55,8 +53,6 @@ public sealed partial class RuntimeWords
     {
         _phrase = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)Export(
             library, OperateAbi.PhraseEntrypoint);
-        _actWord = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)Export(
-            library, OperateAbi.ActWordEntrypoint);
         _actOutcome = (delegate* unmanaged[Cdecl]<int, int*, XmipStr*, int>)Export(
             library, OperateAbi.ActOutcomeEntrypoint);
         _statusMeaning = (delegate* unmanaged[Cdecl]<int, XmipStatusMeaning*, int>)Export(
@@ -92,7 +88,6 @@ public sealed partial class RuntimeWords
             Export(library, OperateAbi.ListWordsEntrypoint);
 
         _phrases = [.. Enumerable.Range(0, 3).Select(at => Word(_phrase, at))];
-        _actWords = [.. Enumerable.Range(0, 6).Select(at => Word(_actWord, at))];
         _outcomeWords =
         [
             ActOutcome((int)XmipStatus.Ok).Word,
@@ -113,7 +108,6 @@ public sealed partial class RuntimeWords
     public static IReadOnlyList<string> Entrypoints { get; } =
     [
         OperateAbi.PhraseEntrypoint,
-        OperateAbi.ActWordEntrypoint,
         OperateAbi.ActOutcomeEntrypoint,
         OperateAbi.StatusMeaningEntrypoint,
         OperateAbi.BoundariesEntrypoint,
@@ -139,13 +133,6 @@ public sealed partial class RuntimeWords
     public string Phrase(int which)
     {
         return _phrases[which];
-    }
-
-    /// <summary>The word the act <paramref name="act"/>
-    /// (<see cref="OperateAbi.Act"/>) crosses to a node as.</summary>
-    public string ActWord(int act)
-    {
-        return _actWords[act];
     }
 
     /// <summary>The word of the outcome <paramref name="outcome"/>

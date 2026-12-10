@@ -33,10 +33,17 @@ public sealed class RuntimeEventSubscriptionsTest
         Assert.DoesNotContain(
             Rules.EventSubscriptions.Standing(Node).EventSubscriptions,
             entry => entry.Scope == audited.Scope);
+        uint pause = Rules.Actions.Named(ObjectTypeNumber.EventSubscription, "pause")!.Id;
         Assert.Equal(
             XmipStatus.NotFound,
-            Rules.EventSubscriptions.Act(ulong.MaxValue, "pause", "alice", out string said));
+            Rules.EventSubscriptions.Act(ulong.MaxValue, pause, "alice", out string said));
         Assert.StartsWith("REFUSED", said, StringComparison.Ordinal);
+
+        // An action of another type is no action of an Event subscription's.
+        uint replay = Rules.Actions.Named(ObjectTypeNumber.Message, "replay")!.Id;
+        Assert.Equal(
+            XmipStatus.Invalid,
+            Rules.EventSubscriptions.Act(ulong.MaxValue, replay, "alice", out said));
     }
 
     [Fact]

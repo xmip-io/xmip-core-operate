@@ -48,12 +48,15 @@ public sealed class GatedCallerTest : IDisposable
         HeldCaller? named)
     {
         GatedOperator gated = new(inner, context, audit);
+        uint resume = RuntimeLibrary.Rules.Actions.Named(ObjectTypeNumber.Journey, "resume")!.Id;
+        IActionable failed = new ScopeObject(
+            ObjectTypeNumber.Journey, "scope", journey, ObjectState.Failed);
 
         for (int each = 0; each < 100; each++)
         {
             await Task.Yield();
-            MessageOperation done = gated.Act("scope", journey, MessageAct.Retry, "claimed", named);
-            Assert.True(done.Applied, done.Result);
+            ObjectActed done = Assert.Single(gated.Act(resume, [failed], "claimed", named));
+            Assert.True(done.Applied, done.Said);
         }
     }
 
@@ -74,11 +77,15 @@ public sealed class GatedCallerTest : IDisposable
             return null;
         }
 
-        public MessageOperation Act(
-            string scope, string journey, MessageAct act, string who, HeldCaller? caller)
+        public IReadOnlyList<ObjectActed> Act(
+            uint action, IReadOnlyList<IActionable> objects, string who, HeldCaller? caller)
         {
-            Acts.Add((journey, caller?.Handle ?? 0));
-            return new MessageOperation(scope, journey, act, true, "taken");
+            return [.. objects.Select(one =>
+            {
+                Acts.Add((one.Target, caller?.Handle ?? 0));
+                return new ObjectActed(
+                    one.Node, one.Target, "Journey", "Resume", ActOutcome.Taken, "taken");
+            })];
         }
 
         public string PauseScope(string scope, string who, HeldCaller? caller)

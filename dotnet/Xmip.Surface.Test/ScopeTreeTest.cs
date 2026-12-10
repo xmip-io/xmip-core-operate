@@ -24,11 +24,16 @@ public sealed class ScopeTreeTest
 
     private static readonly HealthRecord[] Leaves =
     [
-        new($"{Received}/receive/orders", HealthState.Fine, 0, "", Now),
-        new($"{Received}/receive/party", HealthState.Done, 95, "refused", Now.AddSeconds(-4)),
-        new($"{Received}/process/approval", HealthState.Stressed, 55, "waiting", Now),
-        new($"{Sent}/send/warehouse", HealthState.Paused, 30, "paused by alice", Now),
-        new($"{Sent}/send/billing", HealthState.Fine, 0, "", Now),
+        new($"{Received}/ReceiveLocation/orders", HealthState.Fine, 0, "", Now),
+        new(
+            $"{Received}/ReceiveLocation/party",
+            HealthState.Done,
+            95,
+            "refused",
+            Now.AddSeconds(-4)),
+        new($"{Received}/Subscription/approval", HealthState.Stressed, 55, "waiting", Now),
+        new($"{Sent}/SendPort/warehouse", HealthState.Paused, 30, "paused by alice", Now),
+        new($"{Sent}/SendPort/billing", HealthState.Fine, 0, "", Now),
     ];
 
     /// <summary>Candidates and scopes the export is asked about: beneath, a
@@ -36,10 +41,10 @@ public sealed class ScopeTreeTest
     /// authority, a scheme in capitals, and nothing.</summary>
     public static TheoryData<string, string> Containment => new()
     {
-        { $"{Received}/receive/orders", Received },
-        { $"{Received}0/receive", Received },
-        { Received, $"{Received}/receive" },
-        { $"xmip://localhost:9000/{Receiver}/receive/", ScopeTree.Root },
+        { $"{Received}/ReceiveLocation/orders", Received },
+        { $"{Received}0/ReceiveLocation", Received },
+        { Received, $"{Received}/ReceiveLocation" },
+        { $"xmip://localhost:9000/{Receiver}/ReceiveLocation/", ScopeTree.Root },
         { Cluster.Scope.ToUpperInvariant(), Cluster.Scope },
         { "", "" },
     };
@@ -49,19 +54,25 @@ public sealed class ScopeTreeTest
     {
         { $"{Cluster.Scope}/filing/aws-s3/xml", "filing/aws-s3/xml" },
         {
-            $"{Cluster.Scope}/node/{Receiver}/receive/http/json",
-            $"node/{Receiver}/receive/http/json"
+            $"{Cluster.Scope}/node/{Receiver}/ReceiveLocation/http/json",
+            $"node/{Receiver}/ReceiveLocation/http/json"
         },
         { Cluster.Scope, Cluster.Scope },
     };
 
-    /// <summary>Scopes, the node each is on and its stage. A node called by
-    /// a stage's word is still a node.</summary>
+    /// <summary>Scopes, the node each is on and its stage, the stage of the
+    /// first kind beneath the node (ADR-0027, amendment 2026-12-09). A node
+    /// called by a stage's or a kind's word is still a node.</summary>
     public static TheoryData<string, string, string> NodesAndStages => new()
     {
-        { $"{Cluster.Scope}/node/{Receiver}/receive/tcp", Receiver, "receive" },
-        { $"{Cluster.Scope}/node/send/process/x", "send", "process" },
-        { $"{Cluster.Scope}/round-trip/send/tcp/json", "", "send" },
+        {
+            $"{Cluster.Scope}/node/{Receiver}/ReceivePort/tcp/ReceiveLocation/tcp",
+            Receiver,
+            "receive"
+        },
+        { $"{Cluster.Scope}/node/send/Subscription/x", "send", "process" },
+        { $"{Cluster.Scope}/node/SendPort/WorkProcess/x", "SendPort", "process" },
+        { $"{Cluster.Scope}/round-trip/SendPort/tcp/json", "", "send" },
         { $"{Cluster.Scope}/node", "", "" },
         { Cluster.Scope, "", "" },
         { ScopeTree.Root, "", "" },
@@ -94,7 +105,9 @@ public sealed class ScopeTreeTest
     [Fact]
     public void ParentClimbsOneLevelAndStopsAtTheRoot()
     {
-        Assert.Equal($"{Received}/receive", ScopeTree.Parent($"{Received}/receive/orders"));
+        Assert.Equal(
+            $"{Received}/ReceiveLocation",
+            ScopeTree.Parent($"{Received}/ReceiveLocation/orders"));
         Assert.Equal(ScopeTree.Root, ScopeTree.Parent(Received));
         Assert.Equal(ScopeTree.Root, ScopeTree.Parent(ScopeTree.Root));
     }
@@ -102,11 +115,11 @@ public sealed class ScopeTreeTest
     [Fact]
     public void SegmentAndNameReadTheThreeLevels()
     {
-        string scope = $"{Received}/receive/orders/in";
+        string scope = $"{Received}/ReceiveLocation/orders/in";
 
-        Assert.Equal("receive", ScopeTree.Segment(scope, 1));
-        Assert.Equal("receive/orders/in", ScopeTree.Name(scope));
-        Assert.Equal("receive", ScopeTree.Name($"{Received}/receive"));
+        Assert.Equal("ReceiveLocation", ScopeTree.Segment(scope, 1));
+        Assert.Equal("ReceiveLocation/orders/in", ScopeTree.Name(scope));
+        Assert.Equal("ReceiveLocation", ScopeTree.Name($"{Received}/ReceiveLocation"));
     }
 
     /// <summary>
@@ -169,7 +182,7 @@ public sealed class ScopeTreeTest
         HealthRecord? worst = ScopeTree.Worst(Leaves);
 
         Assert.NotNull(worst);
-        Assert.Equal($"{Received}/receive/party", worst.Scope);
+        Assert.Equal($"{Received}/ReceiveLocation/party", worst.Scope);
         Assert.Equal("refused", worst.Evidence);
         Assert.Equal(Now.AddSeconds(-4), worst.Observed);
     }
@@ -190,12 +203,12 @@ public sealed class ScopeTreeTest
     {
         HealthRecord[] equal =
         [
-            new($"{Sent}/send/b", HealthState.Done, 50, "b", Now),
-            new($"{Sent}/send/a", HealthState.Done, 50, "a", Now),
+            new($"{Sent}/SendPort/b", HealthState.Done, 50, "b", Now),
+            new($"{Sent}/SendPort/a", HealthState.Done, 50, "a", Now),
         ];
 
-        Assert.Equal($"{Sent}/send/a", ScopeTree.Worst(equal)!.Scope);
-        Assert.Equal($"{Sent}/send/a", ScopeTree.Worst(equal.Reverse())!.Scope);
+        Assert.Equal($"{Sent}/SendPort/a", ScopeTree.Worst(equal)!.Scope);
+        Assert.Equal($"{Sent}/SendPort/a", ScopeTree.Worst(equal.Reverse())!.Scope);
     }
 
     [Fact]
@@ -216,7 +229,8 @@ public sealed class ScopeTreeTest
     [Fact]
     public void BranchesAtTheBottomAreLeavesWithTheirOwnMood()
     {
-        IReadOnlyList<Branch> branches = ScopeTree.Branches(Leaves, $"{Received}/receive");
+        IReadOnlyList<Branch> branches =
+            ScopeTree.Branches(Leaves, $"{Received}/ReceiveLocation");
 
         Assert.Equal(2, branches.Count);
         Assert.True(branches[0].IsLeaf);
@@ -228,12 +242,13 @@ public sealed class ScopeTreeTest
     [Fact]
     public void TheTrailIsEveryStepBackToTheCluster()
     {
-        IReadOnlyList<Crumb> trail = ScopeTree.Trail($"{Received}/receive", ScopeTree.Root);
+        IReadOnlyList<Crumb> trail =
+            ScopeTree.Trail($"{Received}/ReceiveLocation", ScopeTree.Root);
 
         Assert.Equal(
             [new Crumb("cluster", ScopeTree.Root),
              new Crumb(Receiver, Received),
-             new Crumb("receive", $"{Received}/receive")],
+             new Crumb("ReceiveLocation", $"{Received}/ReceiveLocation")],
             trail);
     }
 
@@ -272,9 +287,9 @@ public sealed class ScopeTreeTest
     public void ALocationPausesAndAProcessDoesNotWhereverTheStageSits()
     {
         // node::Stage::pausable and ::location, called in the runtime.
-        Assert.True(ScopeTree.Pausable($"{Received}/receive/orders"));
-        Assert.True(ScopeTree.Pausable($"{Cluster.Scope}/node/{Sender}/send/tcp/json"));
-        Assert.False(ScopeTree.Pausable($"{Received}/process/route"));
+        Assert.True(ScopeTree.Pausable($"{Received}/ReceiveLocation/orders"));
+        Assert.True(ScopeTree.Pausable($"{Cluster.Scope}/node/{Sender}/SendPort/tcp/json"));
+        Assert.False(ScopeTree.Pausable($"{Received}/Subscription/route"));
         Assert.False(ScopeTree.Pausable($"{Received}/capability"));
         Assert.Equal("Receive Location", ScopeTree.Location("receive"));
         Assert.Equal("Subscription", ScopeTree.Location("process"));
@@ -287,8 +302,14 @@ public sealed class ScopeTreeTest
     [Fact]
     public void TheStageIsFoundWhereverItSits()
     {
-        Assert.Equal("receive", ScopeTree.Stage($"{Received}/receive/orders"));
-        Assert.Equal("send", ScopeTree.Stage($"{Cluster.Scope}/round-trip/send/tcp/json"));
+        // The stage of the first kind (ADR-0027, amendment 2026-12-09).
+        Assert.Equal(
+            "receive",
+            ScopeTree.Stage($"{Received}/ReceivePort/orders/ReceiveLocation/in"));
+        Assert.Equal("process", ScopeTree.Stage($"{Received}/WorkProcess/Order%20in%20parts"));
+        Assert.Equal(
+            "send",
+            ScopeTree.Stage($"{Cluster.Scope}/round-trip/SendPort/tcp/json"));
         Assert.Equal(string.Empty, ScopeTree.Stage($"{Cluster.Scope}/filing/file/csv"));
     }
 }

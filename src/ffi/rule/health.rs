@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn many_are_ordered_as_standing_orders_them() {
         let at = configure::fixture::test_cluster().node_scope(0);
-        let scopes = ["a", "d", "h", "e"].map(|leaf| format!("{at}/receive/{leaf}"));
+        let scopes = ["a", "d", "h", "e"].map(|leaf| format!("{at}/ReceiveLocation/{leaf}"));
         let entries = [
             entry(health::FINE, 0, &scopes[0]),
             entry(health::DONE, 60, &scopes[1]),

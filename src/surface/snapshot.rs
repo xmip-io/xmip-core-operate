@@ -8,20 +8,21 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use action::ActionId;
 use observe::topology::from_to::FromTo;
-use observe::{Act, Count, Counted, DeadMessage, EventSubscription, HealthRecord, Noun};
+use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::Clock;
 use xcore::lock::Locked;
 
-use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
+use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
 use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::figures::Figures;
 use crate::surface::pressure_figures::PressureFigures;
 use crate::surface::publication_reading::PublicationReading;
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
-use crate::surface::{OperatorSurface, SurfaceChange};
+use crate::surface::{Asked, OperatorSurface, SurfaceChange};
 
 /// Why a snapshot takes no act.
 pub const NOT_ACTED: &str = "a snapshot is a record of what was published and is never acted \
@@ -266,12 +267,12 @@ impl OperatorSurface for SnapshotSurface {
         self.read().failed_messages.within(scope).paged(from, most)
     }
 
-    fn act(&self, _node: &str, _noun: Noun, _target: &str, _act: Act, _who: &str) -> Acted {
-        Acted::declined(NOT_ACTED)
+    fn act(&self, _action: ActionId, objects: &[Asked], _who: &str) -> Vec<Acted> {
+        vec![Acted::declined(NOT_ACTED); objects.len()]
     }
 
-    fn act_message(&self, scope: &str, journey: &str, act: Act, who: &str) -> (String, Acted) {
-        crate::surface::failed_message_list::acted_on_node(self, scope, journey, (act, who))
+    fn declines(&self) -> Option<String> {
+        Some(NOT_ACTED.to_string())
     }
 
     fn control(&self, scope: &str, action: ScopeAction, who: &str) -> ScopeOperation {
@@ -284,6 +285,7 @@ impl OperatorSurface for SnapshotSurface {
             scope: scope.to_string(),
             action,
             applied: false,
+            outcome: ActOutcome::Refused,
             result,
         }
     }
@@ -316,7 +318,7 @@ mod tests {
         let mut snapshot = Snapshot::new();
         for record in 0..records {
             snapshot.record_health(HealthRecord {
-                scope: format!("{}/send/p{record}", cluster.node_scope(0)),
+                scope: format!("{}/SendPort/p{record}", cluster.node_scope(0)),
                 health: Health::Fine,
                 severity: 0,
                 evidence: String::new(),
@@ -348,5 +350,45 @@ mod tests {
         let mut read = String::new();
         reading.read_to_string(&mut read).expect("read");
         assert_eq!(read, last, "the last, whole, to the reader holding it");
+    }
+
+    #[test]
+    fn a_row_has_its_own_from_and_to_or_its_location_s_and_a_node_s_leaf_has_none() {
+        // ADR-0052, amendment 2026-12-09: what carries no traffic beneath a
+        // node says no from or to, never the node's.
+        let cluster = configure::fixture::test_cluster();
+        let (name, node) = (cluster.node(0).name.clone(), cluster.node_scope(0));
+        let party = format!("party/sending/node/{name}");
+        let text = format!(
+            "node = \"{root}\"\n\n\
+             [[records]]\nscope = \"{node}/ReceiveLocation/In\"\nstate = \"fine\"\n\n\
+             [topology]\nobserved_unix_nanos = 5\n\n\
+             [[topology.nodes]]\nid = \"node/{name}\"\nkind = \"node\"\nscope = \"{node}\"\n\n\
+             [[topology.nodes]]\nid = \"node/{name}/receive/In\"\nkind = \"endpoint\"\n\
+             scope = \"{node}/ReceiveLocation/In\"\n\n\
+             [[topology.nodes]]\nid = \"{party}\"\nkind = \"party\"\nlabel = \"TX-Party 1\"\n\n\
+             [[topology.links]]\nid = \"party\"\nfrom = \"{party}\"\n\
+             to = \"node/{name}/receive\"\nprotocol = \"file\"\n",
+            root = cluster.scope()
+        );
+        let folder = Folder::new("operate-snapshot-ends");
+        let path = folder.join("snapshot.xmip");
+        write_atomic(&path, &text).expect("published");
+        let surface = SnapshotSurface::new(&path, Arc::new(xcore::SystemClock));
+
+        let from = |scope: &str| surface.ends(scope).from;
+        assert_eq!(from(&node), "TX-Party 1 over file", "the node's own");
+        assert_eq!(
+            from(&format!("{node}/ReceiveLocation/In/delivery")),
+            "TX-Party 1 over file",
+            "its Location's"
+        );
+        for leaf in [
+            "capability/receive",
+            "pressure/carries/small",
+            "ReceivePort",
+        ] {
+            assert_eq!(from(&format!("{node}/{leaf}")), "", "{leaf}");
+        }
     }
 }

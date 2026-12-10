@@ -24,7 +24,7 @@ public sealed class ClusterNamedTest
             file = "c/a-file.xmip"
 
             [[records]]
-            scope = "{Cluster.NodeScope(0)}/receive/x"
+            scope = "{Cluster.NodeScope(0)}/ReceiveLocation/x"
             state = "fine"
             severity = 0
             evidence = "ok"

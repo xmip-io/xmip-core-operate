@@ -21,6 +21,7 @@ use xcore::lock::Locked;
 
 use super::Held;
 use super::asked::asking;
+use crate::Refusal;
 use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
 use crate::ffi::text::with_held;
@@ -51,11 +52,11 @@ pub unsafe extern "C" fn xmip_surface_published_v1(
             (out, cap, out_len),
             |held, _, _| {
                 let reading = held.surface.reading();
-                Ok(if *reading.publication == Publication::default() {
-                    String::new()
+                if *reading.publication == Publication::default() {
+                    Ok(String::new())
                 } else {
-                    reading.publication.to_toml()
-                })
+                    reading.publication.to_toml().map_err(Refusal::Internal)
+                }
             },
         )
     }

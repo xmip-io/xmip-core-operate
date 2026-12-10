@@ -327,16 +327,20 @@ mod tests {
         let by_name = chosen_of(list::INSTANCES, &instances, &by_name)
             .expect("the node's Instances should be chosen");
         assert_eq!(by_name["ordered"], json!([[0, 1], [0, 0]]));
-        let sent = chosen(
+        let sent = chosen_of(
             list::INSTANCES,
             &instances,
             &json!({ "kind": "send-location" }),
-        );
-        assert_eq!(sent.expect("chosen")["ordered"], json!([[1, 0]]));
-        let no_kind = chosen(list::INSTANCES, &instances, &json!({ "kind": "dead" }));
+        )
+        .expect("the Send Location's Instances should be chosen");
+        assert_eq!(sent["ordered"], json!([[1, 0]]));
+        let no_kind = chosen_of(list::INSTANCES, &instances, &json!({ "kind": "dead" }))
+            .expect_err("a kind no Instance has should be refused");
         assert!(
-            no_kind.is_err_and(|said| said.starts_with("REFUSED: 'dead' is no kind")),
-            "a kind no Instance has is refused in words"
+            no_kind
+                .to_string()
+                .starts_with("REFUSED: 'dead' is no kind"),
+            "a kind no Instance has is refused in words: {no_kind}"
         );
 
         let refused = chosen_of(list::SUBSCRIPTIONS, &entries, &json!({ "sort": "colour" }))

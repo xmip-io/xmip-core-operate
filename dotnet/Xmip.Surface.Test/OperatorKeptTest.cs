@@ -17,7 +17,7 @@ public sealed class OperatorKeptTest
 {
     private const string Person = "alice@example.org";
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     private static RuntimeCertificates Certificates => RuntimeLibrary.Rules.Certificates;
 
@@ -39,7 +39,8 @@ public sealed class OperatorKeptTest
         Assert.False(renewed.Made);
 
         Assert.True(
-            Certificates.Sign(authority.Kept(), asked.Request, out string signed, out string no),
+            Certificates.TrySign(
+                authority.Kept(), asked.Request, out string? signed, out string? no),
             no);
         Assert.Equal(string.Empty, OperatorCertificate.Keep(Certificates, keeper, signed, chain));
         Assert.Contains("No anchors are kept", Opened(tls), StringComparison.Ordinal);
@@ -48,7 +49,7 @@ public sealed class OperatorKeptTest
             OperatorCertificate.KeepAnchors(
                 Certificates, File.ReadAllText(authority.Anchor), anchors));
 
-        string node = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
+        string node = $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
         using ServedNode served = RemoteOperatorTest.Serve(
             authority, RemoteOperatorTest.Fixture("snapshot.xmip"));
         using RemoteOperator phone = new(served.Address, tls);
@@ -70,7 +71,7 @@ public sealed class OperatorKeptTest
 
         OperatorKept asked = OperatorCertificate.RequestKept(Certificates, other, Person);
         Assert.True(
-            Certificates.Sign(authority.Kept(), asked.Request, out string signed, out _));
+            Certificates.TrySign(authority.Kept(), asked.Request, out string? signed, out _));
         _ = keeper.Make(OperatorCertificate.KeptAlias);
 
         Assert.StartsWith(
@@ -102,7 +103,7 @@ public sealed class OperatorKeptTest
     // A keeper whose key is held in memory and never handed out.
     private sealed class MemoryKeeper : IOperatorKeeper, IDisposable
     {
-        private ECDsa? key;
+        private ECDsa? _key;
 
         public string Name => "memory";
 
@@ -110,11 +111,11 @@ public sealed class OperatorKeptTest
 
         public int Signed { get; private set; }
 
-        public bool Holds(string alias) => key is not null;
+        public bool Holds(string alias) => _key is not null;
 
         public byte[] Make(string alias)
         {
-            key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             return PublicKey(alias);
         }
 
@@ -132,8 +133,8 @@ public sealed class OperatorKeptTest
 
         public void Forget(string alias)
         {
-            key?.Dispose();
-            key = null;
+            _key?.Dispose();
+            _key = null;
         }
 
         public void Dispose() => Forget(OperatorCertificate.KeptAlias);
@@ -142,7 +143,7 @@ public sealed class OperatorKeptTest
         {
             return Failing
                 ? throw new InvalidOperationException("the keeper is locked")
-                : key ?? throw new InvalidOperationException("no key is kept");
+                : _key ?? throw new InvalidOperationException("no key is kept");
         }
     }
 }

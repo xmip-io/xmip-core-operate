@@ -1,4 +1,6 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -16,51 +18,66 @@ public sealed record RemoteFollow(
 /// A node reached at its operate address (section 17), held open until
 /// disposed. Any thread may call it at once: a follow's wait on one, a
 /// read or an act on another. Disposing ends the follow, wakes every wait,
-/// lets every call in flight return and then frees the handle, so nothing
-/// crosses after it is freed. Its secrets' calls are in RemoteNode.Secrets.cs.
+/// and frees the handle once every call in flight has returned
+/// (<see cref="RemoteHandle"/>), so nothing crosses after it is freed. Its
+/// secrets' calls are in RemoteNode.Secrets.cs.
 /// </summary>
 public sealed partial class RemoteNode : IDisposable
 {
-    private readonly RuntimeRemotes calls;
+    // A publication or a cluster's view fits this first; a longer one is
+    // asked again at its length.
+    private const int Published = 64 * 1024;
 
-    private readonly nint handle;
+    // Room for every object's sentence beside the act's own.
+    private const int Sentence = 1024;
 
-    // The keeper a kept open signs with, held until the handle is freed.
-    private readonly GCHandle kept;
+    private readonly RemoteHandle _handle;
 
-    private int inFlight;
+    private bool _disposed;
 
-    private int disposed;
-
-    internal RemoteNode(RuntimeRemotes calls, nint handle, GCHandle kept = default)
+    internal RemoteNode(RemoteHandle handle)
     {
-        this.calls = calls;
-        this.handle = handle;
-        this.kept = kept;
+        _handle = handle;
     }
 
     /// <summary>
-    /// The node's publication, the text its file holds, and its revision.
-    /// <see cref="XmipStatus.Ok"/>; <see cref="XmipStatus.Unavailable"/> with
-    /// why in <paramref name="text"/> where the node did not answer.
+    /// The node's publication, the text its file holds, and its revision, in
+    /// <paramref name="published"/>; false with why in
+    /// <paramref name="reason"/> where the node did not answer.
     /// </summary>
-    public XmipStatus Publication(out string text, out ulong revision)
+    public bool TryPublication(
+        [NotNullWhen(true)] out RemotePublished? published,
+        [NotNullWhen(false)] out string? reason)
     {
-        return Fetched(RemoteFollows.Node, out text, out revision);
+        RemoteGathered fetched = Fetched(RemoteFollows.Node);
+
+        if (fetched is RemotePublished read)
+        {
+            published = read;
+            reason = null;
+            return true;
+        }
+
+        published = null;
+        reason = fetched switch
+        {
+            RemoteUnanswered unanswered => unanswered.Said,
+            RemotePublished or RemoteGathersNone or null => throw new InvalidOperationException(
+                "the runtime answered a node's own publication as a cluster's"),
+        };
+        return false;
     }
 
     /// <summary>
     /// The cluster's view the node gathers — a node declaring the monitoring
     /// role — the text a publication file holds, and its revision: 0 and
-    /// empty until its first view. <see cref="XmipStatus.Ok"/>;
-    /// <see cref="XmipStatus.Unsupported"/> with the node's refusal in
-    /// <paramref name="text"/> where it gathers none, so its own publication
-    /// is the one to follow; <see cref="XmipStatus.Unavailable"/> with why
-    /// where it did not answer or refused this caller.
+    /// empty until its first view; or the node's refusal where it gathers
+    /// none, so its own publication is the one to follow; or why where it
+    /// did not answer or refused this caller.
     /// </summary>
-    public XmipStatus Cluster(out string text, out ulong revision)
+    public RemoteGathered Cluster()
     {
-        return Fetched(RemoteFollows.Cluster, out text, out revision);
+        return Fetched(RemoteFollows.Cluster);
     }
 
     /// <summary>What the follow of <paramref name="follows"/> has told once
@@ -80,32 +97,26 @@ public sealed partial class RemoteNode : IDisposable
 
         try
         {
-            byte[] reason = new byte[RuntimeRemotes.Room];
-            ulong told = 0;
-            ulong revision = 0;
-            byte reachable = 0;
-            uint followed = (uint)RemoteFollows.Answered;
-            nuint length = 0;
-            uint waited = (uint)Math.Clamp(timeout.TotalMilliseconds, 0, uint.MaxValue);
-            int status;
-
-            fixed (byte* written = reason)
-            {
-                unsafe
-                {
-                    status = calls.Wait(
-                        handle, (uint)follows, seen, waited, &told, &revision, &reachable,
-                        &followed, written, (nuint)reason.Length, &length);
-                }
-            }
-
+            Span<byte> reason = stackalloc byte[RuntimeRemotes.Report];
+            XmipStatus status = RuntimeExports.RemoteWait(
+                _handle,
+                (uint)follows,
+                seen,
+                (uint)Math.Clamp(timeout.TotalMilliseconds, 0, uint.MaxValue),
+                out ulong told,
+                out ulong revision,
+                out byte reachable,
+                out uint followed,
+                reason,
+                (nuint)reason.Length,
+                out nuint length);
             string why = RuntimeRemotes.Said(reason, length);
 
-            return status == 0
+            return status == XmipStatus.Ok
                 ? new RemoteFollow(
                     told, revision, reachable != 0, (RemoteFollows)followed, why)
                 : throw new InvalidOperationException(
-                    $"the runtime answered a remote wait with {(XmipStatus)status}: {why}");
+                    $"the runtime answered a remote wait with {status}: {why}");
         }
         finally
         {
@@ -142,6 +153,7 @@ public sealed partial class RemoteNode : IDisposable
         out IReadOnlyList<(string Target, XmipStatus Status, string Said)> results,
         out string reason)
     {
+        ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(objects);
 
         results = [];
@@ -154,49 +166,30 @@ public sealed partial class RemoteNode : IDisposable
 
         try
         {
-            System.Text.Json.Nodes.JsonArray asked = [];
+            string asked = JsonSerializer.Serialize(
+                [.. objects.Select(one => new ActAskedWire(one.Target, one.Expected))],
+                OperateJson.Default.ActAskedWireArray);
 
-            foreach ((string target, string expected) in objects)
-            {
-                asked.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
-                {
-                    ["target"] = target,
-                    ["expected"] = expected,
-                });
-            }
-
-            Utf8Pack pack = new([node, asked.ToJsonString()]);
             // An act is never asked twice: room for every object's sentence.
-            byte[] text = new byte[RuntimeRemotes.Room + (objects.Count * 1024)];
-            nuint length = 0;
-            int status;
+            ActAnswer acted = NativeOnce.Ask<Acting, ActAnswer>(
+                new Acting(_handle, caller?.Handle ?? 0, node, action, asked),
+                RuntimeRemotes.Report + (objects.Count * Sentence),
+                static (acting, into, out length) => RuntimeExports.RemoteAct(
+                    acting.Remote,
+                    acting.Caller,
+                    acting.Node,
+                    acting.Action,
+                    acting.Objects,
+                    into,
+                    (nuint)into.Length,
+                    out length),
+                static (_, status, said) => status == XmipStatus.Ok
+                    ? new ActAnswer(status, Results(said), string.Empty)
+                    : new ActAnswer(status, [], Encoding.UTF8.GetString(said)));
 
-            fixed (byte* data = pack.Bytes)
-            fixed (byte* written = text)
-            {
-                unsafe
-                {
-                    status = calls.Act(
-                        handle, caller?.Handle ?? 0, pack.Borrow(data, 0), action,
-                        pack.Borrow(data, 1), written, (nuint)text.Length, &length);
-                }
-            }
-
-            string answer = RuntimeRemotes.Said(text, length);
-
-            if (status != 0)
-            {
-                reason = answer;
-                return (XmipStatus)status;
-            }
-
-            reason = string.Empty;
-            using System.Text.Json.JsonDocument read = System.Text.Json.JsonDocument.Parse(answer);
-            results = [.. read.RootElement.GetProperty("results").EnumerateArray().Select(one => (
-                one.GetProperty("target").GetString() ?? string.Empty,
-                (XmipStatus)one.GetProperty("status").GetInt32(),
-                one.GetProperty("said").GetString() ?? string.Empty))];
-            return XmipStatus.Ok;
+            results = acted.Results;
+            reason = acted.Reason;
+            return acted.Status;
         }
         finally
         {
@@ -207,69 +200,74 @@ public sealed partial class RemoteNode : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref disposed, 1) == 1)
+        if (Interlocked.Exchange(ref _disposed, true))
         {
             return;
         }
 
-        unsafe
-        {
-            calls.End(handle);
-        }
+        // Ends the follow and wakes every wait; the handle is freed once the
+        // last call in flight has returned.
+        RuntimeExports.RemoteEnd(_handle);
+        _handle.Dispose();
+    }
 
-        SpinWait spin = default;
+    // What came of each object, in the order asked.
+    private static IReadOnlyList<(string Target, XmipStatus Status, string Said)> Results(
+        ReadOnlySpan<byte> json)
+    {
+        ActResultsWire read = OperateJson.Read(json, OperateJson.Default.ActResultsWire);
 
-        while (Volatile.Read(ref inFlight) > 0)
-        {
-            spin.SpinOnce();
-        }
-
-        unsafe
-        {
-            calls.Free(handle);
-        }
-
-        if (kept.IsAllocated)
-        {
-            unsafe
-            {
-                kept.Free();
-            }
-        }
+        return [.. read.Results.Select(one => (
+            OperateJson.Text(one.Target), (XmipStatus)one.Status, OperateJson.Text(one.Said)))];
     }
 
     // The node's own publication or the cluster's view it gathers, read
     // whole: the two calls answer alike, but for the cluster's refusal.
-    private XmipStatus Fetched(RemoteFollows which, out string text, out ulong revision)
+    [SuppressMessage("Style", "IDE0072:Add missing cases",
+        Justification = "XmipStatus is extensible: a module may add values.")]
+    private RemoteGathered Fetched(RemoteFollows which)
     {
-        text = "disposed";
-        revision = 0;
+        ulong revision = 0;
 
         if (!Enter())
         {
-            return XmipStatus.Unavailable;
+            return new RemoteUnanswered("disposed");
         }
 
         try
         {
-            byte[] read = new byte[64 * 1024];
-            int status = Read(which, read, out nuint length, out revision);
-
-            // Too long for the first buffer: the runtime kept it whole.
-            if (status == (int)XmipStatus.Truncated)
+            Fetching fetching = new()
             {
-                read = new byte[(int)length];
-                status = Read(which, read, out length, out revision);
-            }
+                Remote = _handle,
+                Which = which,
+                Revision = new Span<ulong>(ref revision),
+            };
+            (XmipStatus status, string text) = NativeAnswer.Ask<Fetching, (XmipStatus, string)>(
+                fetching,
+                Published,
+                static (asked, into, out length) => asked.Which == RemoteFollows.Cluster
+                    ? RuntimeExports.RemoteCluster(
+                        asked.Remote,
+                        into,
+                        (nuint)into.Length,
+                        out length,
+                        out asked.Revision[0])
+                    : RuntimeExports.RemotePublication(
+                        asked.Remote,
+                        into,
+                        (nuint)into.Length,
+                        out length,
+                        out asked.Revision[0]),
+                static (_, status, read) => (status, Encoding.UTF8.GetString(read)));
 
-            text = RuntimeRemotes.Said(read, length);
             return status switch
             {
-                0 or (int)XmipStatus.Unavailable => (XmipStatus)status,
-                (int)XmipStatus.Unsupported when which == RemoteFollows.Cluster =>
-                    XmipStatus.Unsupported,
+                XmipStatus.Ok => new RemotePublished(text, revision),
+                XmipStatus.Unavailable => new RemoteUnanswered(text),
+                XmipStatus.Unsupported when which == RemoteFollows.Cluster =>
+                    new RemoteGathersNone(text),
                 _ => throw new InvalidOperationException(
-                    $"the runtime answered a remote {which} read with {(XmipStatus)status}"),
+                    $"the runtime answered a remote {which} read with {status}"),
             };
         }
         finally
@@ -278,44 +276,35 @@ public sealed partial class RemoteNode : IDisposable
         }
     }
 
-    private int Read(RemoteFollows which, byte[] read, out nuint length, out ulong revision)
-    {
-        nuint written = 0;
-        ulong at = 0;
-        int status;
-
-        fixed (byte* text = read)
-        {
-            unsafe
-            {
-                status = which == RemoteFollows.Cluster
-                    ? calls.Cluster(handle, text, (nuint)read.Length, &written, &at)
-                    : calls.Publication(handle, text, (nuint)read.Length, &written, &at);
-            }
-        }
-
-        length = written;
-        revision = at;
-        return status;
-    }
-
-    // A call crosses only while the handle lives: counted in before the
-    // check, so Dispose sees it and waits for it.
+    // A call crosses only while the node is not disposed, the handle held
+    // until it returns.
     private bool Enter()
     {
-        Interlocked.Increment(ref inFlight);
-
-        if (Volatile.Read(ref disposed) == 0)
-        {
-            return true;
-        }
-
-        Interlocked.Decrement(ref inFlight);
-        return false;
+        return !Volatile.Read(ref _disposed) && HandleHold.Enter(_handle);
     }
 
     private void Exit()
     {
-        Interlocked.Decrement(ref inFlight);
+        HandleHold.Exit(_handle);
+    }
+
+    // What an act is asked with.
+    private readonly record struct Acting(
+        RemoteHandle Remote, ulong Caller, string Node, uint Action, string Objects);
+
+    // What came of an act: each object's result where it was taken, else why
+    // not.
+    private readonly record struct ActAnswer(
+        XmipStatus Status,
+        IReadOnlyList<(string Target, XmipStatus Status, string Said)> Results,
+        string Reason);
+
+    // What a read of a publication is asked with, and where its revision is
+    // put.
+    private readonly ref struct Fetching
+    {
+        internal RemoteHandle Remote { get; init; }
+        internal RemoteFollows Which { get; init; }
+        internal Span<ulong> Revision { get; init; }
     }
 }

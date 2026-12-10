@@ -10,38 +10,35 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeDeadMessagesTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's receiving node, by what it declares.
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Node = $"{Cluster.Scope}/node/{Receiver}";
-
-    private static RuntimeRules Rules => RuntimeRulesTest.Rules;
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_node = $"{s_cluster.Scope}/node/{s_receiver}";
 
     [Fact]
     public void NoNodeRunsHereSoNothingIsListed()
     {
-        Assert.Empty(Rules.DeadMessages.Standing(Node).DeadMessages);
-        Assert.Empty(Rules.DeadMessages.Standing(string.Empty).DeadMessages);
+        Assert.Empty(RuntimeRulesTest.DeadMessages.Standing(s_node).DeadMessages);
+        Assert.Empty(RuntimeRulesTest.DeadMessages.Standing(string.Empty).DeadMessages);
     }
 
     [Fact]
     public void APublicationsDeadMessagesAreRead()
     {
         string text =
-            $"node = \"{Cluster.Scope}\"\n"
-            + $"[[dead_messages]]\nnode = \"{Node}\"\nmessage = \"m-1\"\nsequence = 4\n"
+            $"node = \"{s_cluster.Scope}\"\n"
+            + $"[[dead_messages]]\nnode = \"{s_node}\"\nmessage = \"m-1\"\nsequence = 4\n"
             + "location = \"orders\"\nreceived_unix_nanos = 5000000000\n"
             + "validation = [[\"schema\", \"valid\"]]\n"
             + "promoted = [[\"MessageType\", \"Invoice\"], [\"Party\", \"partner-x\"]]\n"
             + "declines = [[\"structured\", \"MessageType is Invoice\"]]\n";
 
-        Publication read = Rules.Publications.Read(text, out _)
-            ?? throw new InvalidOperationException("no publication");
+        Publication read = RuntimeRulesTest.Published(text);
         DeadMessageRecord kept = Assert.Single(read.DeadMessages.DeadMessages);
 
         Assert.Equal(
-            (Node, "m-1", 4ul, "orders"),
+            (s_node, "m-1", 4ul, "orders"),
             (kept.Node, kept.Message, kept.Sequence, kept.ReceiveLocation));
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(5), kept.Received);
         Assert.Equal([new("schema", "valid")], kept.Validation);

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -17,15 +16,11 @@ namespace Xmip.Operate;
 /// from any thread.</remarks>
 public sealed class RuntimeSubscriptions
 {
-    // A list fits in this, or is asked for again at its true length.
-    private const int Room = 16 * 1024;
+    // A list is this long or less, nearly always.
+    private const int Listing = 16 * 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> _standing;
-
-    internal RuntimeSubscriptions(nint library)
+    internal RuntimeSubscriptions()
     {
-        _standing = (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SubscriptionsEntrypoint);
     }
 
     /// <summary>The symbols this binds, each of which a runtime must export;
@@ -41,33 +36,14 @@ public sealed class RuntimeSubscriptions
     {
         ArgumentNullException.ThrowIfNull(node);
 
-        Utf8Pack pack = new([node]);
-        byte[] text = new byte[Room];
-        nuint needed = 0;
-        int status = Listed(pack, text, ref needed);
-
-        if (needed > (nuint)text.Length)
-        {
-            text = new byte[(int)needed];
-            status = Listed(pack, text, ref needed);
-        }
-
-        return status == 0
-            ? SubscriptionList.Parse(text.AsMemory(0, (int)needed))
-            : throw new InvalidOperationException(
-                $"the runtime answered the Subscriptions with {(XmipStatus)status}");
-    }
-
-    private int Listed(Utf8Pack pack, byte[] text, ref nuint needed)
-    {
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = text)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _standing(pack.Borrow(data, 0), written, (nuint)text.Length, length);
-            }
-        }
+        return NativeAnswer.Ask(
+            node,
+            Listing,
+            static (scope, into, out length) =>
+                RuntimeExports.Subscriptions(scope, into, (nuint)into.Length, out length),
+            static (_, status, json) => status == XmipStatus.Ok
+                ? SubscriptionList.Parse(json)
+                : throw new InvalidOperationException(
+                    $"the runtime answered the Subscriptions with {status}"));
     }
 }

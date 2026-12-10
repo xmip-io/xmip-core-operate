@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
@@ -49,32 +48,26 @@ public sealed record ModuleProbed(
     public bool Loaded => Unloadable.Length == 0;
 
     /// <summary>The status as one line an operator reads.</summary>
-    public string Meaning => RuntimeWords.Explain((int)Status);
+    public string Meaning => RuntimeWords.Explain(Status);
 
     /// <summary>The header's JSON, read.</summary>
-    internal static ModuleProbed Read(string json)
+    internal static ModuleProbed Read(ReadOnlySpan<byte> json)
     {
-        using JsonDocument document = JsonDocument.Parse(json);
-        JsonElement said = document.RootElement;
+        ModuleProbedWire said = OperateJson.Read(json, OperateJson.Default.ModuleProbedWire);
 
         return new ModuleProbed(
-            Text(said, "library"),
-            (XmipStatus)said.GetProperty("status").GetInt32(),
-            Text(said, "provider"),
-            Text(said, "module"),
-            Text(said, "standard"),
-            said.GetProperty("abi_version").GetUInt32(),
-            Text(said, "trait_version"),
-            Text(said, "module_version"),
-            Text(said, "last_error"),
-            Text(said, "unloadable"),
-            Text(said, "refusal"),
-            said.GetProperty("conforms").GetBoolean(),
-            [.. said.GetProperty("log").EnumerateArray().Select(line => line.GetString() ?? "")]);
-    }
-
-    private static string Text(JsonElement said, string name)
-    {
-        return said.GetProperty(name).GetString() ?? string.Empty;
+            OperateJson.Text(said.Library),
+            (XmipStatus)said.Status,
+            OperateJson.Text(said.Provider),
+            OperateJson.Text(said.Module),
+            OperateJson.Text(said.Standard),
+            said.AbiVersion,
+            OperateJson.Text(said.TraitVersion),
+            OperateJson.Text(said.ModuleVersion),
+            OperateJson.Text(said.LastError),
+            OperateJson.Text(said.Unloadable),
+            OperateJson.Text(said.Refusal),
+            said.Conforms,
+            [.. said.Log.Select(OperateJson.Text)]);
     }
 }

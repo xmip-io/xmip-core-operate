@@ -1,5 +1,5 @@
+using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -24,11 +24,10 @@ public static class FailedMessageReader
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        using JsonDocument at = JsonDocument.Parse(RuntimeLibrary.Rules.Surfaces.PortAt(scope));
+        PortAnswer? at = JsonSerializer.Deserialize(
+            RuntimeLibrary.Rules.Surfaces.PortAt(scope), SurfaceJson.Default.PortAnswer);
 
-        return (
-            at.RootElement.GetProperty("node").GetString() ?? string.Empty,
-            at.RootElement.GetProperty("port").GetString() ?? string.Empty);
+        return (at?.Node ?? string.Empty, at?.Port ?? string.Empty);
     }
 
     /// <summary>
@@ -64,13 +63,13 @@ public static class FailedMessageReader
     {
         ArgumentNullException.ThrowIfNull(failed);
 
-        return RuntimeLibrary.Rules.Surfaces.Unlisted(new JsonObject
+        return RuntimeLibrary.Rules.Surfaces.Unlisted(JsonText.Document(writer =>
         {
-            ["listed"] = failed.Listed,
-            ["failure"] = failed.Failure,
-            ["scope"] = scope,
-            ["source"] = source,
-        }.ToJsonString());
+            writer.WriteBoolean("listed", failed.Listed);
+            writer.WriteString("failure", failed.Failure);
+            writer.WriteString("scope", scope);
+            writer.WriteString("source", source);
+        }));
     }
 
     /// <summary>
@@ -96,7 +95,7 @@ public static class FailedMessageReader
         start += Opening.Length;
         int end = evidence.IndexOf(Closing, start, StringComparison.Ordinal);
 
-        return end > start && !evidence.AsSpan(start, end - start).ContainsAny(" ;")
+        return end > start && !evidence.AsSpan(start, end - start).ContainsAny(' ', ';')
             ? evidence[start..end]
             : null;
     }
@@ -121,20 +120,18 @@ public static class FailedMessageReader
             return null;
         }
 
-        start += Opening.Length;
-        int end = start;
-
-        while (end < evidence.Length && char.IsAsciiDigit(evidence[end]))
-        {
-            end++;
-        }
+        ReadOnlySpan<char> rest = evidence.AsSpan(start + Opening.Length);
+        int digits = rest.IndexOfAnyExceptInRange('0', '9');
 
         return ulong.TryParse(
-            evidence.AsSpan(start, end - start),
-            System.Globalization.NumberStyles.None,
-            System.Globalization.CultureInfo.InvariantCulture,
+            digits < 0 ? rest : rest[..digits],
+            NumberStyles.None,
+            CultureInfo.InvariantCulture,
             out ulong failing)
             ? failing
             : null;
     }
+
+    // Where a scope's Send Port is, as section 28.2 answers it.
+    internal sealed record PortAnswer(string? Node, string? Port);
 }

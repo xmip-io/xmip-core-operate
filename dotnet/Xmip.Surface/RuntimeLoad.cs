@@ -12,7 +12,6 @@ internal sealed class RuntimeLoad(string path) : IDisposable
 {
     private readonly Lock _gate = new();
     private Operator? _runtime;
-    private string _reason = string.Empty;
     private bool _retry = true;
 
     /// <summary>Why the runtime is not loaded, as the last load said.</summary>
@@ -22,9 +21,11 @@ internal sealed class RuntimeLoad(string path) : IDisposable
         {
             using Lock.Scope held = _gate.EnterScope();
 
-            return _reason;
+            return field;
         }
-    }
+
+        private set;
+    } = string.Empty;
 
     /// <summary>The runtime, loaded now if it may be tried; null where it
     /// is not loaded.</summary>
@@ -37,7 +38,9 @@ internal sealed class RuntimeLoad(string path) : IDisposable
             return _runtime;
         }
 
-        _runtime = Operator.Load(path, out _reason);
+        Reason = Operator.TryLoad(path, out _runtime, out string? reason)
+            ? string.Empty
+            : reason;
 
         // Keep trying on every read only while the file is not there yet. A
         // file that is there and refused is a defect to read about.

@@ -39,7 +39,14 @@ public sealed record ConfigurationViews(
     /// text is not TOML.</summary>
     public static bool TryRead(string text, out ConfigurationViews views, out string refusal)
     {
-        return TryRead(RuntimeLibrary.Rules.Design, text, out views, out refusal);
+        if (RuntimeLibrary.TryGetDesign(out RuntimeDesign? design, out string? missing))
+        {
+            return TryRead(design, text, out views, out refusal);
+        }
+
+        views = new ConfigurationViews(string.Empty, false, []);
+        refusal = missing;
+        return false;
     }
 
     /// <summary>As <see cref="TryRead(string, out ConfigurationViews, out string)"/>,
@@ -49,10 +56,10 @@ public sealed record ConfigurationViews(
     {
         ArgumentNullException.ThrowIfNull(design);
 
-        if (!design.TryViews(text, out string answer))
+        if (!design.TryViews(text, out string? answer, out string? refused))
         {
             views = new ConfigurationViews(string.Empty, false, []);
-            refusal = answer;
+            refusal = refused;
             return false;
         }
 
@@ -64,150 +71,84 @@ public sealed record ConfigurationViews(
     /// <summary>The header's JSON, read.</summary>
     public static ConfigurationViews Parse(string json)
     {
-        using JsonDocument document = JsonDocument.Parse(json);
-        JsonElement root = document.RootElement;
+        ViewsAnswer? root = JsonSerializer.Deserialize(json, SurfaceJson.Default.ViewsAnswer);
 
         return new ConfigurationViews(
-            Text(root, "cluster"),
-            Text(root, "document") == "cluster",
-            [.. Items(root, "views").Select(View)])
+            root?.Cluster ?? string.Empty,
+            root?.Document == "cluster",
+            [.. (root?.Views ?? []).Select(View)])
         {
-            ShortName = Text(root, "short_name"),
+            ShortName = root?.ShortName ?? string.Empty,
         };
     }
 
-    private static ArtifactView View(JsonElement view)
+    private static ArtifactView View(ViewAnswer view)
     {
         return new ArtifactView(
-            Text(view, "kind"),
-            Text(view, "title"),
-            view.TryGetProperty("note", out JsonElement note) ? note.GetString() : null,
-            [.. Items(view, "entries").Select(Entry)],
-            [.. Items(view, "places").Select(place =>
-                new ArtifactPlace(Words(place, "section"), Text(place, "scope")))]);
+            view.Kind ?? string.Empty,
+            view.Title ?? string.Empty,
+            view.Note,
+            [.. (view.Entries ?? []).Select(Entry)],
+            [.. (view.Places ?? []).Select(place =>
+                new ArtifactPlace(SurfaceJson.Words(place.Section), place.Scope ?? string.Empty))]);
     }
 
-    private static ArtifactEntry Entry(JsonElement entry)
+    private static ArtifactEntry Entry(EntryAnswer entry)
     {
         return new ArtifactEntry(
-            Words(entry, "section"),
-            Text(entry, "name"),
-            Text(entry, "scope"),
-            [.. Items(entry, "fields").Select(field =>
-                new ArtifactField(Words(field, "key"), Text(field, "value"), Text(field, "kind"))
+            SurfaceJson.Words(entry.Section),
+            entry.Name ?? string.Empty,
+            entry.Scope ?? string.Empty,
+            [.. (entry.Fields ?? []).Select(field =>
+                new ArtifactField(
+                    SurfaceJson.Words(field.Key),
+                    field.Value ?? string.Empty,
+                    field.Kind ?? string.Empty)
                 {
-                    Meaning = Text(field, "meaning"),
+                    Meaning = field.Meaning ?? string.Empty,
                 })],
-            [.. Items(entry, "problems").Select(problem => problem.GetString() ?? string.Empty)],
-            [.. Items(entry, "offered").Select(Offer)]);
+            SurfaceJson.Words(entry.Problems),
+            [.. (entry.Offered ?? []).Select(Offer)]);
     }
 
-    private static OfferedKey Offer(JsonElement offered)
+    private static OfferedKey Offer(OfferedAnswer offered)
     {
         return new OfferedKey(
-            Text(offered, "key"),
-            Text(offered, "kind"),
-            offered.TryGetProperty("required", out JsonElement required) && required.GetBoolean(),
-            Words(offered, "choices"),
-            [.. Items(offered, "elements").Select(Offer)])
+            offered.Key ?? string.Empty,
+            offered.Kind ?? string.Empty,
+            offered.Required,
+            SurfaceJson.Words(offered.Choices),
+            [.. (offered.Elements ?? []).Select(Offer)])
         {
-            Meaning = Text(offered, "meaning"),
+            Meaning = offered.Meaning ?? string.Empty,
         };
     }
 
-    private static JsonElement[] Items(JsonElement element, string name)
-    {
-        return element.TryGetProperty(name, out JsonElement items)
-            && items.ValueKind == JsonValueKind.Array
-                ? [.. items.EnumerateArray()]
-                : [];
-    }
+    // xmip_cluster_views_v1's answer as it crosses, read by Parse alone.
+    internal sealed record ViewsAnswer(
+        string? Cluster, string? Document, string? ShortName, ViewAnswer[]? Views);
 
-    private static string[] Words(JsonElement element, string name)
-    {
-        return [.. Items(element, name).Select(word => word.GetString() ?? string.Empty)];
-    }
+    internal sealed record ViewAnswer(
+        string? Kind, string? Title, string? Note, EntryAnswer[]? Entries, PlaceAnswer[]? Places);
 
-    private static string Text(JsonElement element, string name)
-    {
-        return element.TryGetProperty(name, out JsonElement value)
-            && value.ValueKind == JsonValueKind.String
-                ? value.GetString() ?? string.Empty
-                : string.Empty;
-    }
+    internal sealed record PlaceAnswer(string?[]? Section, string? Scope);
+
+    internal sealed record EntryAnswer(
+        string?[]? Section,
+        string? Name,
+        string? Scope,
+        FieldAnswer[]? Fields,
+        string?[]? Problems,
+        OfferedAnswer[]? Offered);
+
+    internal sealed record FieldAnswer(
+        string?[]? Key, string? Value, string? Kind, string? Meaning);
+
+    internal sealed record OfferedAnswer(
+        string? Key,
+        string? Kind,
+        bool Required,
+        string?[]? Choices,
+        OfferedAnswer[]? Elements,
+        string? Meaning);
 }
-
-/// <summary>One artifact kind and the entries the file holds of it.</summary>
-/// <param name="Kind">The runtime's word: <c>cluster</c>, <c>node</c>,
-/// <c>receive-port</c>, … <c>process</c>.</param>
-/// <param name="Title">As a person reads it.</param>
-/// <param name="Note">What the runtime says of the kind, if anything.</param>
-/// <param name="Entries">The tables the file holds of it.</param>
-/// <param name="Places">Where a new entry of it may be added.</param>
-public sealed record ArtifactView(
-    string Kind,
-    string Title,
-    string? Note,
-    IReadOnlyList<ArtifactEntry> Entries,
-    IReadOnlyList<ArtifactPlace> Places);
-
-/// <summary>One table of the file.</summary>
-/// <param name="Section">The path an edit names it by: keys, and an entry of
-/// a list by its name.</param>
-/// <param name="Name">Its name.</param>
-/// <param name="Scope">Whose it is: <c>cluster</c>, a node's name, a
-/// binding's or a Xmip Application's.</param>
-/// <param name="Fields">Its values as the file writes them.</param>
-/// <param name="Problems">Why a Route entry does not read as a Xmip
-/// Application; empty otherwise.</param>
-/// <param name="Offered">What may be set on it, as the runtime offers it
-/// (ADR-0064, amendment 2026-10-22).</param>
-public sealed record ArtifactEntry(
-    IReadOnlyList<string> Section,
-    string Name,
-    string Scope,
-    IReadOnlyList<ArtifactField> Fields,
-    IReadOnlyList<string> Problems,
-    IReadOnlyList<OfferedKey> Offered);
-
-/// <summary>A key the runtime offers to set on an entry.</summary>
-/// <param name="Key">The key.</param>
-/// <param name="Kind">Its kind, in the runtime's word.</param>
-/// <param name="Required">Whether the entry is refused without it.</param>
-/// <param name="Choices">The words or names its value may take; empty where
-/// any value of its kind may.</param>
-/// <param name="Elements">For an array of unnamed tables, such as a Party's
-/// identities: the keys one element holds.</param>
-public sealed record OfferedKey(
-    string Key,
-    string Kind,
-    bool Required,
-    IReadOnlyList<string> Choices,
-    IReadOnlyList<OfferedKey> Elements)
-{
-    /// <summary>What the key means, as its declaration says — a designed
-    /// Port's or Location's switch, a Location's key, a <c>[tuning]</c>
-    /// key — the tooltip a surface gives it; empty where nothing
-    /// says.</summary>
-    public string Meaning { get; init; } = string.Empty;
-}
-
-/// <summary>One value of an entry.</summary>
-/// <param name="Key">Its key within the entry: one key, or a sub-table's
-/// path to it.</param>
-/// <param name="Value">The value in TOML, as the file writes it.</param>
-/// <param name="Kind">The runtime's word: <c>text</c>, <c>integer</c>,
-/// <c>float</c>, <c>boolean</c>, <c>date</c> or <c>array</c>.</param>
-public sealed record ArtifactField(IReadOnlyList<string> Key, string Value, string Kind)
-{
-    /// <summary>What its key means, as the key's declaration says and as
-    /// an offered key's <see cref="OfferedKey.Meaning"/> does, the tooltip
-    /// a surface gives it; empty where nothing says, and on a value a
-    /// surface sends.</summary>
-    public string Meaning { get; init; } = string.Empty;
-}
-
-/// <summary>A list a new entry may be added to.</summary>
-/// <param name="Section">The list's path, its last key the list.</param>
-/// <param name="Scope">Whose list it is.</param>
-public sealed record ArtifactPlace(IReadOnlyList<string> Section, string Scope);

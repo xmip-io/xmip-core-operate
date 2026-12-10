@@ -61,8 +61,9 @@ public sealed class TomlDocumentTest
     [Fact]
     public void ASetReplacesTheValueAndKeepsItsComment()
     {
-        string written = TomlDocument.Set(Document, ["service"], "name", "b");
-
+        Assert.True(TomlDocument.TrySet(
+            Document, ["service"], "name", "b", out string? written, out string? refusal));
+        Assert.Null(refusal);
         Assert.Equal(
             Document.Replace("name = \"a\"", "name = \"b\"", StringComparison.Ordinal), written);
     }
@@ -70,26 +71,31 @@ public sealed class TomlDocumentTest
     [Fact]
     public void ASetOfAMissingTableAddsItAndARemovalLeavesTheRest()
     {
-        string added = TomlDocument.Set(Document, ["bar"], "order", "audit,board");
-
+        Assert.True(TomlDocument.TrySet(
+            Document, ["bar"], "order", "audit,board", out string? added, out _));
         Assert.StartsWith(Document, added, StringComparison.Ordinal);
         Assert.EndsWith("[bar]\norder = \"audit,board\"\n", added, StringComparison.Ordinal);
-        Assert.Equal(Document, TomlDocument.Set(Document, ["absent"], "order", null));
+        Assert.True(TomlDocument.TrySet(
+            Document, ["absent"], "order", null, out string? removed, out _));
+        Assert.Equal(Document, removed);
     }
 
     [Fact]
-    public void TextThatIsNotTomlIsAFormatException()
+    public void TextThatIsNotTomlIsRefused()
     {
-        Assert.Throws<FormatException>(() => TomlDocument.Set("[service\nname =", [], "a", "b"));
+        Assert.False(TomlDocument.TrySet(
+            "[service\nname =", [], "a", "b", out string? written, out string? refusal));
+        Assert.Null(written);
+        Assert.False(string.IsNullOrEmpty(refusal));
     }
 
     private sealed class Papers : IDisposable
     {
-        private readonly TestFolder folder = new("document");
+        private readonly TestFolder _folder = new("document");
 
         public Papers(string text)
         {
-            Path = folder.Inside("document.toml");
+            Path = _folder.Inside("document.toml");
             File.WriteAllText(Path, text);
         }
 
@@ -97,7 +103,7 @@ public sealed class TomlDocumentTest
 
         public void Dispose()
         {
-            folder.Dispose();
+            _folder.Dispose();
         }
     }
 }

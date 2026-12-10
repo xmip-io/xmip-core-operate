@@ -9,26 +9,26 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ScopePatternTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The cluster, two of its nodes by what each declares, and the receiving
     // one's scope: the patterns below are built from these names.
-    private static readonly string Name = Cluster.Name;
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Nodes = $"{Cluster.Scope}/node";
-    private static readonly string Node = $"{Nodes}/{Receiver}";
+    private static readonly string s_name = s_cluster.Name;
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_nodes = $"{s_cluster.Scope}/node";
+    private static readonly string s_node = $"{s_nodes}/{s_receiver}";
 
     [Fact]
     public void APatternWithNoWildcardIsTheScopeItself()
     {
-        Assert.True(ScopePattern.Matches(Node, Node));
+        Assert.True(ScopePattern.Matches(s_node, s_node));
 
         // Not a substring, either way about: exactness is the whole point of a
         // parameter that takes no wildcard.
-        Assert.False(ScopePattern.Matches(Node, "node"));
-        Assert.False(ScopePattern.Matches(Node, Nodes));
-        Assert.False(ScopePattern.Matches(Node, $"{Nodes}/{Receiver[..^1]}"));
-        Assert.False(ScopePattern.Matches($"{Node}bet", Node));
+        Assert.False(ScopePattern.Matches(s_node, "node"));
+        Assert.False(ScopePattern.Matches(s_node, s_nodes));
+        Assert.False(ScopePattern.Matches(s_node, $"{s_nodes}/{s_receiver[..^1]}"));
+        Assert.False(ScopePattern.Matches($"{s_node}bet", s_node));
     }
 
     /// <summary>
@@ -39,8 +39,8 @@ public sealed class ScopePatternTest
     [Fact]
     public void ADotIsADotAndNotAnyCharacter()
     {
-        string scope = $"{Node}/test/Rust.Style";
-        string other = $"{Node}/test/RustXStyle";
+        string scope = $"{s_node}/test/Rust.Style";
+        string other = $"{s_node}/test/RustXStyle";
 
         Assert.True(ScopePattern.Matches(scope, scope));
         Assert.False(ScopePattern.Matches(other, scope));
@@ -51,41 +51,41 @@ public sealed class ScopePatternTest
     [Fact]
     public void AStarIsAnyRunAndAQuestionMarkIsExactlyOne()
     {
-        string start = $"{Nodes}/{Receiver[..1]}*";
-        string oneMore = $"{Nodes}/{Receiver[..^1]}?";
+        string start = $"{s_nodes}/{s_receiver[..1]}*";
+        string oneMore = $"{s_nodes}/{s_receiver[..^1]}?";
 
-        Assert.True(ScopePattern.Matches(Node, start));
-        Assert.True(ScopePattern.Matches(Node, oneMore));
-        Assert.False(ScopePattern.Matches($"{Node}s", oneMore));
-        Assert.True(ScopePattern.Matches(Node, "*"));
+        Assert.True(ScopePattern.Matches(s_node, start));
+        Assert.True(ScopePattern.Matches(s_node, oneMore));
+        Assert.False(ScopePattern.Matches($"{s_node}s", oneMore));
+        Assert.True(ScopePattern.Matches(s_node, "*"));
         Assert.True(ScopePattern.Matches(ScopeTree.Root, "*"));
 
         // A star matches nothing at all, as it does in -like.
-        Assert.True(ScopePattern.Matches(Cluster.Scope, $"{Cluster.Scope}*"));
+        Assert.True(ScopePattern.Matches(s_cluster.Scope, $"{s_cluster.Scope}*"));
     }
 
     [Fact]
     public void AStarCrossesASlashAsItDoesInLike()
     {
-        string stage = $"{Cluster.Scope}/*/receive";
+        string stage = $"{s_cluster.Scope}/*/receive";
 
-        Assert.True(ScopePattern.Matches($"{Node}/receive", stage));
-        Assert.True(ScopePattern.Matches($"{Node}/receive/tcp", $"{Cluster.Scope}/*"));
-        Assert.False(ScopePattern.Matches($"{Node}/receive/tcp", stage));
+        Assert.True(ScopePattern.Matches($"{s_node}/receive", stage));
+        Assert.True(ScopePattern.Matches($"{s_node}/receive/tcp", $"{s_cluster.Scope}/*"));
+        Assert.False(ScopePattern.Matches($"{s_node}/receive/tcp", stage));
     }
 
     [Fact]
     public void MatchingIsCaseInsensitiveAndInvariant()
     {
-        string lower = Name.ToLowerInvariant();
-        string upper = Receiver.ToUpperInvariant();
+        string lower = s_name.ToLowerInvariant();
+        string upper = s_receiver.ToUpperInvariant();
 
-        Assert.True(ScopePattern.Matches(Node, $"xmip:///{lower}/NODE/{upper[..1]}*"));
-        Assert.True(ScopePattern.Matches(Node, $"{Name}/NODE/{Receiver}"));
+        Assert.True(ScopePattern.Matches(s_node, $"xmip:///{lower}/NODE/{upper[..1]}*"));
+        Assert.True(ScopePattern.Matches(s_node, $"{s_name}/NODE/{s_receiver}"));
 
         // The segments are case-insensitive; the scheme is read the one way
         // ScopeTree reads it, lower case, as every publisher writes it.
-        Assert.False(ScopePattern.Matches(Node, $"XMIP:///{Name}/node/{Receiver}"));
+        Assert.False(ScopePattern.Matches(s_node, $"XMIP:///{s_name}/node/{s_receiver}"));
     }
 
     /// <summary>
@@ -97,11 +97,11 @@ public sealed class ScopePatternTest
     [Fact]
     public void BothSidesAreReadAsScopesFirst()
     {
-        Assert.True(ScopePattern.Matches(Node, $"{Name}/node/{Receiver[..1]}*"));
+        Assert.True(ScopePattern.Matches(s_node, $"{s_name}/node/{s_receiver[..1]}*"));
         Assert.True(
-            ScopePattern.Matches($"xmip://host:9000/{Name}/node/{Receiver}", Node));
-        Assert.True(ScopePattern.Matches($"{Node}/", Node));
-        Assert.Equal(Node, ScopePattern.Normal($"{Node}/"));
+            ScopePattern.Matches($"xmip://host:9000/{s_name}/node/{s_receiver}", s_node));
+        Assert.True(ScopePattern.Matches($"{s_node}/", s_node));
+        Assert.Equal(s_node, ScopePattern.Normal($"{s_node}/"));
     }
 
     /// <summary>
@@ -112,9 +112,9 @@ public sealed class ScopePatternTest
     [Fact]
     public void ACharacterSetIsLiteralAndIsNotASet()
     {
-        string set = $"{Nodes}/[{Receiver[..1]}x]{Receiver[1..]}";
+        string set = $"{s_nodes}/[{s_receiver[..1]}x]{s_receiver[1..]}";
 
-        Assert.False(ScopePattern.Matches(Node, set));
+        Assert.False(ScopePattern.Matches(s_node, set));
         Assert.True(ScopePattern.Matches(set, set));
     }
 
@@ -123,12 +123,12 @@ public sealed class ScopePatternTest
     {
         string[] scopes =
         [
-            Cluster.Scope, .. Cluster.Nodes.Select(node => $"{Nodes}/{node}"),
+            s_cluster.Scope, .. s_cluster.Nodes.Select(node => $"{s_nodes}/{node}"),
         ];
 
         Assert.DoesNotContain(
-            scopes, scope => ScopePattern.Matches(scope, $"{Node}-absent*"));
+            scopes, scope => ScopePattern.Matches(scope, $"{s_node}-absent*"));
         Assert.DoesNotContain(
-            scopes, scope => ScopePattern.Matches(scope, $"{Cluster.Scope}-absent*"));
+            scopes, scope => ScopePattern.Matches(scope, $"{s_cluster.Scope}-absent*"));
     }
 }

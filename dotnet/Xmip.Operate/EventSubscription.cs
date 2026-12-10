@@ -16,23 +16,17 @@ namespace Xmip.Operate;
 /// </remarks>
 public sealed class EventSubscription : SafeHandle
 {
-    private readonly RuntimeEvents _events;
     private readonly EventListening? _listening;
     private GCHandle _context;
 
-    internal EventSubscription(RuntimeEvents events, EventListening? listening)
+    internal EventSubscription(EventListening? listening)
         : base(0, ownsHandle: true)
     {
-        _events = events;
         _listening = listening;
     }
 
     /// <inheritdoc />
     public override bool IsInvalid => handle == 0;
-
-    /// <summary>Whether the runtime calls back rather than being
-    /// drained.</summary>
-    public bool IsListening => _listening is not null;
 
     /// <summary>The last exception a listening callback threw, caught so it
     /// never crosses into the runtime; null when none has.</summary>
@@ -49,7 +43,7 @@ public sealed class EventSubscription : SafeHandle
     /// <exception cref="ObjectDisposedException">It was disposed.</exception>
     public EventDelivery Next(TimeSpan timeout, int max)
     {
-        return _events.Next(this, timeout, max);
+        return RuntimeEvents.Next(this, timeout, max);
     }
 
     internal void Adopt(nint subscription, GCHandle context)
@@ -61,7 +55,10 @@ public sealed class EventSubscription : SafeHandle
     /// <inheritdoc />
     protected override bool ReleaseHandle()
     {
-        _events.Unsubscribe(handle);
+        unsafe
+        {
+            RuntimeExports.EventUnsubscribe(handle);
+        }
 
         // The runtime calls back no more once unsubscribe returns, and a
         // callback in progress already holds what the context named.

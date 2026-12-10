@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using Xmip.Abi.Module;
@@ -9,8 +10,9 @@ namespace Xmip.Operate;
 /// Section 8 of <c>include/xmip_operate.h</c>, crossed by P/Invoke: a
 /// publication — the file a node or a roll publishes its snapshot to — read by
 /// the runtime's one reader, <c>observe::Publication</c>, and a curve — the
-/// history file beside it — by <c>observe::Curve</c> (<see cref="Curve"/>). A surface that reads
-/// a file hands the text here and gets a <see cref="Publication"/> back; the
+/// history file beside it — by <c>observe::Curve</c> (<see cref="TryCurve"/>). A
+/// surface that reads a file hands the text here and gets a
+/// <see cref="Publication"/> back; the
 /// file's keys, its words and what an unknown word falls back to are written
 /// once, in Rust, and nowhere in .NET (ADR-0052 and ADR-0027, amendments
 /// 2026-09-24; open problem 25).
@@ -22,89 +24,12 @@ namespace Xmip.Operate;
 /// </remarks>
 public sealed partial class PublicationReader
 {
-    // A reader's report, a parser's sentence; a longer one is asked again.
+    // A reader's report, a parser's sentence, is this long or less, nearly
+    // always.
     private const int Report = 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, nint*, byte*, nuint, nuint*, int> _read;
-    private readonly delegate* unmanaged[Cdecl]<nint, void> _free;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipPublicationHead*, int> _head;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipHealthEntry*, nuint, nuint*, int>
-        _records;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipMeasurement*, nuint, nuint*, int> _counts;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipTopologyNode*, nuint, nuint*, int> _nodes;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipTopologyLink*, nuint, nuint*, int> _links;
-    private readonly delegate* unmanaged[Cdecl]<nint, uint, XmipStr*, nuint, nuint*, int> _run;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, nint*, byte*, nuint, nuint*, int> _curve;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipMeasurement*, nuint, nuint*, int> _points;
-    private readonly delegate* unmanaged[Cdecl]<nint, void> _curveFree;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _kindWords;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _originWords;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _patternWords;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _relationWords;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _patternMeaning;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _relationMeaning;
-    private readonly delegate* unmanaged[Cdecl]<
-        nint, XmipStr, XmipStr*, nuint, XmipTopologyPlace*, nuint, nuint*, int> _layout;
-    private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> _subscriptions;
-    private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>
-        _eventSubscriptions;
-    private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> _deadMessages;
-    private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> _failedMessages;
-    private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> _instances;
-    private readonly delegate* unmanaged[Cdecl]<nint, XmipStr, byte*, nuint, nuint*, int>
-        _fromTo;
-
-    internal PublicationReader(nint library)
+    internal PublicationReader()
     {
-        _read = (delegate* unmanaged[Cdecl]<XmipStr, nint*, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationReadEntrypoint);
-        _free = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationFreeEntrypoint);
-        _head = (delegate* unmanaged[Cdecl]<nint, XmipPublicationHead*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationHeadEntrypoint);
-        _records = (delegate* unmanaged[Cdecl]<nint, XmipHealthEntry*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationRecordsEntrypoint);
-        _counts = (delegate* unmanaged[Cdecl]<nint, XmipMeasurement*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationCountsEntrypoint);
-        _nodes = (delegate* unmanaged[Cdecl]<nint, XmipTopologyNode*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationNodesEntrypoint);
-        _links = (delegate* unmanaged[Cdecl]<nint, XmipTopologyLink*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationLinksEntrypoint);
-        _run = (delegate* unmanaged[Cdecl]<nint, uint, XmipStr*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationRunEntrypoint);
-        _curve = (delegate* unmanaged[Cdecl]<XmipStr, nint*, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.CurveReadEntrypoint);
-        _points = (delegate* unmanaged[Cdecl]<nint, XmipMeasurement*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.CurvePointsEntrypoint);
-        _curveFree = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.CurveFreeEntrypoint);
-        _kindWords = (delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.TopologyKindWordsEntrypoint);
-        _originWords = (delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.TopologyOriginWordsEntrypoint);
-        _patternWords = (delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.TopologyPatternWordsEntrypoint);
-        _relationWords = (delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.TopologyRelationWordsEntrypoint);
-        _patternMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.TopologyPatternMeaningEntrypoint);
-        _relationMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.TopologyRelationMeaningEntrypoint);
-        _layout = (delegate* unmanaged[Cdecl]<
-            nint, XmipStr, XmipStr*, nuint, XmipTopologyPlace*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationLayoutEntrypoint);
-        _subscriptions = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationSubscriptionsEntrypoint);
-        _eventSubscriptions = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationEventSubscriptionsEntrypoint);
-        _deadMessages = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationDeadMessagesEntrypoint);
-        _failedMessages = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationFailedMessagesEntrypoint);
-        _instances = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationInstancesEntrypoint);
-        _fromTo = (delegate* unmanaged[Cdecl]<nint, XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.PublicationFromToEntrypoint);
     }
 
     /// <summary>Section 8's symbols, each of which a runtime must export.</summary>
@@ -137,30 +62,33 @@ public sealed partial class PublicationReader
     ];
 
     /// <summary>
-    /// The publication <paramref name="text"/> is, as the runtime reads it —
-    /// or null, with the reader's own words in <paramref name="refusal"/>,
-    /// when the text is no publication.
+    /// The publication <paramref name="text"/> is, as the runtime reads it,
+    /// in <paramref name="publication"/>; or false, with the reader's own
+    /// words in <paramref name="refusal"/>, when the text is no publication.
     /// </summary>
-    public Publication? Read(string text, out string refusal)
+    public bool TryRead(
+        string text,
+        [NotNullWhen(true)] out Publication? publication,
+        [NotNullWhen(false)] out string? refusal)
     {
-        nint handle = Opened(_read, text, out refusal);
+        publication = null;
 
-        if (handle == 0)
+        if (!TryOpen(
+            text,
+            static (state, report, out needed) => RuntimeExports.PublicationRead(
+                state.Text, out state.Handle[0], report, (nuint)report.Length, out needed),
+            out PublicationHandle? opened,
+            out refusal))
         {
-            return null;
+            return false;
         }
 
-        try
+        using (opened)
         {
-            return Copied(handle);
+            publication = Copied(opened);
         }
-        finally
-        {
-            unsafe
-            {
-                _free(handle);
-            }
-        }
+
+        return true;
     }
 
     /// <summary>
@@ -170,61 +98,68 @@ public sealed partial class PublicationReader
     /// </summary>
     public Publication Adopt(nint handle)
     {
-        try
-        {
-            return Copied(handle);
-        }
-        finally
-        {
-            unsafe
-            {
-                _free(handle);
-            }
-        }
+        using PublicationHandle publication = new(handle);
+
+        return Copied(publication);
     }
 
     /// <summary>
     /// The points of the curve <paramref name="text"/> is — a node's
     /// throughput over time (ADR-0029), each a measurement at the curve's node
-    /// whose window is the instant it was observed — as the runtime reads it;
-    /// or null, with the reader's own words in <paramref name="refusal"/>,
-    /// when the text is no curve.
+    /// whose window is the instant it was observed — as the runtime reads it,
+    /// in <paramref name="points"/>; or false, with the reader's own words in
+    /// <paramref name="refusal"/>, when the text is no curve.
     /// </summary>
-    public IReadOnlyList<MeasurementRecord>? Curve(string text, out string refusal)
+    public bool TryCurve(
+        string text,
+        [NotNullWhen(true)] out IReadOnlyList<MeasurementRecord>? points,
+        [NotNullWhen(false)] out string? refusal)
     {
-        nint handle = Opened(_curve, text, out refusal);
+        points = null;
 
-        if (handle == 0)
+        if (!TryOpen(
+            text,
+            static (state, report, out needed) => RuntimeExports.CurveRead(
+                state.Text, out state.Handle[0], report, (nuint)report.Length, out needed),
+            out CurveHandle? curve,
+            out refusal))
         {
-            return null;
+            return false;
         }
 
         // The points are the handle's until it is freed, after the copy.
-        unsafe
+        using (curve)
         {
-            try
+            XmipMeasurement[] read = Fill<CurveHandle, XmipMeasurement>(
+                curve,
+                static (handle, into, out count) =>
+                    RuntimeExports.CurvePoints(handle, into, (nuint)into.Length, out count));
+
+            unsafe
             {
-                return [.. Fill(_points, handle).Select(PublicationEntries.Count)];
-            }
-            finally
-            {
-                _curveFree(handle);
+                points = [.. read.Select(PublicationEntries.Count)];
             }
         }
+
+        return true;
     }
 
     /// <summary>What a topology kind is called — <c>observe::NodeKind</c>'s
     /// word and name. Null for a value the runtime does not define.</summary>
     public TopologyWord? Words(TopologyNodeKind kind)
     {
-        return Said(_kindWords, (int)kind);
+        return Said(
+            RuntimeExports.TopologyKindWords(kind, out XmipStr word, out XmipStr name), word, name);
     }
 
     /// <summary>What a topology origin is called — <c>observe::Origin</c>'s
     /// word and name. Null for a value the runtime does not define.</summary>
     public TopologyWord? Words(TopologyOrigin origin)
     {
-        return Said(_originWords, (int)origin);
+        return Said(
+            RuntimeExports.TopologyOriginWords(origin, out XmipStr word, out XmipStr name),
+            word,
+            name);
     }
 
     /// <summary>What a communication pattern is called —
@@ -232,7 +167,10 @@ public sealed partial class PublicationReader
     /// does not define.</summary>
     public TopologyWord? Words(CommunicationPattern pattern)
     {
-        return Said(_patternWords, (int)pattern);
+        return Said(
+            RuntimeExports.TopologyPatternWords(pattern, out XmipStr word, out XmipStr name),
+            word,
+            name);
     }
 
     /// <summary>What a relation is called — <c>observe::Relation</c>'s word
@@ -240,7 +178,10 @@ public sealed partial class PublicationReader
     /// runtime does not define.</summary>
     public TopologyWord? Words(TopologyRelation relation)
     {
-        return Said(_relationWords, (int)relation);
+        return Said(
+            RuntimeExports.TopologyRelationWords(relation, out XmipStr word, out XmipStr name),
+            word,
+            name);
     }
 
     /// <summary>What a line of a communication pattern means, one sentence —
@@ -249,7 +190,7 @@ public sealed partial class PublicationReader
     /// does not define.</summary>
     public string? Meaning(CommunicationPattern pattern)
     {
-        return Meant(_patternMeaning, (int)pattern);
+        return Meant(RuntimeExports.TopologyPatternMeaning(pattern, out XmipStr said), said);
     }
 
     /// <summary>What a line of a relation means, one sentence —
@@ -257,89 +198,71 @@ public sealed partial class PublicationReader
     /// not define.</summary>
     public string? Meaning(TopologyRelation relation)
     {
-        return Meant(_relationMeaning, (int)relation);
+        return Meant(RuntimeExports.TopologyRelationMeaning(relation, out XmipStr said), said);
     }
 
-    private static string? Meant(delegate* unmanaged[Cdecl]<int, XmipStr*, int> meaning, int value)
+    // A static sentence: it outlives the call.
+    private static string? Meant(XmipStatus status, XmipStr said)
     {
-        XmipStr said;
-
-        // A static sentence: it outlives the call.
         unsafe
         {
-            return meaning(value, &said) == 0 ? said.Read() : null;
+            return status == XmipStatus.Ok ? said.Read() : null;
         }
     }
 
-    private static TopologyWord? Said(
-        delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> words, int value)
+    // Static words: they outlive the call.
+    private static TopologyWord? Said(XmipStatus status, XmipStr word, XmipStr name)
     {
-        XmipStr word;
-        XmipStr name;
-
-        // Static words: they outlive the call.
         unsafe
         {
-            return words(value, &word, &name) == 0
-                ? new TopologyWord(word.Read(), name.Read())
-                : null;
+            return status == XmipStatus.Ok ? new TopologyWord(word.Read(), name.Read()) : null;
         }
     }
 
-    // A handle from one of section 8's readers, or 0 with the refusal.
-    private static nint Opened(
-        delegate* unmanaged[Cdecl]<XmipStr, nint*, byte*, nuint, nuint*, int> open,
+    // A handle from one of section 8's readers, or null with the reader's
+    // report; a longer report is asked again.
+    private static bool TryOpen<THandle>(
         string text,
-        out string refusal)
+        NativeAnswer.Asking<Opening<THandle>, byte> open,
+        [NotNullWhen(true)] out THandle? opened,
+        [NotNullWhen(false)] out string? refusal)
+        where THandle : SafeHandle
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
-        byte[] report = new byte[Report];
-        nint handle = 0;
-        nuint length = 0;
-        int status;
+        opened = null;
+        Opening<THandle> opening = new() { Text = text, Handle = new(ref opened) };
+        refusal = NativeAnswer.Ask<Opening<THandle>, string?>(
+            opening,
+            Report,
+            open,
+            static (_, status, report) =>
+            {
+                if (status == XmipStatus.Invalid)
+                {
+                    return Encoding.UTF8.GetString(report);
+                }
 
-        fixed (byte* data = bytes)
+                Check(status);
+                return null;
+            });
+
+        if (refusal is null && opened is not null)
         {
-            XmipStr source;
-
-            unsafe
-            {
-                source = new(data, (nuint)bytes.Length);
-            }
-
-            fixed (byte* said = report)
-            {
-                unsafe
-                {
-                    status = open(source, &handle, said, (nuint)report.Length, &length);
-                }
-            }
-
-            if (status == (int)XmipStatus.Invalid && length > (nuint)report.Length)
-            {
-                report = new byte[checked((int)length)];
-
-                fixed (byte* said = report)
-                {
-                    unsafe
-                    {
-                        status = open(source, &handle, said, (nuint)report.Length, &length);
-                    }
-                }
-            }
+            return true;
         }
 
-        if (status == (int)XmipStatus.Invalid)
-        {
-            refusal = Encoding.UTF8.GetString(
-                report, 0, (int)Math.Min(length, (nuint)report.Length));
-            return 0;
-        }
+        opened?.Dispose();
+        opened = null;
+        refusal ??= "the runtime's reader answered no handle";
+        return false;
+    }
 
-        Check(status);
-        refusal = string.Empty;
-        return handle;
+    // What a reader is asked with, and where the handle it opens is put.
+    private readonly ref struct Opening<THandle>
+        where THandle : SafeHandle
+    {
+        internal string Text { get; init; }
+        internal Span<THandle?> Handle { get; init; }
     }
 }

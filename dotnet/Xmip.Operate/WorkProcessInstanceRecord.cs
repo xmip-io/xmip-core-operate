@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Xmip.Operate;
 
 /// <summary>
@@ -117,85 +115,58 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
         WorkProcesses.SelectMany(process => process.Instances);
 
     /// <summary>The list section 29 wrote.</summary>
-    public static WorkProcessInstanceList Parse(ReadOnlyMemory<byte> json)
+    public static WorkProcessInstanceList Parse(ReadOnlySpan<byte> json)
     {
-        using JsonDocument answer = JsonDocument.Parse(json);
+        InstancesWire wire = OperateJson.Read(json, OperateJson.Default.InstancesWire);
 
-        return new WorkProcessInstanceList(
-        [
-            .. answer.RootElement.GetProperty("work_process_instances")
-                .EnumerateArray()
-                .Select(Process),
-        ]);
+        return new WorkProcessInstanceList([.. wire.WorkProcessInstances.Select(Process)]);
     }
 
-    private static WorkProcessInstances Process(JsonElement process)
+    private static WorkProcessInstances Process(WorkProcessWire process)
     {
-        string node = Text(process, "node");
-        string name = Text(process, "work_process");
+        string node = OperateJson.Text(process.Node);
+        string name = OperateJson.Text(process.WorkProcess);
 
         return new WorkProcessInstances(
             node,
             name,
-            process.GetProperty("failed_count").GetUInt64(),
+            process.FailedCount,
             [
-                .. process.GetProperty("failed").EnumerateArray().Select(failed =>
-                    new FailedMessageRecord(
-                        node,
-                        string.Empty,
-                        Text(failed, "journey"),
-                        failed.GetProperty("sequence").GetUInt64(),
-                        Text(failed, "reason"))),
+                .. process.Failed.Select(failed =>
+                    FailedMessageList.Record(node, string.Empty, failed)),
             ],
-            [.. process.GetProperty("instances").EnumerateArray().Select(one => Instance(
-                node, name, one))]);
+            [.. process.Instances.Select(one => Instance(node, name, one))]);
     }
 
-    private static WorkProcessInstanceRecord Instance(string node, string name, JsonElement one)
+    private static WorkProcessInstanceRecord Instance(string node, string name, InstanceWire one)
     {
-        JsonElement until = one.GetProperty("until_unix_nanos");
-        JsonElement stopped = one.GetProperty("stopped_unix_nanos");
-
         return new WorkProcessInstanceRecord(
             node,
             name,
-            Text(one, "instance"),
-            Text(one, "heading"),
-            Text(one, "heading_title"),
-            Text(one, "state"),
-            Text(one, "waits_for"),
-            until.ValueKind == JsonValueKind.Number ? Operator.FromNanos(until.GetInt64()) : null,
-            Pairs(one.GetProperty("correlations")),
-            Text(one, "code"),
-            Text(one, "reason"),
-            Text(one, "failed_by"),
-            Pairs(one.GetProperty("values")),
+            OperateJson.Text(one.Instance),
+            OperateJson.Text(one.Heading),
+            OperateJson.Text(one.HeadingTitle),
+            OperateJson.Text(one.State),
+            OperateJson.Text(one.WaitsFor),
+            one.UntilUnixNanos is long until ? Operator.FromNanos(until) : null,
+            OperateJson.Pairs(one.Correlations),
+            OperateJson.Text(one.Code),
+            OperateJson.Text(one.Reason),
+            OperateJson.Text(one.FailedBy),
+            OperateJson.Pairs(one.Values),
             [
-                .. one.GetProperty("history").EnumerateArray().Select(entry =>
-                    new InstanceHandledRecord(
-                        Operator.FromNanos(entry.GetProperty("at_unix_nanos").GetInt64()),
-                        Text(entry, "what"),
-                        Text(entry, "message"),
-                        Text(entry, "journey"))),
+                .. one.History.Select(entry => new InstanceHandledRecord(
+                    Operator.FromNanos(entry.AtUnixNanos),
+                    OperateJson.Text(entry.What),
+                    OperateJson.Text(entry.Message),
+                    OperateJson.Text(entry.Journey))),
             ],
-            one.GetProperty("earlier").GetUInt64(),
-            one.GetProperty("turns").GetUInt64(),
-            Operator.FromNanos(one.GetProperty("updated_unix_nanos").GetInt64()),
-            Operator.FromNanos(one.GetProperty("started_unix_nanos").GetInt64()),
-            stopped.ValueKind == JsonValueKind.Number
-                ? Operator.FromNanos(stopped.GetInt64())
-                : null,
-            TimeSpan.FromTicks((long)(one.GetProperty("duration_nanos").GetUInt64() / 100)),
-            Text(one, "duration"));
-    }
-
-    private static string Text(JsonElement element, string name)
-    {
-        return element.GetProperty(name).GetString() ?? string.Empty;
-    }
-
-    private static KeyValuePair<string, string>[] Pairs(JsonElement pairs)
-    {
-        return DeadMessageList.Pairs(pairs);
+            one.Earlier,
+            one.Turns,
+            Operator.FromNanos(one.UpdatedUnixNanos),
+            Operator.FromNanos(one.StartedUnixNanos),
+            one.StoppedUnixNanos is long stopped ? Operator.FromNanos(stopped) : null,
+            TimeSpan.FromTicks((long)(one.DurationNanos / 100)),
+            OperateJson.Text(one.Duration));
     }
 }

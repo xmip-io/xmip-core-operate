@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Xmip.Surface.Test;
 
 /// <summary>
@@ -7,6 +9,10 @@ namespace Xmip.Surface.Test;
 /// load*).
 /// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
+[SuppressMessage(
+    "Maintainability",
+    "CA1515:Consider making public types internal",
+    Justification = "xUnit finds a collection definition among the public types alone.")]
 public sealed class Measured
 {
     /// <summary>The collection's name.</summary>

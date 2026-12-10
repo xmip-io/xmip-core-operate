@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
@@ -19,7 +20,7 @@ public sealed record DeadMessageQuery
     /// them. The first is the default: the oldest first. The runtime's
     /// (<c>xmip_list_columns_v1</c>).</summary>
     public static IReadOnlyList<string> Columns =>
-        RuntimeLibrary.Rules.Sentences.Columns(OperateAbi.List.DeadMessages);
+        RuntimeLibrary.Rules.Sentences.Columns(NounList.DeadMessages);
 
     /// <summary>The scope pattern, <c>*</c> and <c>?</c>: an entry matches
     /// when its node, or its node and Message as one scope, does.</summary>
@@ -65,29 +66,38 @@ public sealed record DeadMessageQuery
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        return ListQuery.Word(OperateAbi.ListWord.DeadMessageScope, entry.Node, entry.Message);
+        return ListQuery.Word(ListWord.DeadMessageScope, entry.Node, entry.Message);
     }
 
     /// <summary>
     /// What this query selects of <paramref name="entries"/>, in its order,
-    /// with ties by node and place in the queue: the runtime's
-    /// (<c>operate::surface::dead_message_query</c>).
+    /// with ties by node and place in the queue, in <paramref name="chosen"/>:
+    /// the runtime's (<c>operate::surface::dead_message_query</c>). False,
+    /// with its REFUSED sentence in <paramref name="refusal"/>, for a sort
+    /// that is no column or an order that is neither word.
     /// </summary>
-    /// <exception cref="ArgumentException">REFUSED: a sort that is no column or
-    /// an order that is neither word.</exception>
-    public IReadOnlyList<DeadMessageRecord> Apply(IEnumerable<DeadMessageRecord> entries)
+    public bool TryApply(
+        IEnumerable<DeadMessageRecord> entries,
+        [NotNullWhen(true)] out IReadOnlyList<DeadMessageRecord>? chosen,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(entries);
 
-        return ListQuery.Chosen(
-            OperateAbi.List.DeadMessages, entries, "dead_messages", Write, writer =>
+        return ListQuery.TryChosen(
+            NounList.DeadMessages,
+            entries,
+            "dead_messages",
+            Write,
+            writer =>
             {
                 ListQuery.Text(writer, "pattern", Pattern);
                 ListQuery.Text(writer, "location", Location);
                 ListQuery.Text(writer, "message", Message);
                 ListQuery.Text(writer, "sort", Sort);
                 ListQuery.Text(writer, "order", Order);
-            });
+            },
+            out chosen,
+            out refusal);
     }
 
     // One entry in section 16's JSON: the members the query reads, each

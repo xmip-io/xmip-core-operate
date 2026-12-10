@@ -21,9 +21,9 @@ public sealed record PressureFigures(string Scope, IReadOnlyList<ulong?> Values)
     /// <see cref="Counted.RoomBytes"/>, as the header bounds them; a kind
     /// numbered after them, such as <see cref="Counted.LatencyUs"/>, is no
     /// pressure.</summary>
-    public static IReadOnlyList<Counted> Kinds => Order;
+    public static IReadOnlyList<Counted> Kinds => s_order;
 
-    private static readonly Counted[] Order =
+    private static readonly Counted[] s_order =
     [
         .. Enum.GetValues<Counted>()
             .Where(kind => kind is >= Counted.Threads and <= Counted.RoomBytes),
@@ -32,7 +32,7 @@ public sealed record PressureFigures(string Scope, IReadOnlyList<ulong?> Values)
     /// <summary>Nothing published at a scope.</summary>
     public static PressureFigures None(string scope)
     {
-        return new PressureFigures(scope, Array.AsReadOnly(new ulong?[Order.Length]));
+        return new PressureFigures(scope, Array.AsReadOnly(new ulong?[s_order.Length]));
     }
 
     /// <summary>Read the pressure at a scope from a surface, each kind as its
@@ -51,7 +51,7 @@ public sealed record PressureFigures(string Scope, IReadOnlyList<ulong?> Values)
     /// published or the kind is no pressure.</summary>
     public ulong? Of(Counted counted)
     {
-        int at = Array.IndexOf(Order, counted);
+        int at = Array.IndexOf(s_order, counted);
 
         return at < 0 ? null : Values[at];
     }

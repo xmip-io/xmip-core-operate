@@ -51,16 +51,33 @@ public sealed class NativeRuntimeTest
         string built = Path.Combine(AppContext.BaseDirectory, NativeRuntime.FileName);
 
         Assert.True(File.Exists(built), $"no runtime at {built}: run cargo build first");
-        Assert.True(NativeRuntime.TryLoad(built, out nint library, out string reason), reason);
+        Assert.True(NativeRuntime.TryLoad(built, out nint library, out string? reason), reason);
+        Assert.NotEqual(0, library);
+    }
 
-        try
-        {
-            Assert.NotEqual(0, library);
-            Assert.Empty(reason);
-        }
-        finally
-        {
-            NativeRuntime.Free(library);
-        }
+    [Fact]
+    public void TheSamePathLoadsTheLibraryAlreadyLoaded()
+    {
+        string built = Path.Combine(AppContext.BaseDirectory, NativeRuntime.FileName);
+
+        Assert.True(NativeRuntime.TryLoad(built, out nint first, out string? reason), reason);
+        Assert.True(NativeRuntime.TryLoad(built, out nint again, out reason), reason);
+        Assert.Equal(first, again);
+    }
+
+    [Fact]
+    public void ASecondPathIsRefusedInWords()
+    {
+        string built = Path.Combine(AppContext.BaseDirectory, NativeRuntime.FileName);
+        using TestFolder folder = new("operate-second");
+        string other = folder.Inside(NativeRuntime.FileName);
+
+        File.Copy(built, other);
+
+        Assert.True(NativeRuntime.TryLoad(built, out _, out string? reason), reason);
+        Assert.False(NativeRuntime.TryLoad(other, out nint library, out reason));
+        Assert.Equal(0, library);
+        Assert.Contains("is not the runtime library this process calls", reason,
+            StringComparison.Ordinal);
     }
 }

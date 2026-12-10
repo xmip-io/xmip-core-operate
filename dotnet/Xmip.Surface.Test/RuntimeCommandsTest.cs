@@ -33,16 +33,17 @@ public sealed class RuntimeCommandsTest : IDisposable
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
         string here = Estate.Cluster.Nodes[0];
         Assert.True(cluster.TryEdit(
-            new ClusterEdit.Set(["service"], ["name"], "\"xmip-saved\""), out string edit), edit);
+            new ValueAssignment(["service"], ["name"], "\"xmip-saved\""), out string edit), edit);
 
-        ClusterSave saved = Commands(cluster.Path, here).Save(cluster);
+        using RuntimeCommands commands = Commands(cluster.Path, here);
+        ClusterSave saved = commands.Save(cluster);
 
         Assert.True(saved.Saved, saved.Said);
         Assert.False(cluster.Changed);
         Assert.Contains("xmip-saved", File.ReadAllText(cluster.Path), StringComparison.Ordinal);
         Assert.Equal(cluster.Nodes, saved.Nodes.Select(node => node.Node));
-        Assert.IsType<NodeDelivery.Standing.Shipped>(saved.Nodes[0].Outcome.Value);
-        Assert.IsType<NodeDelivery.Standing.NotShipped>(saved.Nodes[1].Outcome.Value);
+        Assert.IsType<SliceShipped>(saved.Nodes[0].Outcome.Value);
+        Assert.IsType<SliceNotShipped>(saved.Nodes[1].Outcome.Value);
 
         string audit = Audited();
         Assert.Contains("save cluster configuration", audit, StringComparison.Ordinal);
@@ -57,9 +58,10 @@ public sealed class RuntimeCommandsTest : IDisposable
         ClusterConfiguration cluster =
             ClusterConfiguration.Open(_directory.Inside("new.xmip"));
         Assert.True(cluster.TryEdit(
-            new ClusterEdit.Set(["service"], ["name"], "\"xmip\""), out string edit), edit);
+            new ValueAssignment(["service"], ["name"], "\"xmip\""), out string edit), edit);
 
-        ClusterSave saved = Commands(cluster.Path, null).Save(cluster);
+        using RuntimeCommands commands = Commands(cluster.Path, null);
+        ClusterSave saved = commands.Save(cluster);
 
         Assert.False(saved.Saved);
         Assert.Empty(saved.Nodes);
@@ -71,10 +73,11 @@ public sealed class RuntimeCommandsTest : IDisposable
     public void ARefusedEditIsAuditedWithTheRuntimesSentence()
     {
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
-        ClusterEdit twice = new ClusterEdit.AddNode(Estate.Cluster.Nodes[0]);
+        ClusterEdit twice = new NodeAddition(Estate.Cluster.Nodes[0]);
         Assert.False(cluster.TryEdit(twice, out string refusal));
 
-        Commands(cluster.Path, null).Refused(twice, cluster.Path, refusal);
+        using RuntimeCommands commands = Commands(cluster.Path, null);
+        commands.Refused(twice, cluster.Path, refusal);
 
         string audit = Audited();
         Assert.Contains("edit cluster configuration", audit, StringComparison.Ordinal);
@@ -86,7 +89,7 @@ public sealed class RuntimeCommandsTest : IDisposable
     {
         string here = Estate.Cluster.Nodes[0];
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
-        RuntimeCommands commands = Commands(cluster.Path, here);
+        using RuntimeCommands commands = Commands(cluster.Path, here);
 
         ConfigurationVerdict planned = commands.PlanNode();
 
@@ -103,7 +106,8 @@ public sealed class RuntimeCommandsTest : IDisposable
     {
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
 
-        ConfigurationVerdict refused = Commands(cluster.Path, null).PlanNode();
+        using RuntimeCommands commands = Commands(cluster.Path, null);
+        ConfigurationVerdict refused = commands.PlanNode();
 
         Assert.False(refused.Ok);
         Assert.Contains("names no Node", refused.Said, StringComparison.Ordinal);
@@ -114,10 +118,11 @@ public sealed class RuntimeCommandsTest : IDisposable
     {
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
         Assert.True(cluster.TryEdit(
-            new ClusterEdit.Set(["service"], ["name"], "\"mine\""), out string edit), edit);
+            new ValueAssignment(["service"], ["name"], "\"mine\""), out string edit), edit);
         File.AppendAllText(cluster.Path, "# theirs\n");
 
-        ClusterSave saved = Commands(cluster.Path, null).Save(cluster);
+        using RuntimeCommands commands = Commands(cluster.Path, null);
+        ClusterSave saved = commands.Save(cluster);
 
         Assert.False(saved.Saved);
         Assert.True(saved.Stale);
@@ -132,7 +137,7 @@ public sealed class RuntimeCommandsTest : IDisposable
     {
         string here = Estate.Cluster.Nodes[0];
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
-        RuntimeCommands commands = Commands(cluster.Path, here);
+        using RuntimeCommands commands = Commands(cluster.Path, here);
 
         using (new FileStream(
             $"{cluster.Path}.lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,

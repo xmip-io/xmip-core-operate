@@ -1,4 +1,3 @@
-using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
@@ -14,8 +13,8 @@ public sealed partial class PublicationReader
     // focus's id: the top, the empty string, and every parent a node names
     // (TopologySnapshot.Places). Nothing is filtered: a surface shows what
     // the runtime laid out beneath the focus it is open at.
-    private Dictionary<string, IReadOnlyList<TopologyPlace>> Places(
-        nint handle, IReadOnlyList<TopologyNode> nodes)
+    private static Dictionary<string, IReadOnlyList<TopologyPlace>> Places(
+        PublicationHandle publication, IReadOnlyList<TopologyNode> nodes)
     {
         Dictionary<string, IReadOnlyList<TopologyPlace>> places = [with(StringComparer.Ordinal)];
         IEnumerable<string> foci = nodes
@@ -27,40 +26,27 @@ public sealed partial class PublicationReader
         {
             int beneath = nodes.Count(node => (node.ParentId ?? string.Empty) == focus);
 
-            places[focus] = Laid(handle, focus, beneath);
+            places[focus] = Laid(publication, focus, beneath);
         }
 
         return places;
     }
 
     // One focus's places, room made for what is beneath it and asked again
-    // should the runtime lay out more.
-    private TopologyPlace[] Laid(nint handle, string focus, int beneath)
+    // should the runtime lay out more. Nothing is left out: no shown list.
+    private static TopologyPlace[] Laid(PublicationHandle publication, string focus, int beneath)
     {
-        using PinnedStr pinned = new(focus);
-        XmipTopologyPlace[] found = new XmipTopologyPlace[beneath];
-        nuint count = 0;
+        XmipTopologyPlace[] places = NativeAnswer.Ask<
+            (PublicationHandle Handle, string Focus), XmipTopologyPlace, XmipTopologyPlace[]>(
+            (publication, focus),
+            Math.Max(beneath, 1),
+            static (state, into, out count) => RuntimeExports.PublicationLayout(
+                state.Handle, state.Focus, [], 0, into, (nuint)into.Length, out count),
+            static (_, status, laid) => Check(status) ? laid.ToArray() : []);
 
         unsafe
         {
-            XmipStr asked = pinned.Value;
-
-            fixed (XmipTopologyPlace* into = found)
-            {
-                Check(_layout(handle, asked, null, 0, into, (nuint)found.Length, &count));
-            }
-
-            if (count > (nuint)found.Length)
-            {
-                found = new XmipTopologyPlace[count];
-
-                fixed (XmipTopologyPlace* into = found)
-                {
-                    Check(_layout(handle, asked, null, 0, into, (nuint)found.Length, &count));
-                }
-            }
-
-            return [.. found.Take(checked((int)count)).Select(PublicationEntries.Place)];
+            return [.. places.Select(PublicationEntries.Place)];
         }
     }
 }

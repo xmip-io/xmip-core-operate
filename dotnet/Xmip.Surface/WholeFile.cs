@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Text;
+
 namespace Xmip.Surface;
 
 /// <summary>
@@ -11,7 +14,7 @@ internal static class WholeFile
     /// <summary>Replace <paramref name="path"/> with <paramref name="bytes"/>.</summary>
     /// <exception cref="IOException">The file cannot be written.</exception>
     /// <exception cref="UnauthorizedAccessException">The file may not be written.</exception>
-    public static void Replace(string path, byte[] bytes)
+    public static void Replace(string path, ReadOnlySpan<byte> bytes)
     {
         string temp = $"{path}.{Guid.NewGuid():n}.writing";
 
@@ -28,6 +31,26 @@ internal static class WholeFile
         finally
         {
             File.Delete(temp);
+        }
+    }
+
+    /// <summary>Replace <paramref name="path"/> with <paramref name="text"/>
+    /// in UTF-8 with no byte order mark, encoded into a rented buffer rather
+    /// than an array of its own.</summary>
+    /// <exception cref="IOException">The file cannot be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file may not be written.</exception>
+    public static void Replace(string path, string text)
+    {
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(text));
+
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(text, rented);
+            Replace(path, rented.AsSpan(0, written));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
         }
     }
 }

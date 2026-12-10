@@ -10,36 +10,33 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeSubscriptionsTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's work processing node, by what it declares.
-    private static readonly string Processor = Cluster.WithRole("work-processing");
-    private static readonly string Node = $"{Cluster.Scope}/node/{Processor}";
-
-    private static RuntimeRules Rules => RuntimeRulesTest.Rules;
+    private static readonly string s_processor = s_cluster.WithRole("work-processing");
+    private static readonly string s_node = $"{s_cluster.Scope}/node/{s_processor}";
 
     [Fact]
     public void NoNodeRunsHereSoNothingIsListed()
     {
-        Assert.Empty(Rules.Subscriptions.Standing(Node).Subscriptions);
+        Assert.Empty(RuntimeRulesTest.Subscriptions.Standing(s_node).Subscriptions);
     }
 
     [Fact]
     public void APublicationsSubscriptionsAreRead()
     {
         string text =
-            $"node = \"{Cluster.Scope}\"\n"
-            + $"[[subscriptions]]\nnode = \"{Node}\"\nname = \"structured\"\n"
+            $"node = \"{s_cluster.Scope}\"\n"
+            + $"[[subscriptions]]\nnode = \"{s_node}\"\nname = \"structured\"\n"
             + "application = \"RoundTrip\"\nfilter = \"MessageType = 'json'\"\n"
             + "destination = \"the Send Port 'RoundTripOut'\"\nstate = \"paused\"\n"
             + "by = \"alice\"\npicked_up = 7\nheld = 5\n";
 
-        Publication read = Rules.Publications.Read(text, out _)
-            ?? throw new InvalidOperationException("no publication");
+        Publication read = RuntimeRulesTest.Published(text);
         SubscriptionRecord held = Assert.Single(read.Subscriptions.Subscriptions);
 
         Assert.Equal(
-            (Node, "structured", true, 5ul, 7ul),
+            (s_node, "structured", true, 5ul, 7ul),
             (held.Node, held.Name, held.Paused, held.Held, held.PickedUp));
         Assert.Equal(("RoundTrip", "alice"), (held.Application, held.By));
         Assert.Empty(read.EventSubscriptions.EventSubscriptions);
@@ -54,26 +51,25 @@ public sealed class RuntimeSubscriptionsTest
     [Fact]
     public void ASubscriptionsSendPortsAndADrawnThingsFromAndToCross()
     {
-        string location = $"{Node}/receive/In";
+        string location = $"{s_node}/receive/In";
         string text =
-            $"node = \"{Cluster.Scope}\"\n"
+            $"node = \"{s_cluster.Scope}\"\n"
             + $"[[records]]\nscope = \"{location}\"\nstate = \"fine\"\n"
-            + $"[[subscriptions]]\nnode = \"{Node}\"\nname = \"onward\"\n"
+            + $"[[subscriptions]]\nnode = \"{s_node}\"\nname = \"onward\"\n"
             + "send_ports = [\"Out\"]\n"
             + "[topology]\nobserved_unix_nanos = 5\n"
-            + $"[[topology.nodes]]\nid = \"node/{Processor}/receive/In\"\nkind = \"endpoint\"\n"
+            + $"[[topology.nodes]]\nid = \"node/{s_processor}/receive/In\"\nkind = \"endpoint\"\n"
             + $"scope = \"{location}\"\n"
-            + $"[[topology.links]]\nid = \"in\"\nfrom = \"node/{Processor}/receive/In\"\n"
-            + $"to = \"node/{Processor}/process/onward\"\n";
+            + $"[[topology.links]]\nid = \"in\"\nfrom = \"node/{s_processor}/receive/In\"\n"
+            + $"to = \"node/{s_processor}/process/onward\"\n";
 
-        Publication read = Rules.Publications.Read(text, out string refusal)
-            ?? throw new InvalidOperationException(refusal);
+        Publication read = RuntimeRulesTest.Published(text);
 
         Assert.Equal(["Out"], Assert.Single(read.Subscriptions.Subscriptions).Reaches);
         FromTo path = Assert.Contains(location, read.Topology!.Paths!);
-        Assert.Equal($"In [{Processor}]", path.From);
+        Assert.Equal($"In [{s_processor}]", path.From);
         Assert.Equal($"Out", path.To);
-        Assert.Equal($"from In [{Processor}] → to Out", path.Line);
+        Assert.Equal($"from In [{s_processor}] → to Out", path.Line);
         Assert.Equal(
             ["Receive Location", "Subscription", "Send Port"],
             path.Hops.Select(hop => hop.Kind));

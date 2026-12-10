@@ -1,4 +1,3 @@
-using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
 
@@ -11,7 +10,8 @@ public sealed partial class PublicationReader
     // Location, a Subscription, a Send Port. A scope beneath one of the last
     // three has its from and to; beneath a node, only theirs carry traffic
     // (FromTo.Beneath, TopologySnapshot.Paths).
-    private Dictionary<string, FromTo> Paths(nint handle, IEnumerable<TopologyNode> nodes)
+    private static Dictionary<string, FromTo> Paths(
+        PublicationHandle publication, IEnumerable<TopologyNode> nodes)
     {
         Dictionary<string, FromTo> paths = [with(StringComparer.Ordinal)];
 
@@ -20,7 +20,7 @@ public sealed partial class PublicationReader
             .Where(scope => scope.Length > 0)
             .Distinct(StringComparer.Ordinal))
         {
-            FromTo said = Said(handle, scope);
+            FromTo said = Said(publication, scope);
 
             if (said.Hops.Count > 0)
             {
@@ -31,33 +31,14 @@ public sealed partial class PublicationReader
         return paths;
     }
 
-    // One scope's from and to: JSON, asked again at its length.
-    private FromTo Said(nint handle, string scope)
+    // One scope's from and to, read from the JSON it writes.
+    private static FromTo Said(PublicationHandle publication, string scope)
     {
-        using PinnedStr pinned = new(scope);
-        byte[] text = new byte[2048];
-        nuint needed = 0;
-
-        unsafe
-        {
-            XmipStr asked = pinned.Value;
-
-            fixed (byte* into = text)
-            {
-                Check(_fromTo(handle, asked, into, (nuint)text.Length, &needed));
-            }
-
-            if (needed > (nuint)text.Length)
-            {
-                text = new byte[checked((int)needed)];
-
-                fixed (byte* into = text)
-                {
-                    Check(_fromTo(handle, asked, into, (nuint)text.Length, &needed));
-                }
-            }
-        }
-
-        return FromTo.Parse(text.AsMemory(0, (int)needed));
+        return NativeAnswer.Ask(
+            (Handle: publication, Scope: scope),
+            Listing,
+            static (state, into, out length) => RuntimeExports.PublicationFromTo(
+                state.Handle, state.Scope, into, (nuint)into.Length, out length),
+            static (_, status, json) => Check(status) ? FromTo.Parse(json) : FromTo.None);
     }
 }

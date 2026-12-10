@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -32,53 +31,19 @@ public sealed partial class RuntimeEvents
     // is one sentence.
     private const int Said = 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipEventFilter*, nuint, nint*, byte*, nuint, nuint*, int> _subscribe;
-    private readonly delegate* unmanaged[Cdecl]<
-        nint, uint, nuint, nint*, XmipEvent**, nuint*, ulong*, int> _next;
-    private readonly delegate* unmanaged[Cdecl]<nint, void> _batchFree;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipEventFilter*, nuint,
-        delegate* unmanaged[Cdecl]<void*, XmipEvent*, void>, void*, nint*, byte*, nuint, nuint*,
-        int> _listen;
-    private readonly delegate* unmanaged[Cdecl]<nint, void> _unsubscribe;
-    private readonly delegate* unmanaged[Cdecl]<XmipEvent*, nuint*, int> _publish;
-    private readonly delegate* unmanaged[Cdecl]<
-        delegate* unmanaged[Cdecl]<void*, XmipStr, XmipStr, XmipStr, XmipStr, XmipStr, int>,
-        void*, int> _authorize;
+    // A list of members not heard is this long or less, nearly always.
+    private const int Listing = 4096;
 
-    // The policy handed to the hub, kept alive while the hub may call it.
-    private static readonly GCHandle[] Policy = new GCHandle[1];
-    private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> _batchUnheard;
-    private readonly delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> _unheard;
+    // Every policy handed to the hub, kept for the library's life, and what
+    // guards the list. The hub may be calling the one it holds on another
+    // thread while the next is handed, so a policy replaced is never freed:
+    // freeing it was a use after free (open problem 66). The C++, Java and
+    // Python bindings keep theirs the same way.
+    private static readonly Lock s_policyGate = new();
+    private static readonly List<GCHandle> s_policies = [];
 
-    internal RuntimeEvents(nint library)
+    internal RuntimeEvents()
     {
-        _subscribe = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr, XmipEventFilter*, nuint, nint*, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventSubscribeEntrypoint);
-        _next = (delegate* unmanaged[Cdecl]<
-            nint, uint, nuint, nint*, XmipEvent**, nuint*, ulong*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventNextEntrypoint);
-        _batchFree = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.EventBatchFreeEntrypoint);
-        _listen = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr, XmipEventFilter*, nuint,
-            delegate* unmanaged[Cdecl]<void*, XmipEvent*, void>, void*, nint*, byte*, nuint,
-            nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventListenEntrypoint);
-        _unsubscribe = (delegate* unmanaged[Cdecl]<nint, void>)
-            NativeLibrary.GetExport(library, OperateAbi.EventUnsubscribeEntrypoint);
-        _publish = (delegate* unmanaged[Cdecl]<XmipEvent*, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventPublishEntrypoint);
-        _authorize = (delegate* unmanaged[Cdecl]<
-            delegate* unmanaged[Cdecl]<void*, XmipStr, XmipStr, XmipStr, XmipStr, XmipStr, int>,
-            void*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventAuthorizeEntrypoint);
-        _batchUnheard = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventBatchUnheardEntrypoint);
-        _unheard = (delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventUnheardEntrypoint);
     }
 
     /// <summary>Section 11's symbols, which a runtime must export.</summary>
@@ -102,35 +67,44 @@ public sealed partial class RuntimeEvents
     /// it answers allow (<see langword="true"/>), deny
     /// (<see langword="false"/>) or no opinion (<see langword="null"/>), and
     /// nothing having an opinion is a refusal. It replaces the policy handed
-    /// before; <see langword="null"/> hands none. Called on the subscribing
+    /// before, which is kept, never freed, since the hub may still be asking
+    /// it; <see langword="null"/> hands none. Called on the subscribing
     /// thread; an exception it throws is no opinion.
     /// </summary>
     public void AuthorizeBy(Func<EventAuthorization, bool?>? decide)
     {
         GCHandle kept = decide is null ? default : GCHandle.Alloc(decide);
-        int status;
+        XmipStatus status;
+
+        // Kept before the hub is handed it, so it is never asked of a handle
+        // that is not.
+        if (kept.IsAllocated)
+        {
+            lock (s_policyGate)
+            {
+                s_policies.Add(kept);
+            }
+        }
 
         unsafe
         {
             status = decide is null
-                ? _authorize(null, null)
-                : _authorize(&EventCallbacks.Decide, (void*)GCHandle.ToIntPtr(kept));
-        }
-
-        lock (Policy)
-        {
-            if (Policy[0].IsAllocated)
-            {
-                unsafe
-                {
-                    Policy[0].Free();
-                }
-            }
-
-            Policy[0] = kept;
+                ? RuntimeExports.EventAuthorize(null, null)
+                : RuntimeExports.EventAuthorize(
+                    &EventCallbacks.Decide, (void*)GCHandle.ToIntPtr(kept));
         }
 
         EventAnswer.Refused(status, "the policy");
+    }
+
+    /// <summary>Whether <paramref name="decide"/>, handed before, is still
+    /// kept for the hub to ask.</summary>
+    internal static bool Keeps(Func<EventAuthorization, bool?> decide)
+    {
+        lock (s_policyGate)
+        {
+            return s_policies.Exists(handle => ReferenceEquals(handle.Target, decide));
+        }
     }
 
     /// <summary>
@@ -139,15 +113,17 @@ public sealed partial class RuntimeEvents
     /// </summary>
     public IReadOnlyList<UnheardRecord> Unheard()
     {
-        byte[] json;
-
-        unsafe
-        {
-            json = EventAnswer.Written((into, cap, len) => _unheard(into, cap, len));
-        }
-
-        using JsonDocument read = JsonDocument.Parse(json);
-        return UnheardRecord.Read(read.RootElement.GetProperty("unheard"));
+        return NativeAnswer.Ask(
+            0,
+            Listing,
+            static (_, into, out length) =>
+                RuntimeExports.EventUnheard(into, (nuint)into.Length, out length),
+            static (_, status, json) =>
+            {
+                EventAnswer.Refused(status, "a list");
+                return UnheardRecord.Read(
+                    OperateJson.Read(json, OperateJson.Default.UnheardListWire).Unheard);
+            });
     }
 
     /// <summary>
@@ -208,58 +184,7 @@ public sealed partial class RuntimeEvents
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        List<string> texts =
-        [
-            record.Id, record.Type, record.Scope, record.Journey, record.Message, record.Stream,
-            record.Endpoint, record.Module, record.Artifact, record.Party,
-        ];
-
-        foreach ((string name, string value) in record.Diagnostics)
-        {
-            texts.Add(name);
-            texts.Add(value);
-        }
-
-        Utf8Pack pack = new(texts);
-        XmipStr[] strings = new XmipStr[texts.Count];
-        nuint delivered = 0;
-        int status;
-
-        fixed (byte* data = pack.Bytes)
-        fixed (XmipStr* each = strings)
-        {
-            // Every string is pack's, pinned until the publish returns.
-            unsafe
-            {
-                for (int i = 0; i < strings.Length; i++)
-                {
-                    each[i] = pack.Borrow(data, i);
-                }
-
-                XmipEvent raised = new()
-                {
-                    Id = each[0],
-                    Type = each[1],
-                    TimeUnixNanos = record.TimeUnixNanos,
-                    Action = (int)record.Action,
-                    Outcome = (int)record.Outcome,
-                    Scope = each[2],
-                    Journey = each[3],
-                    Message = each[4],
-                    Stream = each[5],
-                    Endpoint = each[6],
-                    Module = each[7],
-                    Artifact = each[8],
-                    Party = each[9],
-                    Diagnostics = each + 10,
-                    DiagnosticsLen = (nuint)(strings.Length - 10),
-                };
-
-                status = _publish(&raised, &delivered);
-            }
-        }
-
-        EventAnswer.Refused(status, "an Event");
+        EventAnswer.Refused(RuntimeExports.EventPublish(record, out nuint delivered), "an Event");
         return checked((int)delivered);
     }
 }

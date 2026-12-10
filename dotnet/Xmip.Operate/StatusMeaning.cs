@@ -1,3 +1,5 @@
+using Xmip.Abi.Module;
+
 namespace Xmip.Operate;
 
 /// <summary>
@@ -15,7 +17,7 @@ namespace Xmip.Operate;
 /// <param name="Retryable">Whether trying again could plausibly succeed.</param>
 /// <param name="Terminal">Whether the module instance is finished.</param>
 public sealed record StatusMeaning(
-    int Code, bool Known, string Name, string Meaning, bool Retryable, bool Terminal)
+    XmipStatus Code, bool Known, string Name, string Meaning, bool Retryable, bool Terminal)
 {
     /// <summary>The name of a code the header does not define.</summary>
     public const string Unknown = "unknown";

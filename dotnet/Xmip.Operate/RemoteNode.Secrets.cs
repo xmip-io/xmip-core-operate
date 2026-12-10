@@ -1,5 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using Xmip.Abi.Module;
-using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
 
@@ -8,17 +9,27 @@ namespace Xmip.Operate;
 // secrets a node keeps, never a value.
 public sealed partial class RemoteNode
 {
+    // The secrets a node keeps, never a value, fit this first; a longer list
+    // is asked again at its length.
+    private const int Kept = 64 * 1024;
+
     /// <summary>
     /// Set the secret <paramref name="name"/> of <paramref name="kind"/> to
-    /// <paramref name="value"/> through the node at <paramref name="node"/>
-    /// — empty, the one node it runs — section 24: the value crosses inside
-    /// the handle's connection and is never said back. The statuses are
-    /// <see cref="Act"/>'s; the sentence in <paramref name="said"/>.
+    /// the UTF-8 <paramref name="utf8"/>, which the caller holds and
+    /// overwrites (<see cref="PinnedSecret"/>), through the node at
+    /// <paramref name="node"/> — empty, the one node it runs — section 24:
+    /// the value crosses inside the handle's connection and is never said
+    /// back. The statuses are <see cref="Act"/>'s; the sentence in
+    /// <paramref name="said"/>.
     /// </summary>
     public XmipStatus SetSecret(
-        HeldCaller? caller, string node, string name, string kind, string value,
+        HeldCaller? caller, string node, string name, string kind, ReadOnlySpan<byte> utf8,
         out string said)
     {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(kind);
+
         said = "disposed";
 
         if (!Enter())
@@ -28,27 +39,29 @@ public sealed partial class RemoteNode
 
         try
         {
-            Utf8Pack pack = new([node, name, kind, value]);
-            byte[] text = new byte[RuntimeRemotes.Room];
-            nuint length = 0;
-            int status;
-
-            fixed (byte* data = pack.Bytes)
-            fixed (byte* written = text)
-            {
-                unsafe
+            // Setting a secret is asked once: asking again would set it again.
+            return NativeOnce.Ask(
+                new Setting
                 {
-                    status = calls.SetSecret(
-                        handle, caller?.Handle ?? 0, pack.Borrow(data, 0), pack.Borrow(data, 1),
-                        pack.Borrow(data, 2), pack.Borrow(data, 3), written, (nuint)text.Length,
-                        &length);
-                }
-            }
-
-            // The value was packed beside the rest: overwritten once crossed.
-            Array.Clear(pack.Bytes);
-            said = RuntimeRemotes.Said(text, length);
-            return (XmipStatus)status;
+                    Remote = _handle,
+                    Caller = caller?.Handle ?? 0,
+                    Node = node,
+                    Name = name,
+                    Kind = kind,
+                    Value = utf8,
+                },
+                RuntimeRemotes.Report,
+                static (setting, into, out length) => RuntimeExports.Secret(
+                    setting.Remote,
+                    setting.Caller,
+                    setting.Node,
+                    setting.Name,
+                    setting.Kind,
+                    setting.Value,
+                    into,
+                    (nuint)into.Length,
+                    out length),
+                out said);
         }
         finally
         {
@@ -58,52 +71,63 @@ public sealed partial class RemoteNode
 
     /// <summary>
     /// The secrets the node at <paramref name="node"/> keeps — empty, the
-    /// one node it runs — as JSON in <paramref name="text"/>, never a value
-    /// (section 24); where not <see cref="XmipStatus.Ok"/>, why.
+    /// one node it runs — as JSON in <paramref name="secrets"/>, never a value
+    /// (section 24); false with why in <paramref name="refusal"/>.
     /// </summary>
-    public XmipStatus Secrets(HeldCaller? caller, string node, out string text)
+    public bool TrySecrets(
+        HeldCaller? caller,
+        string node,
+        [NotNullWhen(true)] out string? secrets,
+        [NotNullWhen(false)] out string? refusal)
     {
-        text = "disposed";
+        ArgumentNullException.ThrowIfNull(node);
+
+        secrets = null;
 
         if (!Enter())
         {
-            return XmipStatus.Unavailable;
+            refusal = "disposed";
+            return false;
         }
 
         try
         {
-            Utf8Pack pack = new([node]);
-            byte[] read = new byte[64 * 1024];
+            (XmipStatus status, string text) = NativeAnswer.Ask(
+                (Remote: _handle, Caller: caller?.Handle ?? 0, Node: node),
+                Kept,
+                static (listing, into, out length) => RuntimeExports.Secrets(
+                    listing.Remote,
+                    listing.Caller,
+                    listing.Node,
+                    into,
+                    (nuint)into.Length,
+                    out length),
+                static (_, status, json) => (status, Encoding.UTF8.GetString(json)));
 
-            while (true)
+            if (status != XmipStatus.Ok)
             {
-                nuint length = 0;
-                int status;
-
-                fixed (byte* data = pack.Bytes)
-                fixed (byte* written = read)
-                {
-                    unsafe
-                    {
-                        status = calls.Secrets(
-                            handle, caller?.Handle ?? 0, pack.Borrow(data, 0), written,
-                            (nuint)read.Length, &length);
-                    }
-                }
-
-                if (status == (int)XmipStatus.Truncated && length > (nuint)read.Length)
-                {
-                    read = new byte[(int)length];
-                    continue;
-                }
-
-                text = RuntimeRemotes.Said(read, length);
-                return (XmipStatus)status;
+                refusal = text;
+                return false;
             }
+
+            secrets = text;
+            refusal = null;
+            return true;
         }
         finally
         {
             Exit();
         }
+    }
+
+    // What a secret is set with: its value the caller's bytes.
+    private readonly ref struct Setting
+    {
+        internal RemoteHandle Remote { get; init; }
+        internal ulong Caller { get; init; }
+        internal string Node { get; init; }
+        internal string Name { get; init; }
+        internal string Kind { get; init; }
+        internal ReadOnlySpan<byte> Value { get; init; }
     }
 }

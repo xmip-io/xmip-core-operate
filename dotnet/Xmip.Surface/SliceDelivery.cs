@@ -1,6 +1,6 @@
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using Xmip.Operate;
 
 namespace Xmip.Surface;
 
@@ -113,7 +113,7 @@ public sealed class SliceDelivery(
         {
             string file = Path.GetFileName(cluster.Path);
             return (NodeDelivery[])[.. cluster.Nodes.Select(name => new NodeDelivery(
-                name, new NodeDelivery.Standing.Refused(),
+                name, new SliceRefused(),
                 $"REFUSED: {file} on disk is no longer the text this save wrote; a newer save "
                 + "replaced it, and its slice stands. Nothing was delivered."))];
         }
@@ -125,41 +125,48 @@ public sealed class SliceDelivery(
     /// <paramref name="name"/> and put the slice where it can go.</summary>
     public NodeDelivery Deliver(string text, string name)
     {
-        if (!RuntimeLibrary.Rules.Design.TrySignedSlice(
-                text, name, null, authority, out string answer))
+        if (!RuntimeLibrary.TryGetDesign(out RuntimeDesign? design, out string? refusal))
         {
-            return new NodeDelivery(name, new NodeDelivery.Standing.Refused(), answer);
+            return new NodeDelivery(name, new SliceRefused(), refusal);
         }
 
-        using JsonDocument signed = JsonDocument.Parse(answer);
-        string slice = signed.RootElement.GetProperty("text").GetString() ?? string.Empty;
-        string anchor = signed.RootElement.GetProperty("authority").GetString() ?? string.Empty;
+        if (!design.TrySignedSlice(
+            text, name, null, authority, out string? answer, out string? refused))
+        {
+            return new NodeDelivery(name, new SliceRefused(), refused);
+        }
+
+        SignedAnswer? signed = JsonSerializer.Deserialize(answer, SurfaceJson.Default.SignedAnswer);
         string path = PathOf(name);
-        string folder = Path.Combine(Path.GetDirectoryName(path)!, AuthorityFolder);
-        UTF8Encoding utf8 = new(false);
+        string folder = Path.Combine(directory, name, AuthorityFolder);
 
         try
         {
             System.IO.Directory.CreateDirectory(folder);
-            WholeFile.Replace(Path.Combine(folder, AuthorityCertificate), utf8.GetBytes(anchor));
-            WholeFile.Replace(path, utf8.GetBytes(slice));
+            WholeFile.Replace(
+                Path.Combine(folder, AuthorityCertificate), signed?.Authority ?? string.Empty);
+            WholeFile.Replace(path, signed?.Text ?? string.Empty);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return new NodeDelivery(
-                name, new NodeDelivery.Standing.Refused(),
+                name, new SliceRefused(),
                 $"REFUSED: sliced, and not written to {path}: {exception.Message}");
         }
 
         return name == node
             ? new NodeDelivery(
-                name, new NodeDelivery.Standing.Shipped(path),
+                name, new SliceShipped(path),
                 $"shipped to {path}, where this desktop starts it; it takes effect when the " +
                 "node starts again")
             : new NodeDelivery(
-                name, new NodeDelivery.Standing.NotShipped(path),
+                name, new SliceNotShipped(path),
                 $"sliced to {path} and not shipped: Xmip has no path yet that puts a file on " +
                 "another node; desired state slices cluster.xmip on the node as it " +
                 "deploys it");
     }
+
+    // A signed slice as the runtime answers it: the slice's text and the
+    // certificate of the authority that signed it.
+    internal sealed record SignedAnswer(string? Text, string? Authority);
 }

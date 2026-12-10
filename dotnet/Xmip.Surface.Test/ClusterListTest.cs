@@ -12,9 +12,9 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ClusterListTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
-    private static readonly string Second =
+    private static readonly string s_second =
         new SnapshotOperator(Fixture("cluster-cl2.xmip")).Run().Cluster;
 
     [Fact]
@@ -33,7 +33,6 @@ public sealed class ClusterListTest
             Snapshot = "{Escaped(Fixture("cluster.xmip"))}"
             """);
 
-        Assert.True(SurfaceChoice.IsChosen(papers.Configuration));
         Assert.Equal(
             [endpoint, Fixture("cluster.xmip")], SurfaceChoice.Places(papers.Configuration));
         Assert.Equal(
@@ -44,9 +43,9 @@ public sealed class ClusterListTest
         // The local node answers nothing, so it names nothing yet and is
         // refused with nothing; the snapshot names its cluster.
         Assert.Equal(2, held.Count);
-        Assert.Equal([string.Empty, Cluster.Name], held.Clusters);
+        Assert.Equal([string.Empty, s_cluster.Name], held.Clusters);
         Assert.IsType<LocalOperator>(held.For(string.Empty));
-        Assert.IsType<SnapshotOperator>(held.For(Cluster.Name));
+        Assert.IsType<SnapshotOperator>(held.For(s_cluster.Name));
     }
 
     [Fact]
@@ -63,7 +62,7 @@ public sealed class ClusterListTest
 
         using ClusterSurfaces held = SurfaceChoice.OpenAll(papers.Configuration, papers.Directory);
 
-        Assert.Equal([Cluster.Name, Second], held.Clusters);
+        Assert.Equal([s_cluster.Name, s_second], held.Clusters);
 
         // A command and the prompt read one publication: the first named.
         IOperatorSurface first = SurfaceChoice.Stated(
@@ -98,17 +97,19 @@ public sealed class ClusterListTest
         using TestFolder area = new("cluster-list");
         string later = area.Inside("later.xmip");
 
+#pragma warning disable CA2000 // The set owns its surfaces and disposes them with itself
         using ClusterSurfaces held = ClusterSurfaces.Over(
             [new SnapshotOperator(later), new SnapshotOperator(Fixture("cluster.xmip"))]);
+#pragma warning restore CA2000
 
-        Assert.Equal([string.Empty, Cluster.Name], held.Clusters);
+        Assert.Equal([string.Empty, s_cluster.Name], held.Clusters);
         Assert.False(held.Publishing(string.Empty));
 
         File.Copy(Fixture("cluster-cl2.xmip"), later);
 
-        Assert.Equal([Second, Cluster.Name], held.Clusters);
-        Assert.True(held.Publishing(Second));
-        Assert.Equal(Second, held.For(Second).Run().Cluster);
+        Assert.Equal([s_second, s_cluster.Name], held.Clusters);
+        Assert.True(held.Publishing(s_second));
+        Assert.Equal(s_second, held.For(s_second).Run().Cluster);
     }
 
     [Fact]
@@ -117,9 +118,11 @@ public sealed class ClusterListTest
         using TestFolder folder = new("cluster-list");
         string area = folder.Inside("nothing-yet");
 
+#pragma warning disable CA2000 // The set owns its surfaces and disposes them with itself
         using ClusterSurfaces held = ClusterSurfaces.Over(
             [new SnapshotOperator(Path.Combine(area, "a.xmip")),
              new SnapshotOperator(Path.Combine(area, "b.xmip"))]);
+#pragma warning restore CA2000
 
         Assert.Equal([string.Empty, string.Empty], held.Clusters);
     }
@@ -130,12 +133,14 @@ public sealed class ClusterListTest
         using TestFolder area = new("cluster-list");
         string later = area.Inside("later.xmip");
 
+#pragma warning disable CA2000 // The set owns its surfaces and disposes them with itself
         using ClusterSurfaces held = ClusterSurfaces.Over(
             [new SnapshotOperator(Fixture("cluster.xmip")), new SnapshotOperator(later)]);
+#pragma warning restore CA2000
 
         File.Copy(Fixture("cluster.xmip"), later);
 
-        Assert.Equal([Cluster.Name, string.Empty], held.Clusters);
+        Assert.Equal([s_cluster.Name, string.Empty], held.Clusters);
     }
 
     private static string Fixture(string name)
@@ -152,23 +157,23 @@ public sealed class ClusterListTest
     /// <summary>A host's TOML document in a directory of its own.</summary>
     private sealed class Papers : IDisposable
     {
-        private readonly TestFolder folder = new("cluster-list");
+        private readonly TestFolder _folder = new("cluster-list");
 
         public Papers(string toml)
         {
-            string file = folder.Inside("gui.toml");
+            string file = _folder.Inside("gui.toml");
             File.WriteAllText(file, toml);
             Configuration = TomlDocument.Read(file);
         }
 
-        public string Directory => folder.Path;
+        public string Directory => _folder.Path;
 
         public IConfigurationRoot Configuration { get; }
 
         public void Dispose()
         {
             (Configuration as IDisposable)?.Dispose();
-            folder.Dispose();
+            _folder.Dispose();
         }
     }
 }

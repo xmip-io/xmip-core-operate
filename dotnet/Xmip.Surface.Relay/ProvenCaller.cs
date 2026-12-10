@@ -73,7 +73,7 @@ public static class ProvenCaller
     /// show; null for no one.</summary>
     public static string? Who(ClaimsPrincipal? user)
     {
-        return Held(user) == 0 ? null : user!.Identity!.Name;
+        return Held(user) == 0 ? null : user?.Identity?.Name;
     }
 
     /// <summary>The runtime's handle <paramref name="user"/> carries; 0 for

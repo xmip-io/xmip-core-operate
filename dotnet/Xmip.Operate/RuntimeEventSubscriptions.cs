@@ -1,5 +1,4 @@
-using System.Runtime.InteropServices;
-using System.Text;
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -17,19 +16,12 @@ namespace Xmip.Operate;
 /// from any thread.</remarks>
 public sealed class RuntimeEventSubscriptions
 {
-    // A sentence fits in this; a list is asked for again at its true length.
-    private const int Room = 16 * 1024;
+    // A list is this long or less, nearly always; what an act said, a
+    // sentence, is cut at it.
+    private const int Listing = 16 * 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> _standing;
-    private readonly delegate* unmanaged[Cdecl]<
-        ulong, uint, XmipStr, byte*, nuint, nuint*, int> _act;
-
-    internal RuntimeEventSubscriptions(nint library)
+    internal RuntimeEventSubscriptions()
     {
-        _standing = (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventSubscriptionsEntrypoint);
-        _act = (delegate* unmanaged[Cdecl]<ulong, uint, XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.EventSubscriptionActEntrypoint);
     }
 
     /// <summary>The symbols this binds, each of which a runtime must export;
@@ -46,71 +38,56 @@ public sealed class RuntimeEventSubscriptions
     {
         ArgumentNullException.ThrowIfNull(node);
 
-        Utf8Pack pack = new([node]);
-        byte[] text = new byte[Room];
-        nuint needed = 0;
-        int status = Listed(pack, text, ref needed);
-
-        if (needed > (nuint)text.Length)
-        {
-            text = new byte[(int)needed];
-            status = Listed(pack, text, ref needed);
-        }
-
-        return status == 0
-            ? EventSubscriptionList.Parse(text.AsMemory(0, (int)needed))
-            : throw new InvalidOperationException(
-                $"the runtime answered the Event subscriptions with {(XmipStatus)status}");
+        return NativeAnswer.Ask(
+            node,
+            Listing,
+            static (scope, into, out length) =>
+                RuntimeExports.EventSubscriptions(scope, into, (nuint)into.Length, out length),
+            static (_, status, json) => status == XmipStatus.Ok
+                ? EventSubscriptionList.Parse(json)
+                : throw new InvalidOperationException(
+                    $"the runtime answered the Event subscriptions with {status}"));
     }
 
     /// <summary>
     /// Take <paramref name="action"/> — one of the Event subscription type's
     /// by its typed identifier (section 30): Pause, Resume or Remove — on
     /// subscription <paramref name="id"/> in this process's hub, by
-    /// <paramref name="who"/>. <see cref="XmipStatus.Ok"/> with what came of
-    /// it in <paramref name="said"/>; <see cref="XmipStatus.NotFound"/> or
-    /// <see cref="XmipStatus.Invalid"/> with the refusal.
+    /// <paramref name="who"/>: what came of it in <paramref name="said"/>; or
+    /// false with the refusal, no such subscription or no such action, in
+    /// <paramref name="refusal"/>.
     /// </summary>
-    public XmipStatus Act(ulong id, uint action, string who, out string said)
+    public bool TryAct(
+        ulong id,
+        uint action,
+        string who,
+        [NotNullWhen(true)] out string? said,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(who);
 
-        Utf8Pack pack = new([who]);
-        byte[] text = new byte[Room];
-        nuint length = 0;
-        int status;
+        XmipStatus status = NativeOnce.Ask(
+            (Id: id, Action: action, Who: who),
+            Listing,
+            static (state, into, out length) => RuntimeExports.EventSubscriptionAct(
+                state.Id, state.Action, state.Who, into, (nuint)into.Length, out length),
+            out string answer);
 
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = text)
+        if (status is not (XmipStatus.Ok or XmipStatus.Invalid or XmipStatus.NotFound))
         {
-            unsafe
-            {
-                status = _act(
-                    id, action, pack.Borrow(data, 0), written, (nuint)text.Length, &length);
-            }
+            throw new InvalidOperationException(
+                $"the runtime answered an act on an Event subscription with {status}");
         }
 
-        said = Encoding.UTF8.GetString(text, 0, (int)Math.Min(length, (nuint)text.Length));
-
-        return status switch
+        if (status == XmipStatus.Ok)
         {
-            0 or (int)XmipStatus.Invalid or (int)XmipStatus.NotFound => (XmipStatus)status,
-            _ => throw new InvalidOperationException(
-                "the runtime answered an act on an Event subscription with "
-                + $"{(XmipStatus)status}"),
-        };
-    }
-
-    private int Listed(Utf8Pack pack, byte[] text, ref nuint needed)
-    {
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = text)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _standing(pack.Borrow(data, 0), written, (nuint)text.Length, length);
-            }
+            said = answer;
+            refusal = null;
+            return true;
         }
+
+        said = null;
+        refusal = answer;
+        return false;
     }
 }

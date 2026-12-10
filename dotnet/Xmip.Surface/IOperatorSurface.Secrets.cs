@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -9,26 +10,38 @@ public partial interface IOperatorSurface
     /// <summary>
     /// The secrets the node at <paramref name="node"/> keeps — empty, the
     /// one node this surface reaches — by name, kind and when set, never a
-    /// value (ADR-0019, amendment 2026-10-29). Throws
-    /// <see cref="InvalidOperationException"/> with the node's words where it
-    /// refused or did not answer; the default reaches no node.
+    /// value (ADR-0019, amendment 2026-10-29); false, with the node's words in
+    /// <paramref name="refusal"/> and none listed, where it refused or did
+    /// not answer — an answer, never a throw. The default reaches no node.
     /// </summary>
-    public IReadOnlyList<SecretRecord> Secrets(string node, HeldCaller? caller)
+    public bool TrySecrets(
+        string node,
+        HeldCaller? caller,
+        [NotNullWhen(true)] out IReadOnlyList<SecretRecord>? secrets,
+        [NotNullWhen(false)] out string? refusal)
     {
-        throw new InvalidOperationException($"{Source} reaches no node, so lists no secrets");
+        secrets = null;
+        refusal = $"{Source} reaches no node, so lists no secrets";
+        return false;
     }
 
     /// <summary>
     /// Set the secret <paramref name="name"/> of <paramref name="kind"/> to
-    /// <paramref name="value"/> through the node at <paramref name="node"/>
-    /// — empty, the one node this surface reaches — by
-    /// <paramref name="who"/>. The node keeps it in the Administration
+    /// the UTF-8 <paramref name="utf8"/>, which the caller holds and wipes
+    /// (<see cref="PinnedSecret"/>), through the node at
+    /// <paramref name="node"/> — empty, the one node this surface reaches —
+    /// by <paramref name="who"/>. The node keeps it in the Administration
     /// Database and a Location naming it presents it as it next connects.
     /// Who may act is decided by role, as for every act. The default
     /// declines: this surface reaches no node.
     /// </summary>
     public SecretOperation SetSecret(
-        string node, string name, string kind, string value, string who, HeldCaller? caller)
+        string node,
+        string name,
+        string kind,
+        ReadOnlySpan<byte> utf8,
+        string who,
+        HeldCaller? caller)
     {
         return SecretOperation.Declined(node, name, $"{Source} reaches no node to set a secret");
     }

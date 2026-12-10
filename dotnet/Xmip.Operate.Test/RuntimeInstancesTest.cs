@@ -11,27 +11,26 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeInstancesTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's work processing node, by what it declares.
-    private static readonly string Node =
-        $"{Cluster.Scope}/node/{Cluster.WithRole("work-processing")}";
-
-    private static RuntimeRules Rules => RuntimeRulesTest.Rules;
+    private static readonly string s_node =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("work-processing")}";
 
     [Fact]
     public void NoNodeRunsHereSoNoWorkProcessIsListed()
     {
-        Assert.Empty(Rules.Instances.Standing(Node, string.Empty, 0).WorkProcesses);
-        Assert.Empty(Rules.Instances.Standing(string.Empty, "Order in parts", 1).WorkProcesses);
+        Assert.Empty(RuntimeRulesTest.Instances.Standing(s_node, string.Empty, 0).WorkProcesses);
+        Assert.Empty(
+            RuntimeRulesTest.Instances.Standing(string.Empty, "Order in parts", 1).WorkProcesses);
     }
 
     [Fact]
     public void APublicationsInstancesAreRead()
     {
         string text =
-            $"node = \"{Cluster.Scope}\"\n"
-            + $"[[work_process_instances]]\nnode = \"{Node}\"\n"
+            $"node = \"{s_cluster.Scope}\"\n"
+            + $"[[work_process_instances]]\nnode = \"{s_node}\"\n"
             + "work_process = \"Order in parts\"\nfailed_count = 1\n"
             + "[[work_process_instances.instances]]\ninstance = \"i-1\"\nstate = \"waiting\"\n"
             + "waits_for = \"message or time\"\nuntil_unix_nanos = 9000000000\n"
@@ -44,13 +43,12 @@ public sealed class RuntimeInstancesTest
             + "[[work_process_instances.failed]]\njourney = \"j-1\"\nsequence = 7\n"
             + "reason = \"Order in parts threw offline\"\n";
 
-        Publication read = Rules.Publications.Read(text, out _)
-            ?? throw new InvalidOperationException("no publication");
+        Publication read = RuntimeRulesTest.Published(text);
         WorkProcessInstances process = Assert.Single(read.WorkProcessInstances.WorkProcesses);
         WorkProcessInstanceRecord one = Assert.Single(process.Instances);
         FailedMessageRecord failed = Assert.Single(process.Failed);
 
-        Assert.Equal((Node, "Order in parts", 1ul), (process.Node, process.WorkProcess,
+        Assert.Equal((s_node, "Order in parts", 1ul), (process.Node, process.WorkProcess,
             process.FailedCount));
         Assert.Equal(("i-1", "waiting", "message or time"), (one.Instance, one.State,
             one.WaitsFor));

@@ -1,4 +1,5 @@
 using Xmip.Abi.Module;
+using Xmip.Abi.Operate;
 
 namespace Xmip.Surface.Test;
 
@@ -14,18 +15,18 @@ public sealed class ActOutcomeTest
     [Fact]
     public void AStatusOfTheActIsItsOutcome()
     {
-        Assert.Equal(ActOutcome.Taken, ActOutcomes.Of(XmipStatus.Ok));
-        Assert.Equal(ActOutcome.Asked, ActOutcomes.Of(XmipStatus.Again));
+        Assert.Equal(Acted.Taken, ActOutcomes.Of(XmipStatus.Ok));
+        Assert.Equal(Acted.Asked, ActOutcomes.Of(XmipStatus.Again));
         foreach (XmipStatus refused in new[]
                  {
                      XmipStatus.Auth, XmipStatus.NotFound, XmipStatus.Invalid,
                      XmipStatus.Io, XmipStatus.Unavailable,
                  })
         {
-            Assert.Equal(ActOutcome.Refused, ActOutcomes.Of(refused));
+            Assert.Equal(Acted.Refused, ActOutcomes.Of(refused));
         }
 
-        Assert.Equal("asked", ActOutcome.Asked.Word());
+        Assert.Equal("asked", Acted.Asked.Word());
     }
 
     [Fact]
@@ -33,23 +34,23 @@ public sealed class ActOutcomeTest
     {
         string node = TestCluster.Read().NodeScope(0);
         ObjectActed paused =
-            new(node, "Orders", "Subscription", "Pause", ActOutcome.Taken, "paused");
+            new(node, "Orders", "Subscription", "Pause", Acted.Taken, "paused");
         Assert.True(paused.Applied);
         Assert.False(
-            new ObjectActed(node, "j-1", "Journey", "Resume", ActOutcome.Refused, "REFUSED: gone")
+            new ObjectActed(node, "j-1", "Journey", "Resume", Acted.Refused, "REFUSED: gone")
                 .Applied);
-        ObjectActed asked = new(node, "m-1", "Message", "Replay", ActOutcome.Asked, "asked of it");
+        ObjectActed asked = new(node, "m-1", "Message", "Replay", Acted.Asked, "asked of it");
         Assert.False(asked.Applied, "asked is not taken");
-        Assert.Equal(ActOutcome.Asked, asked.Outcome);
+        Assert.Equal(Acted.Asked, asked.Outcome);
     }
 
     [Fact]
     public void ACommandSaysTheOutcomeFirstInWords()
     {
-        Assert.Equal("OK. paused", ActOutcomes.Said(ActOutcome.Taken, "paused"));
+        Assert.Equal("OK. paused", ActOutcomes.Said(Acted.Taken, "paused"));
         Assert.Equal(
             "ASKED. asked of receiving; not taken yet",
-            ActOutcomes.Said(ActOutcome.Asked, "asked of receiving; not taken yet"));
-        Assert.Equal("REFUSED: gone", ActOutcomes.Said(ActOutcome.Refused, "gone"));
+            ActOutcomes.Said(Acted.Asked, "asked of receiving; not taken yet"));
+        Assert.Equal("REFUSED: gone", ActOutcomes.Said(Acted.Refused, "gone"));
     }
 }

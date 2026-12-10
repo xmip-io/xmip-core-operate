@@ -31,23 +31,21 @@ public sealed record ClusterNamed(string Name, PublishedNaming Naming)
 
     /// <summary>What a surface shows for the cluster: its short name, else
     /// its name.</summary>
-    public string Shown => Text("shown");
+    public string Shown => Said().Shown ?? string.Empty;
 
     /// <summary>The tooltip beside it; empty where nothing is said.</summary>
-    public string Title => Text("title");
+    public string Title => Said().Title ?? string.Empty;
 
     // The runtime's answer, asked once per record: a view asks it each time
     // it is drawn.
-    private static readonly ConditionalWeakTable<ClusterNamed, StrongBox<JsonElement>> Answers =
-        [];
+    private static readonly ConditionalWeakTable<ClusterNamed, ClusterSaid> s_answers = [];
 
-    private string Text(string name)
+    private ClusterSaid Said()
     {
-        JsonElement said = Answers.GetValue(this, static held => held.Ask()).Value;
-        return said.GetProperty(name).GetString() ?? string.Empty;
+        return s_answers.GetValue(this, static held => held.Ask());
     }
 
-    private StrongBox<JsonElement> Ask()
+    private ClusterSaid Ask()
     {
         string cluster = JsonText.Document(writer =>
         {
@@ -56,8 +54,13 @@ public sealed record ClusterNamed(string Name, PublishedNaming Naming)
             writer.WriteString("file", Naming.File);
         });
 
-        using JsonDocument said =
-            JsonDocument.Parse(RuntimeLibrary.Rules.Sentences.ClusterSaid(cluster));
-        return new StrongBox<JsonElement>(said.RootElement.Clone());
+        return JsonSerializer.Deserialize(
+                RuntimeLibrary.Rules.Sentences.ClusterSaid(cluster),
+                SurfaceJson.Default.ClusterSaid)
+            ?? new ClusterSaid(null, null);
     }
+
+    // What the runtime says of a cluster's name: what is shown, and the
+    // tooltip beside it.
+    internal sealed record ClusterSaid(string? Shown, string? Title);
 }

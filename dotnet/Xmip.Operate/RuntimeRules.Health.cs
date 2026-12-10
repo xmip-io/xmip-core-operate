@@ -6,7 +6,7 @@ namespace Xmip.Operate;
 
 // Section 7's mood and counted rules: a mood's word, color and meaning, its
 // parse, the worst-first order, the rollup, and a counted kind's word and
-// meaning.
+// meaning. Every word answered is the library's static text.
 public sealed partial class RuntimeRules
 {
     /// <summary>The mood as the word the estate uses, lower case —
@@ -14,12 +14,7 @@ public sealed partial class RuntimeRules
     /// define.</summary>
     public string? Word(HealthState state)
     {
-        XmipStr text;
-
-        unsafe
-        {
-            return _word((int)state, &text) == 0 ? text.Read() : null;
-        }
+        return Said(RuntimeExports.HealthWord(state, out XmipStr word), word);
     }
 
     /// <summary>The name of the color a surface paints a mood in (ADR-0041) —
@@ -27,12 +22,7 @@ public sealed partial class RuntimeRules
     /// define.</summary>
     public string? Color(HealthState state)
     {
-        XmipStr text;
-
-        unsafe
-        {
-            return _color((int)state, &text) == 0 ? text.Read() : null;
-        }
+        return Said(RuntimeExports.HealthColor(state, out XmipStr color), color);
     }
 
     /// <summary>What a mood means, in one sentence — the tooltip a surface
@@ -40,12 +30,7 @@ public sealed partial class RuntimeRules
     /// a value the runtime does not define.</summary>
     public string? Meaning(HealthState state)
     {
-        XmipStr text;
-
-        unsafe
-        {
-            return _healthMeaning((int)state, &text) == 0 ? text.Read() : null;
-        }
+        return Said(RuntimeExports.HealthMeaning(state, out XmipStr meaning), meaning);
     }
 
     /// <summary>The mood a word names, exactly — <c>observe::Health::named</c>.
@@ -54,29 +39,9 @@ public sealed partial class RuntimeRules
     {
         ArgumentNullException.ThrowIfNull(word);
 
-        int max = Encoding.UTF8.GetMaxByteCount(word.Length);
-        scoped Span<byte> bytes;
-
-        // Left as the stack had it (SkipLocalsInit): only the bytes the encoder
-        // writes cross.
-        unsafe
-        {
-            bytes = max <= Small ? stackalloc byte[Small] : new byte[max];
-        }
-
-        int length = Encoding.UTF8.GetBytes(word, bytes);
-        int state = 0;
-        int status;
-
-        fixed (byte* data = bytes)
-        {
-            unsafe
-            {
-                status = _named(new XmipStr(data, (nuint)length), &state);
-            }
-        }
-
-        return status == 0 ? (HealthState)state : null;
+        return RuntimeExports.HealthNamed(word, out HealthState state) == XmipStatus.Ok
+            ? state
+            : null;
     }
 
     /// <summary>
@@ -94,11 +59,18 @@ public sealed partial class RuntimeRules
             return [];
         }
 
-        // Every scope encoded once, end to end in one buffer, each entry
-        // borrowing its own span of it for the one call.
+        // Every scope encoded once, end to end in one array on the pinned
+        // heap, each entry borrowing its own span of it for the one call: no
+        // marshaller lays out an array of entries that each carry text.
         int[] starts = new int[records.Count + 1];
-        byte[] text =
-            new byte[records.Sum(record => Encoding.UTF8.GetByteCount(record.Scope))];
+        byte[] text;
+
+        // Every byte is written by the encoder before the call reads it.
+        unsafe
+        {
+            text = GC.AllocateUninitializedArray<byte>(
+                records.Sum(record => Encoding.UTF8.GetByteCount(record.Scope)), pinned: true);
+        }
 
         for (int at = 0; at < records.Count; at++)
         {
@@ -109,28 +81,27 @@ public sealed partial class RuntimeRules
         XmipHealthEntry[] entries = new XmipHealthEntry[records.Count];
         nuint[] order = new nuint[records.Count];
 
-        fixed (byte* scopes = text)
-        fixed (XmipHealthEntry* into = entries)
-        fixed (nuint* positions = order)
+        // The pinned heap never moves the array, so each borrow stays good
+        // after the fixed statement until the call has read it.
+        unsafe
         {
-            for (int at = 0; at < entries.Length; at++)
+            fixed (byte* scopes = text)
             {
-                int length = starts[at + 1] - starts[at];
-
-                unsafe
+                for (int at = 0; at < entries.Length; at++)
                 {
-                    into[at].Scope = new XmipStr(scopes + starts[at], (nuint)length);
-                    into[at].Health = (int)records[at].State;
-                    into[at].Severity = records[at].Severity;
+                    entries[at] = new XmipHealthEntry
+                    {
+                        Scope = new XmipStr(
+                            scopes + starts[at], (nuint)(starts[at + 1] - starts[at])),
+                        Health = (int)records[at].State,
+                        Severity = records[at].Severity,
+                    };
                 }
-            }
-
-            unsafe
-            {
-                Check(_order(into, (nuint)entries.Length, positions));
             }
         }
 
+        Check(RuntimeExports.HealthOrder(entries, (nuint)entries.Length, order));
+        GC.KeepAlive(text);
         return [.. order.Select(position => checked((int)position))];
     }
 
@@ -139,14 +110,8 @@ public sealed partial class RuntimeRules
     /// (ADR-0041).</summary>
     public HealthState Rolled(HealthState worst)
     {
-        int rolled = 0;
-
-        unsafe
-        {
-            Check(_rolled((int)worst, &rolled));
-        }
-
-        return (HealthState)rolled;
+        Check(RuntimeExports.HealthRolled(worst, out HealthState rolled));
+        return rolled;
     }
 
     /// <summary>A counted kind as the word the estate uses —
@@ -154,12 +119,7 @@ public sealed partial class RuntimeRules
     /// define.</summary>
     public string? CountedWord(Counted counted)
     {
-        XmipStr text;
-
-        unsafe
-        {
-            return _countedWord((int)counted, &text) == 0 ? text.Read() : null;
-        }
+        return Said(RuntimeExports.CountedWord(counted, out XmipStr word), word);
     }
 
     /// <summary>What a counted kind's figure means, in one sentence — the
@@ -167,11 +127,16 @@ public sealed partial class RuntimeRules
     /// Null for a value the runtime does not define.</summary>
     public string? Meaning(Counted counted)
     {
-        XmipStr text;
+        return Said(RuntimeExports.CountedMeaning(counted, out XmipStr meaning), meaning);
+    }
 
+    // A word the library keeps, read where Ok answered it; null for a value
+    // the runtime does not define.
+    private static string? Said(XmipStatus status, XmipStr word)
+    {
         unsafe
         {
-            return _countedMeaning((int)counted, &text) == 0 ? text.Read() : null;
+            return status == XmipStatus.Ok ? word.Read() : null;
         }
     }
 }

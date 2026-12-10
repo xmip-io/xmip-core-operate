@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using Xmip.Abi.Module;
@@ -27,24 +27,11 @@ public sealed class RuntimeAudit
     // the act twice.
     private const int Said = 4096;
 
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipStr, int, int, XmipStr, XmipStr*, nuint, int*, byte*, nuint,
-        nuint*, int> _audit;
+    // A page of records is this long or less, nearly always.
+    private const int Page = 256 * 1024;
 
-    // A page of records is asked for again at its true length.
-    private const int Room = 256 * 1024;
-
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, nuint, byte*, nuint, nuint*, int>
-        _read;
-
-    internal RuntimeAudit(nint library)
+    internal RuntimeAudit()
     {
-        _read = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, nuint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.AuditReadEntrypoint);
-        _audit = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr, XmipStr, int, int, XmipStr, XmipStr*, nuint, int*, byte*, nuint,
-            nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.AuditEntrypoint);
     }
 
     /// <summary>Section 9's symbol, which a runtime must export.</summary>
@@ -70,57 +57,35 @@ public sealed class RuntimeAudit
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(action);
 
-        // Every string in one buffer, each crossing as its own span of it.
-        List<string> texts = [program, directory ?? string.Empty, action, message ?? string.Empty];
+        // The properties, key then value, as the header lays them out.
+        string[] pairs = Pairs(properties ?? new Dictionary<string, string>());
+        Span<byte> said = stackalloc byte[Said];
 
-        foreach ((string key, string value) in properties ?? new Dictionary<string, string>())
-        {
-            texts.Add(key);
-            texts.Add(value);
-        }
+        XmipStatus status = RuntimeExports.Audit(
+            program,
+            directory ?? string.Empty,
+            action,
+            phase,
+            severity,
+            message ?? string.Empty,
+            pairs,
+            (nuint)pairs.Length,
+            out AuditKept kept,
+            said,
+            (nuint)said.Length,
+            out nuint length);
 
-        Utf8Pack pack = new(texts);
-
-        // The first four are program, directory, action and message; the rest
-        // are the properties, key then value, as the header lays them out.
-        XmipStr[] strings = new XmipStr[texts.Count];
-        byte[] said = new byte[Said];
-        nuint saidLength = 0;
-        int kept = -1;
-        int status;
-
-        fixed (byte* data = pack.Bytes)
-        fixed (XmipStr* each = strings)
-        fixed (byte* sentence = said)
-        {
-            for (int i = 0; i < texts.Count; i++)
-            {
-                unsafe
-                {
-                    each[i] = pack.Borrow(data, i);
-                }
-            }
-
-            unsafe
-            {
-                status = _audit(each[0], each[1], each[2], (int)phase, (int)severity, each[3],
-                    each + 4, (nuint)(texts.Count - 4), &kept, sentence, (nuint)said.Length,
-                    &saidLength);
-            }
-        }
-
-        if (status == (int)XmipStatus.Invalid)
+        if (status == XmipStatus.Invalid)
         {
             throw new ArgumentException(
                 $"the runtime refused phase {phase} or severity {severity}");
         }
 
-        string words = Encoding.UTF8.GetString(
-            said, 0, (int)Math.Min(saidLength, (nuint)said.Length));
+        string words = Encoding.UTF8.GetString(said[..(int)Math.Min(length, (nuint)said.Length)]);
 
-        return status == 0
-            ? new AuditOutcome.Kept((AuditKept)kept, words)
-            : new AuditOutcome.Refused(words);
+        return status == XmipStatus.Ok
+            ? new AuditRecordKept(kept, words)
+            : new AuditRecordRefused(words);
     }
 
     /// <summary>
@@ -135,65 +100,39 @@ public sealed class RuntimeAudit
     /// with its sentence.</exception>
     /// <exception cref="IOException">The file is there and could not be
     /// read, with why.</exception>
+    [SuppressMessage("Style", "IDE0072:Add missing cases",
+        Justification = "XmipStatus is extensible: a module may add values.")]
     public AuditRead Read(
         string? directory, IReadOnlyList<KeyValuePair<string, string>> query)
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        List<string> texts = [directory ?? string.Empty];
-
-        foreach ((string key, string value) in query)
-        {
-            texts.Add(key);
-            texts.Add(value);
-        }
-
-        Utf8Pack pack = new(texts);
-        byte[] text = new byte[Room];
-        nuint needed = 0;
-        int status = Ask(pack, texts.Count, text, ref needed);
-
-        if (needed > (nuint)text.Length)
-        {
-            text = new byte[(int)needed];
-            status = Ask(pack, texts.Count, text, ref needed);
-        }
-
-        string said = Encoding.UTF8.GetString(text, 0, (int)Math.Min(needed, (nuint)text.Length));
+        (XmipStatus status, string said) = NativeAnswer.Ask(
+            (Directory: directory ?? string.Empty, Query: Pairs(query)),
+            Page,
+            static (state, into, out length) => RuntimeExports.AuditRead(
+                state.Directory,
+                state.Query,
+                (nuint)state.Query.Length,
+                into,
+                (nuint)into.Length,
+                out length),
+            static (_, status, answer) => (status, Encoding.UTF8.GetString(answer)));
 
         return status switch
         {
-            0 => Answer(said),
-            (int)XmipStatus.Invalid => throw new ArgumentException(said, nameof(query)),
-            (int)XmipStatus.Io => throw new IOException(said),
+            XmipStatus.Ok => Answer(said),
+            XmipStatus.Invalid => throw new ArgumentException(said, nameof(query)),
+            XmipStatus.Io => throw new IOException(said),
             _ => throw new InvalidOperationException(
-                $"the runtime answered an audit read with {(XmipStatus)status}"),
+                $"the runtime answered an audit read with {status}"),
         };
     }
 
-    private int Ask(Utf8Pack pack, int count, byte[] text, ref nuint needed)
+    // Each pair, key then value, as the header lays a list of pairs out.
+    private static string[] Pairs(IEnumerable<KeyValuePair<string, string>> pairs)
     {
-        XmipStr[] strings = new XmipStr[count];
-
-        fixed (byte* data = pack.Bytes)
-        fixed (XmipStr* each = strings)
-        fixed (byte* written = text)
-        fixed (nuint* length = &needed)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                unsafe
-                {
-                    each[i] = pack.Borrow(data, i);
-                }
-            }
-
-            unsafe
-            {
-                return _read(
-                    each[0], each + 1, (nuint)(count - 1), written, (nuint)text.Length, length);
-            }
-        }
+        return [.. pairs.SelectMany(pair => (string[])[pair.Key, pair.Value])];
     }
 
     private static AuditRead Answer(string json)

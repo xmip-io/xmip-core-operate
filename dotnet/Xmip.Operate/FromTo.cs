@@ -1,4 +1,3 @@
-using System.Text.Json;
 
 namespace Xmip.Operate;
 
@@ -51,27 +50,23 @@ public sealed record FromTo(
     public bool Said => Hops.Count > 0;
 
     /// <summary>What section 8 wrote.</summary>
-    public static FromTo Parse(ReadOnlyMemory<byte> json)
+    public static FromTo Parse(ReadOnlySpan<byte> json)
     {
-        using JsonDocument answer = JsonDocument.Parse(json);
-        JsonElement root = answer.RootElement;
-
-        static string Text(JsonElement entry, string name)
-        {
-            return entry.GetProperty(name).GetString() ?? string.Empty;
-        }
+        FromToWire wire = OperateJson.Read(json, OperateJson.Default.FromToWire);
 
         return new FromTo(
-            Text(root, "from"),
-            Text(root, "to"),
+            OperateJson.Text(wire.From),
+            OperateJson.Text(wire.To),
             [
-                .. root.GetProperty("hops").EnumerateArray().Select(hop => new Hop(
-                    Text(hop, "kind"), Text(hop, "name"), Text(hop, "node"),
-                    Text(hop, "transport"))),
+                .. wire.Hops.Select(hop => new Hop(
+                    OperateJson.Text(hop.Kind),
+                    OperateJson.Text(hop.Name),
+                    OperateJson.Text(hop.Node),
+                    OperateJson.Text(hop.Transport))),
             ],
-            Text(root, "unrouted"),
-            Text(root, "line"),
-            Text(root, "path"),
-            root.GetProperty("beneath").GetBoolean());
+            OperateJson.Text(wire.Unrouted),
+            OperateJson.Text(wire.Line),
+            OperateJson.Text(wire.Path),
+            wire.Beneath);
     }
 }

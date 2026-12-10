@@ -1,4 +1,3 @@
-using System.Text.Json;
 
 namespace Xmip.Operate;
 
@@ -56,41 +55,23 @@ public sealed record DeadMessageList(IReadOnlyList<DeadMessageRecord> DeadMessag
     public static DeadMessageList Empty { get; } = new([]);
 
     /// <summary>The list section 15 wrote.</summary>
-    public static DeadMessageList Parse(ReadOnlyMemory<byte> json)
+    public static DeadMessageList Parse(ReadOnlySpan<byte> json)
     {
-        using JsonDocument answer = JsonDocument.Parse(json);
-        JsonElement root = answer.RootElement;
+        DeadMessagesWire wire = OperateJson.Read(json, OperateJson.Default.DeadMessagesWire);
 
-        return new DeadMessageList(
-            [.. root.GetProperty("dead_messages").EnumerateArray().Select(Record)]);
+        return new DeadMessageList([.. wire.DeadMessages.Select(Record)]);
     }
 
-    private static DeadMessageRecord Record(JsonElement entry)
+    private static DeadMessageRecord Record(DeadMessageWire entry)
     {
-        string Text(string name)
-        {
-            return entry.GetProperty(name).GetString() ?? string.Empty;
-        }
-
         return new DeadMessageRecord(
-            Text("node"),
-            Text("message"),
-            entry.GetProperty("sequence").GetUInt64(),
-            Text("location"),
-            Operator.FromNanos(entry.GetProperty("received_unix_nanos").GetInt64()),
-            Pairs(entry.GetProperty("validation")),
-            Pairs(entry.GetProperty("promoted")),
-            Pairs(entry.GetProperty("declines")));
-    }
-
-    // An array of [name, value] pairs, in the order written: the one reader
-    // of the pairs sections 15 and 29 write.
-    internal static KeyValuePair<string, string>[] Pairs(JsonElement pairs)
-    {
-        return
-        [
-            .. pairs.EnumerateArray().Select(pair => new KeyValuePair<string, string>(
-                pair[0].GetString() ?? string.Empty, pair[1].GetString() ?? string.Empty)),
-        ];
+            OperateJson.Text(entry.Node),
+            OperateJson.Text(entry.Message),
+            entry.Sequence,
+            OperateJson.Text(entry.Location),
+            Operator.FromNanos(entry.ReceivedUnixNanos),
+            OperateJson.Pairs(entry.Validation),
+            OperateJson.Pairs(entry.Promoted),
+            OperateJson.Pairs(entry.Declines));
     }
 }

@@ -8,10 +8,10 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class SurfaceArrivalTest : IDisposable
 {
-    private static readonly string Fixture =
+    private static readonly string s_fixture =
         Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip");
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_patience = TimeSpan.FromSeconds(30);
 
     // Made, and the publication's directory two levels beneath it not.
     private readonly TestFolder _place = new("arrival");
@@ -21,8 +21,8 @@ public sealed class SurfaceArrivalTest : IDisposable
     {
         string directory = Path.Combine(_place.Path, "not", "made");
         string path = Path.Combine(directory, "snapshot.xmip");
-        SnapshotOperator surface = new(path);
-        using CancellationTokenSource stop = new(Patience);
+        using SnapshotOperator surface = new(path);
+        using CancellationTokenSource stop = new(s_patience);
         IAsyncEnumerator<SurfaceChange> follow =
             surface.WatchAsync(stop.Token).GetAsyncEnumerator(stop.Token);
 
@@ -34,7 +34,7 @@ public sealed class SurfaceArrivalTest : IDisposable
 
             ValueTask<bool> arrived = follow.MoveNextAsync();
             Directory.CreateDirectory(directory);
-            File.Copy(Fixture, path + ".next");
+            File.Copy(s_fixture, path + ".next");
             File.Move(path + ".next", path);
 
             // The directory's arrival is a change, and the file's another
@@ -47,13 +47,39 @@ public sealed class SurfaceArrivalTest : IDisposable
 
             // And it follows from there, as any watch does.
             ValueTask<bool> next = follow.MoveNextAsync();
-            File.Copy(Fixture, path + ".next");
+            File.Copy(s_fixture, path + ".next");
             File.Move(path + ".next", path, overwrite: true);
             Assert.True(await next);
         }
         finally
         {
             await stop.CancelAsync();
+            await follow.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AWatchStoppedBeforeItsFollowTellsSaysNothingAndThrowsNothing()
+    {
+        // The follow tells once at once, so whether a watch's first step
+        // finds it told is the threads' race and is not asserted; a stop
+        // before the step is not a race. The step comes back to this thread
+        // done, where a blocking wait threw on the stop, and said the change
+        // the surface is at where the follow had told first.
+        using SnapshotOperator surface = new(s_fixture);
+        using CancellationTokenSource stop = new();
+        await stop.CancelAsync();
+        IAsyncEnumerator<SurfaceChange> follow =
+            surface.WatchAsync(stop.Token).GetAsyncEnumerator(stop.Token);
+
+        try
+        {
+            ValueTask<bool> first = follow.MoveNextAsync();
+            Assert.True(first.IsCompleted);
+            Assert.False(await first);
+        }
+        finally
+        {
             await follow.DisposeAsync();
         }
     }

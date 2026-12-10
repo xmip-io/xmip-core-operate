@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using Xmip.Operate;
 
 namespace Xmip.Surface;
 
@@ -10,7 +12,11 @@ namespace Xmip.Surface;
 /// is TOML as the file writes it, and an edit that would leave a node unable
 /// to read its slice is refused in the runtime's words. The header's acts
 /// are Xmip's own and fixed, so the hierarchy is closed: no assembly adds
-/// one, and a switch over it names every act.
+/// one, and a switch over it names every act. Each act sits beside it,
+/// named for what it makes: <see cref="ValueAssignment"/>,
+/// <see cref="ValueRemoval"/>, <see cref="EntryAddition"/>,
+/// <see cref="ElementAddition"/>, <see cref="EntryRemoval"/>,
+/// <see cref="EntryRenaming"/> and <see cref="NodeAddition"/>.
 /// </summary>
 public closed record ClusterEdit
 {
@@ -18,133 +24,25 @@ public closed record ClusterEdit
     public abstract string ToJson();
 
     /// <summary>Make the edit to <paramref name="cluster"/> through the
-    /// runtime. True with the edited text in <paramref name="answer"/>; false
-    /// with the refusal, one sentence.</summary>
-    public bool TryApply(string cluster, out string answer)
+    /// runtime. True with the edited text in <paramref name="edited"/>; false
+    /// with the refusal, one sentence, in <paramref name="refusal"/>.</summary>
+    public bool TryApply(
+        string cluster,
+        [NotNullWhen(true)] out string? edited,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return RuntimeLibrary.Rules.Design.TryEdit(cluster, ToJson(), out answer);
-    }
-
-    /// <summary>Write <paramref name="Value"/>, TOML, at
-    /// <paramref name="Key"/> in the table at <paramref name="Section"/>.</summary>
-    public sealed record Set(
-        IReadOnlyList<string> Section, IReadOnlyList<string> Key, string Value) : ClusterEdit
-    {
-        /// <inheritdoc />
-        public override string ToJson()
+        if (!RuntimeLibrary.TryGetDesign(out RuntimeDesign? design, out refusal))
         {
-            return Json("set", writer =>
-            {
-                Strings(writer, "section", Section);
-                Strings(writer, "key", Key);
-                writer.WriteString("value", Value);
-            });
+            edited = null;
+            return false;
         }
-    }
 
-    /// <summary>Remove the value at <paramref name="Key"/> in the table at
-    /// <paramref name="Section"/>.</summary>
-    public sealed record Remove(IReadOnlyList<string> Section, IReadOnlyList<string> Key)
-        : ClusterEdit
-    {
-        /// <inheritdoc />
-        public override string ToJson()
-        {
-            return Json("remove", writer =>
-            {
-                Strings(writer, "section", Section);
-                Strings(writer, "key", Key);
-            });
-        }
-    }
-
-    /// <summary>Add an entry named <paramref name="Name"/> to the list at
-    /// <paramref name="Section"/>, its last key the list, with
-    /// <paramref name="Values"/>: what the entry must hold to read, which the
-    /// runtime names where it is missing.</summary>
-    public sealed record AddEntry(
-        IReadOnlyList<string> Section, string Name, IReadOnlyList<ArtifactField>? Values = null)
-        : ClusterEdit
-    {
-        /// <inheritdoc />
-        public override string ToJson()
-        {
-            return Json("add-entry", writer =>
-            {
-                Strings(writer, "section", Section);
-                writer.WriteString("name", Name);
-                Fields(writer, Values ?? []);
-            });
-        }
-    }
-
-    /// <summary>Append to the array at <paramref name="Key"/> of the table at
-    /// <paramref name="Section"/> one element of <paramref name="Values"/>,
-    /// each TOML: a Party's identity, say (ADR-0064, amendment
-    /// 2026-10-22).</summary>
-    public sealed record AddElement(
-        IReadOnlyList<string> Section, IReadOnlyList<string> Key,
-        IReadOnlyList<ArtifactField> Values) : ClusterEdit
-    {
-        /// <inheritdoc />
-        public override string ToJson()
-        {
-            return Json("add-element", writer =>
-            {
-                Strings(writer, "section", Section);
-                Strings(writer, "key", Key);
-                Fields(writer, Values);
-            });
-        }
-    }
-
-    /// <summary>Remove the table at <paramref name="Section"/>: an entry of a
-    /// list, or a node. Refused while anything in the file names it, saying
-    /// what does, unless <paramref name="References"/>, which removes what
-    /// names it with it (ADR-0064, amendment 2026-10-13).</summary>
-    public sealed record RemoveEntry(IReadOnlyList<string> Section, bool References = false)
-        : ClusterEdit
-    {
-        /// <inheritdoc />
-        public override string ToJson()
-        {
-            return Json("remove-entry", writer =>
-            {
-                Strings(writer, "section", Section);
-                writer.WriteBoolean("references", References);
-            });
-        }
-    }
-
-    /// <summary>Rename the entry or node at <paramref name="Section"/> to
-    /// <paramref name="Name"/>, and every name in the file that stands for
-    /// it.</summary>
-    public sealed record Rename(IReadOnlyList<string> Section, string Name) : ClusterEdit
-    {
-        /// <inheritdoc />
-        public override string ToJson()
-        {
-            return Json("rename", writer =>
-            {
-                Strings(writer, "section", Section);
-                writer.WriteString("name", Name);
-            });
-        }
-    }
-
-    /// <summary>Declare a node, <c>[nodes.&lt;name&gt;]</c>.</summary>
-    public sealed record AddNode(string Name) : ClusterEdit
-    {
-        /// <inheritdoc />
-        public override string ToJson()
-        {
-            return Json("add-node", writer => writer.WriteString("name", Name));
-        }
+        return design.TryEdit(cluster, ToJson(), out edited, out refusal);
     }
 
     // {"<act>":{...}}, through the one writer (JsonText). Its default encoder
     // is the one the reflection serializer used, so the bytes are the same.
-    private static string Json(string act, Action<Utf8JsonWriter> body)
+    private protected static string Json(string act, Action<Utf8JsonWriter> body)
     {
         return JsonText.Document(writer =>
         {
@@ -154,32 +52,138 @@ public closed record ClusterEdit
         });
     }
 
-    private static void Strings(Utf8JsonWriter writer, string name, IReadOnlyList<string> words)
-    {
-        writer.WriteStartArray(name);
-
-        foreach (string word in words)
-        {
-            writer.WriteStringValue(word);
-        }
-
-        writer.WriteEndArray();
-    }
-
     // "values": [{"key": [...], "value": "..."}], what an entry or an element
     // holds.
-    private static void Fields(Utf8JsonWriter writer, IReadOnlyList<ArtifactField> values)
+    private protected static void Fields(
+        Utf8JsonWriter writer, IReadOnlyList<ArtifactField> values)
     {
         writer.WriteStartArray("values");
 
         foreach (ArtifactField given in values)
         {
             writer.WriteStartObject();
-            Strings(writer, "key", given.Key);
+            writer.WriteStrings("key", given.Key);
             writer.WriteString("value", given.Value);
             writer.WriteEndObject();
         }
 
         writer.WriteEndArray();
+    }
+}
+
+/// <summary>A value written: <paramref name="Value"/>, TOML, at
+/// <paramref name="Key"/> in the table at <paramref name="Section"/>.</summary>
+public sealed record ValueAssignment(
+    IReadOnlyList<string> Section, IReadOnlyList<string> Key, string Value) : ClusterEdit
+{
+    /// <inheritdoc />
+    public override string ToJson()
+    {
+        return Json("set", writer =>
+        {
+            writer.WriteStrings("section", Section);
+            writer.WriteStrings("key", Key);
+            writer.WriteString("value", Value);
+        });
+    }
+}
+
+/// <summary>A value removed: the one at <paramref name="Key"/> in the table at
+/// <paramref name="Section"/>.</summary>
+public sealed record ValueRemoval(IReadOnlyList<string> Section, IReadOnlyList<string> Key)
+    : ClusterEdit
+{
+    /// <inheritdoc />
+    public override string ToJson()
+    {
+        return Json("remove", writer =>
+        {
+            writer.WriteStrings("section", Section);
+            writer.WriteStrings("key", Key);
+        });
+    }
+}
+
+/// <summary>An entry added: one named <paramref name="Name"/> to the list at
+/// <paramref name="Section"/>, its last key the list, with
+/// <paramref name="Values"/>: what the entry must hold to read, which the
+/// runtime names where it is missing.</summary>
+public sealed record EntryAddition(
+    IReadOnlyList<string> Section, string Name, IReadOnlyList<ArtifactField>? Values = null)
+    : ClusterEdit
+{
+    /// <inheritdoc />
+    public override string ToJson()
+    {
+        return Json("add-entry", writer =>
+        {
+            writer.WriteStrings("section", Section);
+            writer.WriteString("name", Name);
+            Fields(writer, Values ?? []);
+        });
+    }
+}
+
+/// <summary>An element appended: to the array at <paramref name="Key"/> of the
+/// table at <paramref name="Section"/>, one element of
+/// <paramref name="Values"/>, each TOML: a Party's identity, say (ADR-0064,
+/// amendment 2026-10-22).</summary>
+public sealed record ElementAddition(
+    IReadOnlyList<string> Section, IReadOnlyList<string> Key,
+    IReadOnlyList<ArtifactField> Values) : ClusterEdit
+{
+    /// <inheritdoc />
+    public override string ToJson()
+    {
+        return Json("add-element", writer =>
+        {
+            writer.WriteStrings("section", Section);
+            writer.WriteStrings("key", Key);
+            Fields(writer, Values);
+        });
+    }
+}
+
+/// <summary>A table removed: the one at <paramref name="Section"/>, an entry
+/// of a list or a node. Refused while anything in the file names it, saying
+/// what does, unless <paramref name="References"/>, which removes what names
+/// it with it (ADR-0064, amendment 2026-10-13).</summary>
+public sealed record EntryRemoval(IReadOnlyList<string> Section, bool References = false)
+    : ClusterEdit
+{
+    /// <inheritdoc />
+    public override string ToJson()
+    {
+        return Json("remove-entry", writer =>
+        {
+            writer.WriteStrings("section", Section);
+            writer.WriteBoolean("references", References);
+        });
+    }
+}
+
+/// <summary>An entry or node renamed: the one at <paramref name="Section"/> to
+/// <paramref name="Name"/>, and every name in the file that stands for
+/// it.</summary>
+public sealed record EntryRenaming(IReadOnlyList<string> Section, string Name) : ClusterEdit
+{
+    /// <inheritdoc />
+    public override string ToJson()
+    {
+        return Json("rename", writer =>
+        {
+            writer.WriteStrings("section", Section);
+            writer.WriteString("name", Name);
+        });
+    }
+}
+
+/// <summary>A node declared, <c>[nodes.&lt;name&gt;]</c>.</summary>
+public sealed record NodeAddition(string Name) : ClusterEdit
+{
+    /// <inheritdoc />
+    public override string ToJson()
+    {
+        return Json("add-node", writer => writer.WriteString("name", Name));
     }
 }

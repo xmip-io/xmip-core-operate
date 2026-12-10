@@ -1,6 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -18,12 +18,12 @@ namespace Xmip.Operate;
 /// <c>observe::Health</c>'s and <c>observe::Standing</c>'s; a counted kind's
 /// word and what a stage counts are <c>observe::Counted</c>'s, and a
 /// published capability record <c>observe::capability</c>'s. The runtime's
-/// library forwards each, and this binds each once for every .NET surface
-/// (ADR-0052 and ADR-0027, amendments 2026-09-24). Section 8, a publication
-/// read by the runtime, is <see cref="Publications"/>; section 9, a
-/// program's audit record, is <see cref="Audit"/>; section 10, the
-/// cluster's <c>cluster.xmip</c> read, edited and sliced, is
-/// <see cref="Design"/>; section 11, Events
+/// library forwards each, and <see cref="RuntimeExports"/> declares each once
+/// for every .NET surface (ADR-0052 and ADR-0027, amendments 2026-09-24).
+/// Section 8, a publication read by the runtime, is
+/// <see cref="Publications"/>; section 9, a program's audit record, is
+/// <see cref="Audit"/>; section 10, the cluster's <c>cluster.xmip</c> read,
+/// edited and sliced, is <see cref="Design"/>; section 11, Events
 /// subscribed, is <see cref="Events"/>; section 12, the technologies the
 /// runtime carries, is <see cref="Catalogue"/>; section 13, a System
 /// Process declared, is <see cref="Processes"/>; section 20, a database's
@@ -38,10 +38,11 @@ namespace Xmip.Operate;
 /// answers is copied out at once; nothing borrowed outlives the call. A
 /// library that is the runtime's remote build, the phone's, carries sections
 /// 7, 8, 9, 17's client, 18, 19's request and 27 only: each node's binding here,
-/// sections 10 to 16, 19's signing, 25 and 26, then throws an
-/// <see cref="InvalidOperationException"/> saying so (<see cref="RemoteBuild"/>).
+/// sections 10 to 16, 20, 21, 25 and 26, is then null and
+/// <see cref="Refusal"/> says why; 17's serving and 19's signing answer false
+/// with the same words (<see cref="RemoteBuild"/>).
 /// </remarks>
-// Every call encodes its strings into stack buffers the encoder then fills;
+// Text a call holds is encoded into stack buffers the encoder then fills;
 // zeroing them first is wasted on a path a board takes thousands of times.
 [SkipLocalsInit]
 public sealed partial class RuntimeRules
@@ -50,131 +51,50 @@ public sealed partial class RuntimeRules
     // stack, because a board compares thousands of records at a time.
     private const int Small = 512;
 
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, int> _contains;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, int> _matches;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, nuint, nuint*, int> _parts;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, XmipStr*, int> _node;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr*, nuint, nuint*, byte*, nuint, nuint*, int> _declared;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _word;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _color;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _healthMeaning;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, int*, int> _named;
-    private readonly delegate* unmanaged[Cdecl]<XmipHealthEntry*, nuint, nuint*, int> _order;
-    private readonly delegate* unmanaged[Cdecl]<int, int*, int> _rolled;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _countedWord;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, int> _countedMeaning;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, int*, int> _stageCounted;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, int> _stagePausable;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, int> _stageLocation;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, int> _stageTitle;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, nuint, nuint*, int> _roleStages;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> _purpose;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, XmipStr*, XmipStr*, nuint, nuint*, XmipStr*, nuint, nuint*,
-        byte*, nuint, nuint*, int>
-        _published;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr*, XmipStr*, nuint, nuint*, byte*, nuint, nuint*, int> _entry;
-
-    // Sections 10 to 16: a node's, null in a remote build (RemoteBuild).
+    // The library, for the words a remote build refuses a section in.
     private readonly nint _library;
 
     private RuntimeRules(nint library, string path)
     {
         Source = path;
-        _contains = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, int>)
-            Export(library, OperateAbi.ScopeContainsEntrypoint);
-        _matches = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, int>)
-            Export(library, OperateAbi.ScopeMatchesEntrypoint);
-        _parts = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, nuint, nuint*, int>)
-            Export(library, OperateAbi.ScopePartsEntrypoint);
-        _node = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, XmipStr*, int>)
-            Export(library, OperateAbi.ScopeNodeEntrypoint);
-        _declared = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr*, nuint, nuint*, byte*, nuint, nuint*, int>)
-            Export(library, OperateAbi.RoleDeclaredEntrypoint);
-        _word = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
-            Export(library, OperateAbi.HealthWordEntrypoint);
-        _color = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
-            Export(library, OperateAbi.HealthColorEntrypoint);
-        _healthMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
-            Export(library, OperateAbi.HealthMeaningEntrypoint);
-        _named = (delegate* unmanaged[Cdecl]<XmipStr, int*, int>)
-            Export(library, OperateAbi.HealthNamedEntrypoint);
-        _order = (delegate* unmanaged[Cdecl]<XmipHealthEntry*, nuint, nuint*, int>)
-            Export(library, OperateAbi.HealthOrderEntrypoint);
-        _rolled = (delegate* unmanaged[Cdecl]<int, int*, int>)
-            Export(library, OperateAbi.HealthRolledEntrypoint);
-        _countedWord = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
-            Export(library, OperateAbi.CountedWordEntrypoint);
-        _countedMeaning = (delegate* unmanaged[Cdecl]<int, XmipStr*, int>)
-            Export(library, OperateAbi.CountedMeaningEntrypoint);
-        _stageCounted = (delegate* unmanaged[Cdecl]<XmipStr, int*, int>)
-            Export(library, OperateAbi.StageCountedEntrypoint);
-        _stagePausable = (delegate* unmanaged[Cdecl]<XmipStr, byte*, int>)
-            Export(library, OperateAbi.StagePausableEntrypoint);
-        _stageLocation = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, int>)
-            Export(library, OperateAbi.StageLocationEntrypoint);
-        _stageTitle = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, int>)
-            Export(library, OperateAbi.StageTitleEntrypoint);
-        _roleStages = (delegate* unmanaged[Cdecl]<XmipStr, XmipStr*, nuint, nuint*, int>)
-            Export(library, OperateAbi.RoleStagesEntrypoint);
-        _purpose = (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)
-            Export(library, OperateAbi.RolePurposeEntrypoint);
-        _published = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr, XmipStr*, XmipStr*, nuint, nuint*, XmipStr*, nuint, nuint*,
-            byte*, nuint, nuint*, int>)
-            Export(library, OperateAbi.CapabilityPublishedEntrypoint);
-        _entry = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr*, XmipStr*, nuint, nuint*, byte*, nuint, nuint*, int>)
-            Export(library, OperateAbi.CapabilityEntryEntrypoint);
-        Publications = new PublicationReader(library);
         _library = library;
-        Audit = new RuntimeAudit(library);
-        Design = Node(library, RuntimeDesign.Entrypoints, () => new RuntimeDesign(library));
-        Events = Node(library, RuntimeEvents.Entrypoints, () => new RuntimeEvents(library));
-        Catalogue = Node(
-            library, RuntimeCatalogue.Entrypoints, () => new RuntimeCatalogue(library));
-        Processes = Node(
-            library, RuntimeProcesses.Entrypoints, () => new RuntimeProcesses(library));
-        EventSubscriptions = Node(
-            library,
-            RuntimeEventSubscriptions.Entrypoints,
-            () => new RuntimeEventSubscriptions(library));
-        Subscriptions = Node(
-            library, RuntimeSubscriptions.Entrypoints, () => new RuntimeSubscriptions(library));
-        DeadMessages = Node(
-            library, RuntimeDeadMessages.Entrypoints, () => new RuntimeDeadMessages(library));
-        Messages = Node(
-            library, RuntimeMessages.Entrypoints, () => new RuntimeMessages(library));
-        Instances = Node(
-            library, RuntimeInstances.Entrypoints, () => new RuntimeInstances(library));
-        Databases = Node(
-            library, RuntimeDatabases.Entrypoints, () => new RuntimeDatabases(library));
-        Reports = Node(library, RuntimeReports.Entrypoints, () => new RuntimeReports(library));
-        Modules = Node(library, RuntimeModules.Entrypoints, () => new RuntimeModules(library));
-        Documents = new RuntimeDocuments(library);
-        ScopeIndexes = new RuntimeScopeIndexes(library);
-        Surfaces = new RuntimeSurfaces(library);
-        Sentences = new RuntimeWords(library);
-        Actions = new RuntimeActions(library);
+        Publications = new PublicationReader();
+        Audit = new RuntimeAudit();
+        Design = Node(library, RuntimeDesign.Entrypoints) ? new RuntimeDesign() : null;
+        Events = Node(library, RuntimeEvents.Entrypoints) ? new RuntimeEvents() : null;
+        Catalogue = Node(library, RuntimeCatalogue.Entrypoints) ? new RuntimeCatalogue() : null;
+        Processes = Node(library, RuntimeProcesses.Entrypoints) ? new RuntimeProcesses() : null;
+        EventSubscriptions = Node(library, RuntimeEventSubscriptions.Entrypoints)
+            ? new RuntimeEventSubscriptions()
+            : null;
+        Subscriptions = Node(library, RuntimeSubscriptions.Entrypoints)
+            ? new RuntimeSubscriptions()
+            : null;
+        DeadMessages = Node(library, RuntimeDeadMessages.Entrypoints)
+            ? new RuntimeDeadMessages()
+            : null;
+        Messages = Node(library, RuntimeMessages.Entrypoints) ? new RuntimeMessages() : null;
+        Instances = Node(library, RuntimeInstances.Entrypoints) ? new RuntimeInstances() : null;
+        Databases = Node(library, RuntimeDatabases.Entrypoints) ? new RuntimeDatabases() : null;
+        Reports = Node(library, RuntimeReports.Entrypoints) ? new RuntimeReports() : null;
+        Modules = Node(library, RuntimeModules.Entrypoints) ? new RuntimeModules() : null;
+        Documents = new RuntimeDocuments();
+        ScopeIndexes = new RuntimeScopeIndexes();
+        Surfaces = new RuntimeSurfaces();
+        Sentences = new RuntimeWords();
+        Actions = new RuntimeActions();
         SecurityRoles = new RuntimeSecurityRoles(library);
-        RuntimeSecurityRoles callers = SecurityRoles;
-        Hosting = Node(
-            library,
-            RuntimeSecureSurface.Entrypoints,
-            () => new RuntimeSecureSurface(library, callers));
+        Hosting = Node(library, RuntimeSecureSurface.Entrypoints)
+            ? new RuntimeSecureSurface(SecurityRoles)
+            : null;
         Remotes = new RuntimeRemotes(library);
         Certificates = new RuntimeCertificates(library);
-
-        delegate* unmanaged[Cdecl]<XmipStr*, nuint, nuint*, int> words =
-            (delegate* unmanaged[Cdecl]<XmipStr*, nuint, nuint*, int>)
-            Export(library, OperateAbi.StageWordsEntrypoint);
-        StageWords = Words(words);
-        words = (delegate* unmanaged[Cdecl]<XmipStr*, nuint, nuint*, int>)
-            Export(library, OperateAbi.RoleWordsEntrypoint);
-        RoleWords = Words(words);
+        StageWords = Words(
+            static (_, words, out needed) =>
+                RuntimeExports.StageWords(words, (nuint)words.Length, out needed));
+        RoleWords = Words(
+            static (_, words, out needed) =>
+                RuntimeExports.RoleWords(words, (nuint)words.Length, out needed));
     }
 
     /// <summary>The library these rules were loaded from.</summary>
@@ -191,10 +111,11 @@ public sealed partial class RuntimeRules
     public IReadOnlyList<string> RoleWords { get; }
 
     /// <summary>Section 7's, section 8's, section 9's, section 17's client,
-    /// section 18's, section 19's request and section 27's symbols, each of which a runtime
-    /// must export, its remote build too. Sections 10 to 16, section 17's
-    /// serve side, section 19's signing and sections 25 and 26 are a node's, bound
-    /// where the library exports them (<see cref="RemoteBuild"/>).</summary>
+    /// section 18's, section 19's request and section 27's symbols, each of
+    /// which a runtime must export, its remote build too. Sections 10 to 16,
+    /// section 17's serve side, section 19's signing and sections 25 and 26
+    /// are a node's, bound where the library exports them
+    /// (<see cref="RemoteBuild"/>).</summary>
     public static IReadOnlyList<string> Entrypoints { get; } =
     [
         OperateAbi.HealthRolledEntrypoint,
@@ -231,74 +152,65 @@ public sealed partial class RuntimeRules
         OperateAbi.HealthOrderEntrypoint,
     ];
 
-    /// <summary>Load the runtime's library and bind section 7. Null, with the
-    /// reason, when there is none, it does not load, or it lacks one of
+    /// <summary>Load the runtime's library and bind section 7 in
+    /// <paramref name="rules"/>; or false with why in
+    /// <paramref name="reason"/>: there is none, it does not load, this
+    /// process calls another, or it lacks one of
     /// <see cref="Entrypoints"/>.</summary>
-    public static RuntimeRules? Load(string path, out string reason)
+    public static bool TryLoad(
+        string path,
+        [NotNullWhen(true)] out RuntimeRules? rules,
+        [NotNullWhen(false)] out string? reason)
     {
+        rules = null;
+
         if (!NativeRuntime.TryLoad(path, out nint library, out reason))
         {
-            return null;
+            return false;
         }
 
         foreach (string entrypoint in Entrypoints)
         {
             if (!NativeLibrary.TryGetExport(library, entrypoint, out _))
             {
-                NativeRuntime.Free(library);
                 reason = $"{path} does not export {entrypoint}";
-                return null;
+                return false;
             }
         }
 
-        return new RuntimeRules(library, path);
+        rules = new RuntimeRules(library, path);
+        return true;
     }
 
-    private static string[] Read(XmipStr* words, nuint count)
-    {
-        string[] read = new string[checked((int)count)];
-
-        for (int at = 0; at < read.Length; at++)
-        {
-            unsafe
-            {
-                read[at] = words[at].Read();
-            }
-        }
-
-        return read;
-    }
-
-    // A refusal longer than the buffer is cut at it: every refusal names a few
-    // words and the stage words, far short of it.
-    private static string Sentence(byte* said, nuint length)
+    // Copied out of borrows that are the library's static words or bytes the
+    // caller still holds.
+    private static string[] Read(ReadOnlySpan<XmipStr> words)
     {
         unsafe
         {
-            return Encoding.UTF8.GetString(said, (int)Math.Min(length, Small));
+            return PublicationEntries.Words(words);
         }
     }
 
-    private static nint Export(nint library, string entrypoint)
+    // The stage words and the role words, read once as the library loads.
+    private static string[] Words(NativeAnswer.Asking<byte, XmipStr> words)
     {
-        return NativeLibrary.GetExport(library, entrypoint);
+        return NativeAnswer.Ask<byte, XmipStr, string[]>(
+            0, Deep, words, static (_, status, found) => Check(status) ? Read(found) : []);
     }
 
     // A node's binding, where the library exports all of it; a remote build
     // leaves it out, and its property refuses in words (RemoteBuild).
-    private static T? Node<T>(nint library, IReadOnlyList<string> entrypoints, Func<T> bind)
-        where T : class
+    private static bool Node(nint library, IReadOnlyList<string> entrypoints)
     {
-        return RemoteBuild.Carries(library, entrypoints) ? bind() : null;
+        return RemoteBuild.Carries(library, entrypoints);
     }
 
-    // Any other status is a runtime breaking section 7's promise, not an answer.
-    private static void Check(int status)
-    {
-        if (status != 0)
-        {
-            throw new InvalidOperationException(
-                $"the runtime answered a section 7 rule with {(XmipStatus)status}");
-        }
-    }
+    // Any other status is a runtime breaking section 7's promise, not an
+    // answer. True, so a reader can say Check(status) ? read : none.
+    private static bool Check(XmipStatus status) =>
+        status == XmipStatus.Ok
+            ? true
+            : throw new InvalidOperationException(
+                $"the runtime answered a section 7 rule with {status}");
 }

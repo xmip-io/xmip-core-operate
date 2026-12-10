@@ -1,6 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
 
@@ -25,13 +25,21 @@ public static class ReportCatalog
     /// <exception cref="InvalidOperationException">The runtime is not loaded,
     /// is a remote build, or answered with a refusal, in its words.</exception>
     public static ReportListing List(ProgramAudit audit) =>
-        List(RuntimeLibrary.Rules.Reports, audit);
+        TryList(Reports(), audit, out ReportListing? listing, out string? refusal)
+            ? listing
+            : throw new InvalidOperationException(refusal);
 
     /// <summary><see cref="List(ProgramAudit)"/> through
-    /// <paramref name="reports"/>.</summary>
-    public static ReportListing List(RuntimeReports reports, ProgramAudit audit)
+    /// <paramref name="reports"/>: true with the <paramref name="listing"/>;
+    /// or false with the runtime's refusal, in its words, in
+    /// <paramref name="refusal"/>.</summary>
+    public static bool TryList(
+        RuntimeReports reports,
+        ProgramAudit audit,
+        [NotNullWhen(true)] out ReportListing? listing,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return Asked(reports, audit, null);
+        return TryAsked(reports, audit, null, out listing, out refusal);
     }
 
     /// <summary>The one Report named <paramref name="report"/>, exactly as
@@ -40,30 +48,60 @@ public static class ReportCatalog
     /// is a remote build, or refused, in its words: a name that is none is
     /// refused naming those there are.</exception>
     public static ReportListing Named(ProgramAudit audit, string report) =>
-        Named(RuntimeLibrary.Rules.Reports, audit, report);
+        TryNamed(Reports(), audit, report, out ReportListing? listing, out string? refusal)
+            ? listing
+            : throw new InvalidOperationException(refusal);
 
     /// <summary><see cref="Named(ProgramAudit, string)"/> through
-    /// <paramref name="reports"/>.</summary>
-    public static ReportListing Named(RuntimeReports reports, ProgramAudit audit, string report)
+    /// <paramref name="reports"/>: true with the <paramref name="listing"/>;
+    /// or false with the runtime's refusal in <paramref name="refusal"/>, a
+    /// name that is none refused naming those there are.</summary>
+    public static bool TryNamed(
+        RuntimeReports reports,
+        ProgramAudit audit,
+        string report,
+        [NotNullWhen(true)] out ReportListing? listing,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(report);
 
-        return Asked(reports, audit, report);
+        return TryAsked(reports, audit, report, out listing, out refusal);
     }
 
-    private static ReportListing Asked(RuntimeReports reports, ProgramAudit audit, string? report)
+    // The runtime's section 25, which a remote build does not carry.
+    private static RuntimeReports Reports()
+    {
+        return RuntimeLibrary.Section(static rules => rules.Reports, RuntimeReports.Entrypoints);
+    }
+
+    private static bool TryAsked(
+        RuntimeReports reports,
+        ProgramAudit audit,
+        string? report,
+        [NotNullWhen(true)] out ReportListing? listing,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(reports);
         ArgumentNullException.ThrowIfNull(audit);
 
-        JsonObject arguments = new() { ["directory"] = audit.Directory ?? string.Empty };
-
-        if (report is not null)
+        string arguments = JsonText.Document(writer =>
         {
-            arguments["report"] = report;
+            writer.WriteString("directory", audit.Directory ?? string.Empty);
+
+            if (report is not null)
+            {
+                writer.WriteString("report", report);
+            }
+        });
+
+        if (!reports.TryAsk("list", arguments, out string? answer, out refusal))
+        {
+            listing = null;
+            return false;
         }
 
-        return Listed(reports.Ask("list", arguments.ToJsonString()));
+        listing = Listed(answer);
+        return true;
     }
 
     /// <summary>The Report <paramref name="probe"/> names opened: it reads
@@ -74,45 +112,58 @@ public static class ReportCatalog
     /// loaded, is a remote build, or did not answer: its sentence, opening
     /// REFUSED or FAILED.</exception>
     public static ReportProbed Open(ReportProbe probe, ProgramAudit audit) =>
-        Open(RuntimeLibrary.Rules.Reports, probe, audit);
+        TryOpen(Reports(), probe, audit, out ReportProbed? probed, out string? refusal)
+            ? probed
+            : throw new InvalidOperationException(refusal);
 
     /// <summary><see cref="Open(ReportProbe, ProgramAudit)"/> through
-    /// <paramref name="reports"/>.</summary>
-    public static ReportProbed Open(RuntimeReports reports, ReportProbe probe, ProgramAudit audit)
+    /// <paramref name="reports"/>: true with what it found in
+    /// <paramref name="probed"/>; or false with the runtime's sentence,
+    /// opening REFUSED or FAILED, in <paramref name="refusal"/>.</summary>
+    public static bool TryOpen(
+        RuntimeReports reports,
+        ReportProbe probe,
+        ProgramAudit audit,
+        [NotNullWhen(true)] out ReportProbed? probed,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(reports);
         ArgumentNullException.ThrowIfNull(probe);
         ArgumentNullException.ThrowIfNull(audit);
 
-        JsonObject arguments = new()
+        string arguments = JsonText.Document(writer =>
         {
-            ["report"] = probe.Report,
-            ["configuration"] = probe.Configuration,
-            ["program"] = audit.Program,
-            ["directory"] = audit.Directory ?? string.Empty,
-        };
+            writer.WriteString("report", probe.Report);
+            writer.WriteString("configuration", probe.Configuration);
+            writer.WriteString("program", audit.Program);
+            writer.WriteString("directory", audit.Directory ?? string.Empty);
+            Given(writer, "parameter", probe.Parameter);
+            Given(writer, "row", probe.Row);
+            Given(writer, "node", probe.Node);
+        });
 
-        Given(arguments, "parameter", probe.Parameter);
-        Given(arguments, "row", probe.Row);
-        Given(arguments, "node", probe.Node);
+        if (!reports.TryAsk("open", arguments, out string? answer, out refusal))
+        {
+            probed = null;
+            return false;
+        }
 
-        return Probed(reports.Ask("open", arguments.ToJsonString()));
+        probed = Probed(answer);
+        return true;
     }
 
     /// <summary>The runtime's list, <paramref name="answer"/>, read.</summary>
     public static ReportListing Listed(string answer)
     {
-        using JsonDocument document = JsonDocument.Parse(answer);
-        JsonElement root = document.RootElement;
-        ReportKindWords[] kinds = All(root.GetProperty("kinds").EnumerateArray().Select(
-            kind => new ReportKindWords(
-                (ReportKind)kind.GetProperty("kind").GetInt32(), Text(kind, "word"),
-                Text(kind, "name"), Text(kind, "meaning"))));
+        ListingAnswer? root = JsonSerializer.Deserialize(answer, SurfaceJson.Default.ListingAnswer);
+        ReportKindWords[] kinds = All((root?.Kinds ?? []).Select(kind => new ReportKindWords(
+            (ReportKind)kind.Kind, kind.Word ?? string.Empty, kind.Name ?? string.Empty,
+            kind.Meaning ?? string.Empty)));
 
         return new ReportListing(
             kinds,
-            All(root.GetProperty("reports").EnumerateArray().Select(entry => Entry(entry, kinds))),
-            Optional(root, "unread"),
+            All((root?.Reports ?? []).Select(entry => Entry(entry, kinds))),
+            root?.Unread,
             answer);
     }
 
@@ -120,66 +171,85 @@ public static class ReportCatalog
     /// read: what it holds, and nothing it does not.</summary>
     public static ReportProbed Probed(string answer)
     {
-        using JsonDocument document = JsonDocument.Parse(answer);
-        JsonElement root = document.RootElement;
+        OpenAnswer? root = JsonSerializer.Deserialize(answer, SurfaceJson.Default.OpenAnswer);
 
         return new ReportProbed(
-            Text(root, "report"),
-            Optional(root, "parameter"),
-            Text(root, "title"),
-            Text(root, "node"),
-            Text(root, "row"),
-            Text(root, "detail"),
-            Text(root, "done"),
-            Number(root, "took_ms") ?? 0,
-            All(Each(root, "tally").Select(count => new ReportCount(
-                Text(count, "state"), (int)(Number(count, "count") ?? 0)))),
-            All(Each(root, "rows").Select(row => new ReportRow(
-                Text(row, "name"), Text(row, "detail"), Text(row, "state")))),
-            root.TryGetProperty("full", out JsonElement one) ? Full(one) : null,
+            root?.Report ?? string.Empty,
+            root?.Parameter,
+            root?.Title ?? string.Empty,
+            root?.Node ?? string.Empty,
+            root?.Row ?? string.Empty,
+            root?.Detail ?? string.Empty,
+            root?.Done ?? string.Empty,
+            root?.TookMs ?? 0,
+            All((root?.Tally ?? []).Select(count =>
+                new ReportCount(count.State ?? string.Empty, (int)(count.Count ?? 0)))),
+            All((root?.Rows ?? []).Select(row => new ReportRow(
+                row.Name ?? string.Empty, row.Detail ?? string.Empty,
+                row.State ?? string.Empty))),
+            root?.Full is { } one ? Full(one) : null,
             answer);
     }
 
-    private static ReportEntry Entry(JsonElement entry, IReadOnlyList<ReportKindWords> kinds)
+    private static ReportEntry Entry(ReportAnswer entry, IReadOnlyList<ReportKindWords> kinds)
     {
-        ReportKind kind = (ReportKind)entry.GetProperty("kind").GetInt32();
-        ReportParameter? parameter = entry.TryGetProperty("parameter", out JsonElement taken)
-            ? new ReportParameter(Text(taken, "name"), Strings(taken, "choices"))
+        ReportKind kind = (ReportKind)entry.Kind;
+        ReportParameter? parameter = entry.Parameter is { } taken
+            ? new ReportParameter(taken.Name ?? string.Empty, SurfaceJson.Words(taken.Choices))
             : null;
 
         return new ReportEntry(
-            Text(entry, "name"),
-            Text(entry, "covers"),
+            entry.Name ?? string.Empty,
+            entry.Covers ?? string.Empty,
             kind,
             kinds.FirstOrDefault(words => words.Kind == kind)
                 ?? throw new InvalidOperationException(
                     $"the runtime listed a Report of kind {(int)kind}, which it did not word"),
-            entry.GetProperty("available").GetBoolean(),
-            Optional(entry, "expect"),
-            Optional(entry, "read_by"),
+            entry.Available,
+            entry.Expect,
+            entry.ReadBy,
             parameter,
-            Optional(entry, "row"),
-            Strings(entry, "levels"),
-            Number(entry, "took_ms"),
-            Optional(entry, "probed_at") is { } at
-                ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture)
+            entry.Row,
+            SurfaceJson.Words(entry.Levels),
+            entry.TookMs,
+            DateTimeOffset.TryParse(
+                entry.ProbedAt, CultureInfo.InvariantCulture, out DateTimeOffset at)
+                ? at
                 : null);
     }
 
-    private static ReportFull Full(JsonElement one)
+    private static ReportFull Full(FullAnswer one)
     {
         return new ReportFull(
-            Text(one, "name"),
-            Text(one, "detail"),
-            Text(one, "state"),
-            Text(one, "says"),
-            All(Each(one, "behind").Select(behind => new ReportBehind(
-                Text(behind, "kind"),
-                All(behind.EnumerateObject()
-                    .Where(field => field.Name != "kind")
-                    .Select(field => KeyValuePair.Create(field.Name, field.Value.ToString())))))),
-            All(Each(one, "actions").Select(action => new ReportAction(
-                Text(action, "kind"), Optional(action, "setting"), Text(action, "says")))));
+            one.Name ?? string.Empty,
+            one.Detail ?? string.Empty,
+            one.State ?? string.Empty,
+            one.Says ?? string.Empty,
+            All((one.Behind ?? []).Select(Behind)),
+            All((one.Actions ?? []).Select(action => new ReportAction(
+                action.Kind ?? string.Empty, action.Setting, action.Says ?? string.Empty))));
+    }
+
+    // One thing behind a finding: its kind, and every other member the
+    // runtime said of it in its order, each as its text — what the members
+    // are is the Report's, so they are read as they come.
+    private static ReportBehind Behind(JsonElement behind)
+    {
+        if (behind.ValueKind != JsonValueKind.Object)
+        {
+            return new ReportBehind(string.Empty, []);
+        }
+
+        string kind = behind.TryGetProperty("kind", out JsonElement said)
+            && said.ValueKind == JsonValueKind.String
+                ? said.GetString() ?? string.Empty
+                : string.Empty;
+
+        return new ReportBehind(
+            kind,
+            All(behind.EnumerateObject()
+                .Where(field => field.Name != "kind")
+                .Select(field => KeyValuePair.Create(field.Name, field.Value.ToString()))));
     }
 
     // Every one, as an array: a list PowerShell indexes, as a collection
@@ -190,67 +260,61 @@ public static class ReportCatalog
     }
 
     // An optional member, there only where it was given.
-    private static void Given(JsonObject arguments, string name, string? value)
+    private static void Given(Utf8JsonWriter writer, string name, string? value)
     {
         if (!string.IsNullOrWhiteSpace(value))
         {
-            arguments[name] = value;
+            writer.WriteString(name, value);
         }
     }
 
-    private static IEnumerable<JsonElement> Each(JsonElement element, string name)
-    {
-        return element.TryGetProperty(name, out JsonElement many)
-            && many.ValueKind == JsonValueKind.Array
-            ? many.EnumerateArray()
-            : [];
-    }
+    // Section 25's list as it crosses, read by Listed alone.
+    internal sealed record ListingAnswer(
+        KindAnswer[]? Kinds, ReportAnswer[]? Reports, string? Unread);
 
-    private static string[] Strings(JsonElement element, string name)
-    {
-        return All(Each(element, name).Select(each => each.GetString() ?? string.Empty));
-    }
+    internal sealed record KindAnswer(int Kind, string? Word, string? Name, string? Meaning);
 
-    private static string Text(JsonElement element, string name)
-    {
-        return Optional(element, name) ?? string.Empty;
-    }
+    internal sealed record ReportAnswer(
+        string? Name,
+        string? Covers,
+        int Kind,
+        bool Available,
+        string? Expect,
+        string? ReadBy,
+        ParameterAnswer? Parameter,
+        string? Row,
+        string?[]? Levels,
+        long? TookMs,
+        string? ProbedAt);
 
-    private static string? Optional(JsonElement element, string name)
-    {
-        return element.ValueKind == JsonValueKind.Object
-            && element.TryGetProperty(name, out JsonElement value)
-            && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-    }
+    internal sealed record ParameterAnswer(string? Name, string?[]? Choices);
 
-    private static long? Number(JsonElement element, string name)
-    {
-        return element.ValueKind == JsonValueKind.Object
-            && element.TryGetProperty(name, out JsonElement value)
-            && value.ValueKind == JsonValueKind.Number
-            && value.TryGetInt64(out long number)
-            ? number
-            : null;
-    }
-}
+    // Section 25's answer to an open, read by Probed alone; what is behind
+    // a finding stays as the runtime wrote it (Behind).
+    internal sealed record OpenAnswer(
+        string? Report,
+        string? Parameter,
+        string? Title,
+        string? Node,
+        string? Row,
+        string? Detail,
+        string? Done,
+        long? TookMs,
+        CountAnswer[]? Tally,
+        RowAnswer[]? Rows,
+        FullAnswer? Full);
 
-/// <summary>What a Report is opened for: the <paramref name="Report"/>
-/// named, and the <paramref name="Configuration"/> it reads or its Quest
-/// probes, by path — a node's configuration, or a cluster's
-/// <c>cluster.xmip</c> with the <see cref="Node"/> it is sliced for, told
-/// apart by the runtime by what the file holds.</summary>
-public sealed record ReportProbe(string Report, string Configuration)
-{
-    /// <summary>The choice of the Report's parameter: <c>GDPR</c>.</summary>
-    public string? Parameter { get; init; }
+    internal sealed record CountAnswer(string? State, long? Count);
 
-    /// <summary>The row of its second level to open in full: a
-    /// requirement, a Party.</summary>
-    public string? Row { get; init; }
+    internal sealed record RowAnswer(string? Name, string? Detail, string? State);
 
-    /// <summary>The node a cluster's <c>cluster.xmip</c> is sliced
-    /// for.</summary>
-    public string? Node { get; init; }
+    internal sealed record FullAnswer(
+        string? Name,
+        string? Detail,
+        string? State,
+        string? Says,
+        JsonElement[]? Behind,
+        ActionAnswer[]? Actions);
+
+    internal sealed record ActionAnswer(string? Kind, string? Setting, string? Says);
 }

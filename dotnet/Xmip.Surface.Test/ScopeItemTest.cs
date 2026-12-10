@@ -12,31 +12,31 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ScopeItemTest
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 11, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_now = new(2026, 9, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly TestCluster Test = TestCluster.Read();
+    private static readonly TestCluster s_test = TestCluster.Read();
 
     // Three nodes of the test cluster as scopes; the sending one is stressed.
-    private static readonly string Nodes = $"{Test.Scope}/node";
-    private static readonly string Receiving = $"{Nodes}/{Test.WithRole("receiving")}";
-    private static readonly string Processing = $"{Nodes}/{Test.WithRole("work-processing")}";
-    private static readonly string Sending = $"{Nodes}/{Test.WithRole("sending")}";
+    private static readonly string s_nodes = $"{s_test.Scope}/node";
+    private static readonly string s_receiving = $"{s_nodes}/{s_test.WithRole("receiving")}";
+    private static readonly string s_processing = $"{s_nodes}/{s_test.WithRole("work-processing")}";
+    private static readonly string s_sending = $"{s_nodes}/{s_test.WithRole("sending")}";
 
     private static Published Cluster()
     {
         return new Published(
-            new($"{Receiving}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Processing}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Sending}/receive/file", HealthState.Stressed, 55, "slow", Now));
+            new($"{s_receiving}/receive/tcp", HealthState.Fine, 0, "", s_now),
+            new($"{s_processing}/receive/tcp", HealthState.Fine, 0, "", s_now),
+            new($"{s_sending}/receive/file", HealthState.Stressed, 55, "slow", s_now));
     }
 
     [Fact]
     public void AScopeWithNothingAtItDoesNotExist()
     {
         IOperatorSurface surface = Cluster();
-        string absent = $"{Receiving}-absent";
+        string absent = $"{s_receiving}-absent";
 
-        Assert.True(surface.Describe(Receiving).Exists);
+        Assert.True(surface.Describe(s_receiving).Exists);
         Assert.False(surface.Describe(absent).Exists);
         Assert.Empty(ScopeItem.Selected(surface, ScopeSelection.Exactly(absent)));
     }
@@ -45,13 +45,13 @@ public sealed class ScopeItemTest
     public void AWildcardsRowsComeWorstFirst()
     {
         IOperatorSurface surface = Cluster();
-        ScopeSelection chosen = ScopeSelection.Of(surface, $"{Nodes}/*", out _)!;
+        ScopeSelection chosen = ScopeSelection.Of(surface, $"{s_nodes}/*", out _)!;
 
         IReadOnlyList<ScopeItem> rows = ScopeItem.Selected(surface, chosen);
 
         // The worst first, then the equals by scope.
         Assert.Equal(
-            [Sending, .. new[] { Receiving, Processing }.Order(StringComparer.Ordinal)],
+            [s_sending, .. new[] { s_receiving, s_processing }.Order(StringComparer.Ordinal)],
             rows.Select(row => row.Scope));
     }
 
@@ -64,20 +64,20 @@ public sealed class ScopeItemTest
     {
         IOperatorSurface surface = new Published(
             new(
-                $"{Receiving}/capability", HealthState.Fine, 0,
-                "declares receiving; Node capabilities online; x", Now),
-            new($"{Receiving}/receive/tcp", HealthState.Fine, 0, "", Now),
-            new($"{Processing}/receive/tcp", HealthState.Fine, 0, "", Now));
+                $"{s_receiving}/capability", HealthState.Fine, 0,
+                "declares receiving; Node capabilities online; x", s_now),
+            new($"{s_receiving}/receive/tcp", HealthState.Fine, 0, "", s_now),
+            new($"{s_processing}/receive/tcp", HealthState.Fine, 0, "", s_now));
 
-        string purpose = surface.Describe(Receiving).Purpose;
+        string purpose = surface.Describe(s_receiving).Purpose;
 
         Assert.Equal(English.Purpose("receiving"), purpose);
         Assert.StartsWith("receiving: ", purpose, StringComparison.Ordinal);
         Assert.Equal(
-            purpose, surface.Children(Nodes).Single(row => row.Scope == Receiving).Purpose);
-        Assert.Empty(surface.Describe(Processing).Purpose);
-        Assert.Empty(surface.Describe($"{Receiving}/receive").Purpose);
-        Assert.Empty(surface.Describe(Test.Scope).Purpose);
+            purpose, surface.Children(s_nodes).Single(row => row.Scope == s_receiving).Purpose);
+        Assert.Empty(surface.Describe(s_processing).Purpose);
+        Assert.Empty(surface.Describe($"{s_receiving}/receive").Purpose);
+        Assert.Empty(surface.Describe(s_test.Scope).Purpose);
     }
 
     [Fact]

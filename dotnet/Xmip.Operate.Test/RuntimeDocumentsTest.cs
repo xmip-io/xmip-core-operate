@@ -18,7 +18,10 @@ public sealed class RuntimeDocumentsTest
     [Fact]
     public void ADocumentComesBackAsTheHeadersJson()
     {
-        Assert.True(RuntimeRulesTest.Rules.Documents.TryRead(Document, out string answer), answer);
+        Assert.True(
+            RuntimeRulesTest.Rules.Documents.TryRead(
+                Document, out string? answer, out string? refusal),
+            refusal);
 
         using JsonDocument read = JsonDocument.Parse(answer);
 
@@ -29,12 +32,15 @@ public sealed class RuntimeDocumentsTest
     [Fact]
     public void JsonIsWrittenAsTomlThatReadsBack()
     {
-        const string json = """{"top":{"word":"said"},"outer":{"inner":{"flag":true}}}""";
+        const string Json = """{"top":{"word":"said"},"outer":{"inner":{"flag":true}}}""";
 
-        Assert.True(RuntimeRulesTest.Rules.Documents.TryWrite(json, out string text), text);
+        Assert.True(
+            RuntimeRulesTest.Rules.Documents.TryWrite(Json, out string? text, out string? refusal),
+            refusal);
         Assert.Contains("[outer.inner]", text, StringComparison.Ordinal);
-        Assert.True(RuntimeRulesTest.Rules.Documents.TryRead(text, out string back), back);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(back)), back);
+        Assert.True(
+            RuntimeRulesTest.Rules.Documents.TryRead(text, out string? back, out refusal), refusal);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Json), JsonNode.Parse(back)), back);
     }
 
     [Fact]
@@ -42,8 +48,13 @@ public sealed class RuntimeDocumentsTest
     {
         Assert.True(
             RuntimeRulesTest.Rules.Documents.TrySet(
-                Document, ["Xmip"], "Surface", JsonValue.Create("remote"), out string set),
-            set);
+                Document,
+                ["Xmip"],
+                "Surface",
+                JsonValue.Create("remote"),
+                out string? set,
+                out string? refusal),
+            refusal);
 
         Assert.Equal(Document.Replace("local", "remote", StringComparison.Ordinal), set);
     }
@@ -51,7 +62,8 @@ public sealed class RuntimeDocumentsTest
     [Fact]
     public void TextThatIsNotTomlIsRefusedInTheReadersWords()
     {
-        Assert.False(RuntimeRulesTest.Rules.Documents.TryRead("[Xmip", out string refusal));
+        Assert.False(
+            RuntimeRulesTest.Rules.Documents.TryRead("[Xmip", out _, out string? refusal));
         Assert.StartsWith("configuration parse failed", refusal, StringComparison.Ordinal);
     }
 }

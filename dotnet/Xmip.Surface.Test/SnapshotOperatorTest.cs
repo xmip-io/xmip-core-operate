@@ -10,28 +10,28 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class SnapshotOperatorTest
 {
-    private static readonly string Fixture =
+    private static readonly string s_fixture =
         Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip");
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The fixture's nodes, beneath the root, by what each declares.
-    private static readonly string Receiver = ScopeTree.Root + Cluster.WithRole("receiving");
-    private static readonly string Sender = ScopeTree.Root + Cluster.WithRole("sending");
+    private static readonly string s_receiver = ScopeTree.Root + s_cluster.WithRole("receiving");
+    private static readonly string s_sender = ScopeTree.Root + s_cluster.WithRole("sending");
 
     [Fact]
     public void ANewPublicationIsReadAndAnUnchangedOneIsNotParsedAgain()
     {
         using TestFolder folder = new("snapshot");
         string copy = folder.Inside("snapshot.xmip");
-        File.Copy(Fixture, copy);
-        SnapshotOperator surface = new(copy);
+        File.Copy(s_fixture, copy);
+        using SnapshotOperator surface = new(copy);
 
         IReadOnlyList<HealthRecord> first = surface.Health(ScopeTree.Root);
         IReadOnlyList<HealthRecord> again = surface.Health(ScopeTree.Root);
         Assert.Equal(first.Count, again.Count);
 
-        File.WriteAllText(copy, $"node = \"{Receiver}\"\n");
+        File.WriteAllText(copy, $"node = \"{s_receiver}\"\n");
         File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddSeconds(5));
 
         Assert.Empty(surface.Health(ScopeTree.Root));
@@ -56,8 +56,8 @@ public sealed class SnapshotOperatorTest
 
         using TestFolder folder = new("snapshot");
         string copy = folder.Inside("snapshot.xmip");
-        File.Copy(Fixture, copy);
-        SnapshotOperator surface = new(copy);
+        File.Copy(s_fixture, copy);
+        using SnapshotOperator surface = new(copy);
         int before = surface.Health(ScopeTree.Root).Count;
 
         using (FileStream held = new(copy, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -66,7 +66,7 @@ public sealed class SnapshotOperatorTest
             Assert.Equal(before, surface.Health(ScopeTree.Root).Count);
         }
 
-        File.WriteAllText(copy, $"node = \"{Receiver}\"\n");
+        File.WriteAllText(copy, $"node = \"{s_receiver}\"\n");
         File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddSeconds(5));
         Assert.Empty(surface.Health(ScopeTree.Root));
     }
@@ -74,15 +74,15 @@ public sealed class SnapshotOperatorTest
     [Fact]
     public void ReadsEveryRecordWorstFirst()
     {
-        SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
 
         IReadOnlyList<HealthRecord> all = surface.Health(ScopeTree.Root);
 
         Assert.Equal(5, all.Count);
-        Assert.Equal($"{Receiver}/receive/party", all[0].Scope);
+        Assert.Equal($"{s_receiver}/receive/party", all[0].Scope);
         Assert.Equal(HealthState.Done, all[0].State);
         Assert.Equal(95, all[0].Severity);
-        Assert.Equal("connection refused by party-x (10.0.4.21:22)", all[0].Evidence);
+        Assert.Equal("connection refused by party-x (192.0.2.21:22)", all[0].Evidence);
         Assert.Equal(HealthState.Stressed, all[1].State);
         Assert.Equal(HealthState.Paused, all[2].State);
         Assert.Equal(HealthState.Fine, all[3].State);
@@ -95,22 +95,21 @@ public sealed class SnapshotOperatorTest
         // receiving and the sending one: a drill that started at the
         // work processing node would start on nothing.
         using TestFolder folder = new("no-such-snapshot");
-        Assert.Equal(ScopeTree.Root, new SnapshotOperator(Fixture).Root());
-        Assert.Equal(
-            Cluster.Scope,
-            new SnapshotOperator(Path.Combine(AppContext.BaseDirectory, "Fixture", "cluster.xmip"))
-                .Root());
-        Assert.Equal(
-            ScopeTree.Root,
-            new SnapshotOperator(folder.Inside("no-such-snapshot.xmip")).Root());
+        using SnapshotOperator node = new(s_fixture);
+        using SnapshotOperator cluster =
+            new(Path.Combine(AppContext.BaseDirectory, "Fixture", "cluster.xmip"));
+        using SnapshotOperator none = new(folder.Inside("no-such-snapshot.xmip"));
+        Assert.Equal(ScopeTree.Root, node.Root());
+        Assert.Equal(s_cluster.Scope, cluster.Root());
+        Assert.Equal(ScopeTree.Root, none.Root());
     }
 
     [Fact]
     public void PausedIsAMoodNotAnEvidenceString()
     {
-        SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
 
-        HealthRecord warehouse = surface.Health($"{Sender}/send/warehouse").Single();
+        HealthRecord warehouse = surface.Health($"{s_sender}/send/warehouse").Single();
 
         Assert.Equal(HealthState.Paused, warehouse.State);
     }
@@ -118,9 +117,9 @@ public sealed class SnapshotOperatorTest
     [Fact]
     public void ObservedIsReadFromUnixNanos()
     {
-        SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
 
-        HealthRecord party = surface.Health($"{Receiver}/receive/party").Single();
+        HealthRecord party = surface.Health($"{s_receiver}/receive/party").Single();
 
         Assert.Equal(
             DateTimeOffset.UnixEpoch.AddTicks(1789111684000000000 / 100), party.Observed);
@@ -129,24 +128,24 @@ public sealed class SnapshotOperatorTest
     [Fact]
     public void HealthBeneathAScopeIsOnlyWhatIsBeneathIt()
     {
-        SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
 
-        IReadOnlyList<HealthRecord> sending = surface.Health(Sender);
+        IReadOnlyList<HealthRecord> sending = surface.Health(s_sender);
 
         Assert.Equal(2, sending.Count);
         Assert.All(sending, record => Assert.Equal(
-            ScopeTree.Parts(Sender)[0], ScopeTree.Parts(record.Scope)[0]));
+            ScopeTree.Parts(s_sender)[0], ScopeTree.Parts(record.Scope)[0]));
     }
 
     [Fact]
     public void CountsAreSummedAtTheNodeTheSnapshotNames()
     {
-        SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
 
         Assert.Equal(1_284UL, surface.Measure(ScopeTree.Root, Counted.Streams)!.Value);
         Assert.Equal(2_110UL, surface.Measure(ScopeTree.Root, Counted.Journeys)!.Value);
         Assert.Null(surface.Measure(ScopeTree.Root, Counted.Messages));
-        Assert.Null(surface.Measure(Receiver, Counted.Streams));
+        Assert.Null(surface.Measure(s_receiver, Counted.Streams));
         Assert.Equal(2UL, surface.Measure(ScopeTree.Root, Counted.Retrying)!.Value);
         Assert.Equal(1UL, surface.Measure(ScopeTree.Root, Counted.Failed)!.Value);
     }
@@ -154,10 +153,10 @@ public sealed class SnapshotOperatorTest
     [Fact]
     public void TheSourceNamesTheFile()
     {
-        SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
 
         Assert.True(surface.Exists);
-        Assert.Equal($"SNAPSHOT — {Fixture}", surface.Source);
+        Assert.Equal($"SNAPSHOT — {s_fixture}", surface.Source);
     }
 
     [Fact]
@@ -165,7 +164,7 @@ public sealed class SnapshotOperatorTest
     {
         using TestFolder folder = new("no-such-snapshot");
         string missing = folder.Inside("no-such-snapshot.xmip");
-        SnapshotOperator surface = new(missing);
+        using SnapshotOperator surface = new(missing);
 
         Assert.False(surface.Exists);
         Assert.Equal($"SNAPSHOT — no file at {missing}", surface.Source);
@@ -178,11 +177,11 @@ public sealed class SnapshotOperatorTest
     {
         using TestFolder folder = new("late-snapshot");
         string later = folder.Inside("late-snapshot.xmip");
-        SnapshotOperator surface = new(later);
+        using SnapshotOperator surface = new(later);
 
         Assert.Empty(surface.Health(ScopeTree.Root));
 
-        File.Copy(Fixture, later);
+        File.Copy(s_fixture, later);
 
         Assert.Equal(5, surface.Health(ScopeTree.Root).Count);
     }
@@ -190,7 +189,7 @@ public sealed class SnapshotOperatorTest
     [Fact]
     public void ARecordOfWhatWasPublishedCannotBePausedOrResumed()
     {
-        SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
 
         string paused = surface.PauseScope(ScopeTree.Root, "alice", caller: null);
         string resumed = surface.ResumeScope(ScopeTree.Root, caller: null);
@@ -204,7 +203,7 @@ public sealed class SnapshotOperatorTest
         ScopeOperation control = surface.Control(
             ScopeTree.Root, ScopeAction.Pause, "alice", caller: null);
         Assert.False(control.Applied);
-        Assert.Equal(ActOutcome.Refused, control.Outcome);
+        Assert.Equal(Acted.Refused, control.Outcome);
     }
 
     [Fact]
@@ -214,7 +213,7 @@ public sealed class SnapshotOperatorTest
         // decline (ADR-0052, amendment 2026-12-09): the runtime's standing,
         // never the surface's kind or name — through the gate as well.
         using TestFolder folder = new("snapshot-declines");
-        using SnapshotOperator surface = new(Fixture);
+        using SnapshotOperator surface = new(s_fixture);
         using RoleContext operating = new(Role.Operator, RoleAssignment.ProcessCaller());
         GatedOperator gated = new(
             surface, operating, new ProgramAudit("Xmip.Surface.Test", folder.Inside("audit")));

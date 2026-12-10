@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Abi.Operate;
 
 namespace Xmip.Surface;
@@ -56,18 +57,19 @@ public sealed record FigureFlow(
     /// <summary>The rate of one counted kind, as <see cref="Figures.Of"/>
     /// answers the figure. Bytes have no rate here, nor has the pressure on
     /// what a node bounds, a level (<see cref="PressureFigures"/>): null.</summary>
+    [SuppressMessage("Style", "IDE0072:Add missing cases",
+        Justification = "Counted holds bytes and the pressure kinds too, none of them a rate.")]
     public double? Of(Counted counted)
     {
-        (Counted Kind, double? Rate)[] rates =
-        [
-            (Counted.Streams, Streams),
-            (Counted.Journeys, Journeys),
-            (Counted.Messages, Messages),
-            (Counted.Retrying, Retrying),
-            (Counted.Failed, Failed),
-        ];
-
-        return rates.FirstOrDefault(rate => rate.Kind == counted).Rate;
+        return counted switch
+        {
+            Counted.Streams => Streams,
+            Counted.Journeys => Journeys,
+            Counted.Messages => Messages,
+            Counted.Retrying => Retrying,
+            Counted.Failed => Failed,
+            _ => null,
+        };
     }
 
     /// <summary>

@@ -13,9 +13,10 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeActionsTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
-    private static readonly string Node = $"{Cluster.Scope}/node/{Cluster.WithRole("sending")}";
+    private static readonly string s_node =
+        $"{s_cluster.Scope}/node/{s_cluster.WithRole("sending")}";
 
     private static RuntimeRules Rules => RuntimeRulesTest.Rules;
 
@@ -97,10 +98,10 @@ public sealed class RuntimeActionsTest
     {
         ActionPreview replay = Rules.Actions.Preview(
             Rules.Actions.Named(ObjectTypeNumber.Message, "replay")!.Id,
-            [new ScopeObject(ObjectTypeNumber.Message, Node, "m-1", ObjectState.NoJourney)]);
+            [new ScopeObject(ObjectTypeNumber.Message, s_node, "m-1", ObjectState.NoJourney)]);
         ActionPreview resume = Rules.Actions.Preview(
             Rules.Actions.Named(ObjectTypeNumber.Journey, "resume")!.Id,
-            [new ScopeObject(ObjectTypeNumber.Journey, Node, "j-1", ObjectState.Failed)]);
+            [new ScopeObject(ObjectTypeNumber.Journey, s_node, "j-1", ObjectState.Failed)]);
 
         Assert.All([replay, resume], preview =>
         {
@@ -119,7 +120,7 @@ public sealed class RuntimeActionsTest
         {
             ActionPreview preview = Rules.Actions.Preview(
                 action.Id,
-                [new ScopeObject(OperateAbi.ActionType(action.Id), Node, "one", string.Empty)]);
+                [new ScopeObject(OperateAbi.ActionType(action.Id), s_node, "one", string.Empty)]);
 
             Assert.Equal((action.Kind, 0), (preview.Kind, preview.Acts));
             ObjectPreview one = Assert.Single(preview.Objects);
@@ -133,7 +134,7 @@ public sealed class RuntimeActionsTest
     {
         ArgumentException refused = Assert.Throws<ArgumentException>(() => Rules.Actions.Preview(
             OperateAbi.ActionId(ObjectTypeNumber.Message, 0xFFFF),
-            [new ScopeObject(ObjectTypeNumber.Message, Node, "m-1", ObjectState.NoJourney)]));
+            [new ScopeObject(ObjectTypeNumber.Message, s_node, "m-1", ObjectState.NoJourney)]));
         Assert.NotEmpty(refused.Message);
     }
 }

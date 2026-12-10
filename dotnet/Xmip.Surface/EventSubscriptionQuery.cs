@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
@@ -20,7 +21,7 @@ public sealed record EventSubscriptionQuery
     /// them. The first is the default. The runtime's
     /// (<c>xmip_list_columns_v1</c>).</summary>
     public static IReadOnlyList<string> Columns =>
-        RuntimeLibrary.Rules.Sentences.Columns(OperateAbi.List.EventSubscriptions);
+        RuntimeLibrary.Rules.Sentences.Columns(NounList.EventSubscriptions);
 
     /// <summary>The scope pattern, <c>*</c> and <c>?</c>: a subscription
     /// matches when its node or the scope its filter reaches does.</summary>
@@ -53,7 +54,7 @@ public sealed record EventSubscriptionQuery
         ArgumentNullException.ThrowIfNull(subscription);
 
         return ListQuery.Word(
-            OperateAbi.ListWord.EventWho, subscription.Subscriber, subscription.Party);
+            ListWord.EventWho, subscription.Subscriber, subscription.Party);
     }
 
     /// <summary>The cluster a subscription is in: its node's first
@@ -74,21 +75,28 @@ public sealed record EventSubscriptionQuery
         return ScopeTree.Node(subscription.Node);
     }
 
-
     /// <summary>
     /// What this query selects of <paramref name="subscriptions"/>, in its
-    /// order, with ties by node and number: the runtime's
-    /// (<c>operate::surface::event_subscription_query</c>).
+    /// order, with ties by node and number, in <paramref name="chosen"/>: the
+    /// runtime's (<c>operate::surface::event_subscription_query</c>). False,
+    /// with its REFUSED sentence in <paramref name="refusal"/>, for a sort
+    /// that is no column or an order that is neither word.
     /// </summary>
-    /// <exception cref="ArgumentException">REFUSED: a sort that is no column or
-    /// an order that is neither word.</exception>
-    public IReadOnlyList<EventSubscriptionRecord> Apply(
-        IEnumerable<EventSubscriptionRecord> subscriptions)
+    public bool TryApply(
+        IEnumerable<EventSubscriptionRecord> subscriptions,
+        [NotNullWhen(true)] out IReadOnlyList<EventSubscriptionRecord>? chosen,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(subscriptions);
 
-        return ListQuery.Chosen(
-            OperateAbi.List.EventSubscriptions, subscriptions, "event_subscriptions", Write, Asked);
+        return ListQuery.TryChosen(
+            NounList.EventSubscriptions,
+            subscriptions,
+            "event_subscriptions",
+            Write,
+            Asked,
+            out chosen,
+            out refusal);
     }
 
     /// <summary>
@@ -101,7 +109,7 @@ public sealed record EventSubscriptionQuery
     {
         ArgumentNullException.ThrowIfNull(unheard);
 
-        return ListQuery.Word(OperateAbi.ListWord.UnheardLine, unheard.By, unheard.Said);
+        return ListQuery.Word(ListWord.UnheardLine, unheard.By, unheard.Said);
     }
 
     /// <summary>
@@ -117,11 +125,19 @@ public sealed record EventSubscriptionQuery
 
         UnheardRecord[] given = [.. unheard];
         string listed = ListQuery.Listed(given, "unheard", WriteUnheard);
-        using JsonDocument answer =
-            ListQuery.Asked(OperateAbi.List.EventSubscriptions, listed, writer =>
-                ListQuery.Text(writer, "location", Location));
+        string asked = JsonText.Document(writer => ListQuery.Text(writer, "location", Location));
 
-        return [.. ListQuery.Places(answer.RootElement, "unheard").Select(at => given[at])];
+        // A location alone is never refused: no sort and no order to be wrong.
+        if (!ListQuery.TryAsked(
+            NounList.EventSubscriptions, listed, asked, out JsonDocument? answer, out string? no))
+        {
+            throw new InvalidOperationException(no);
+        }
+
+        using (answer)
+        {
+            return [.. ListQuery.Places(answer.RootElement, "unheard").Select(at => given[at])];
+        }
     }
 
     private void Asked(Utf8JsonWriter writer)

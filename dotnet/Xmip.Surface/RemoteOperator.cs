@@ -15,8 +15,10 @@ namespace Xmip.Surface;
 /// </summary>
 /// <param name="address">The node's operate address, <c>host:port</c>.</param>
 /// <param name="tls">What this side presents and trusts.</param>
+#pragma warning disable CA2000 // the ListenerOperator base owns what is opened, and disposes it
 public sealed class RemoteOperator(string address, SecureSurface tls)
     : ListenerOperator("REMOTE", address, Opened(address, tls))
+#pragma warning restore CA2000
 {
     /// <inheritdoc />
     /// <remarks>The node at <see cref="ListenerOperator.Address"/>, on
@@ -29,8 +31,7 @@ public sealed class RemoteOperator(string address, SecureSurface tls)
     /// names one, whose address the runtime judges as it opens it.</summary>
     public static string? Refusal(string? address)
     {
-        string said = RuntimeLibrary.Rules.Surfaces.RemoteRefusal(address);
-        return said.Length > 0 ? said : null;
+        return RuntimeLibrary.Rules.Surfaces.RemoteRefusal(address);
     }
 
     private static SurfaceNode Opened(string address, SecureSurface tls)

@@ -14,7 +14,7 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimeRulesTest
 {
-    private static readonly Lazy<RuntimeRules> Loaded = new(() =>
+    private static readonly Lazy<RuntimeRules> s_loaded = new(() =>
     {
         string[] beside = Directory.GetFiles(AppContext.BaseDirectory, "*xmip_core_operate.*");
 
@@ -23,49 +23,105 @@ public sealed class RuntimeRulesTest
             $"no runtime beside {AppContext.BaseDirectory}: cargo build in " +
             "module/core/operation/operate, then build this project");
 
-        RuntimeRules rules = RuntimeRules.Load(beside[0], out string reason)
-            ?? throw new InvalidOperationException(reason);
+        if (!RuntimeRules.TryLoad(beside[0], out RuntimeRules? rules, out string? reason))
+        {
+            throw new InvalidOperationException(reason);
+        }
 
         // Being in this process admits a subscriber to nothing: the tests
         // hand the hub a policy, as a hosting program does, and a subscriber
         // still has to prove to be a Party.
-        rules.Events.AuthorizeBy(RuntimeEventsTest.Allowed);
+        Bound(rules, rules.Events, RuntimeEvents.Entrypoints)
+            .AuthorizeBy(RuntimeEventsTest.Allowed);
         return rules;
     });
 
     /// <summary>The runtime this estate built, loaded once for every test
     /// that crosses to it.</summary>
-    internal static RuntimeRules Rules => Loaded.Value;
+    internal static RuntimeRules Rules => s_loaded.Value;
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    // A node's build carries every section; a test of one fails here, in the
+    // runtime's words, where it does not.
+    internal static RuntimeDesign Design => Bound(Rules, Rules.Design, RuntimeDesign.Entrypoints);
+
+    internal static RuntimeEvents Events => Bound(Rules, Rules.Events, RuntimeEvents.Entrypoints);
+
+    internal static RuntimeCatalogue Catalogue =>
+        Bound(Rules, Rules.Catalogue, RuntimeCatalogue.Entrypoints);
+
+    internal static RuntimeProcesses Processes =>
+        Bound(Rules, Rules.Processes, RuntimeProcesses.Entrypoints);
+
+    internal static RuntimeEventSubscriptions EventSubscriptions =>
+        Bound(Rules, Rules.EventSubscriptions, RuntimeEventSubscriptions.Entrypoints);
+
+    internal static RuntimeSubscriptions Subscriptions =>
+        Bound(Rules, Rules.Subscriptions, RuntimeSubscriptions.Entrypoints);
+
+    internal static RuntimeDeadMessages DeadMessages =>
+        Bound(Rules, Rules.DeadMessages, RuntimeDeadMessages.Entrypoints);
+
+    internal static RuntimeMessages Messages =>
+        Bound(Rules, Rules.Messages, RuntimeMessages.Entrypoints);
+
+    internal static RuntimeInstances Instances =>
+        Bound(Rules, Rules.Instances, RuntimeInstances.Entrypoints);
+
+    internal static RuntimeDatabases Databases =>
+        Bound(Rules, Rules.Databases, RuntimeDatabases.Entrypoints);
+
+    internal static RuntimeSecureSurface Hosting =>
+        Bound(Rules, Rules.Hosting, RuntimeSecureSurface.Entrypoints);
+
+    internal static RuntimeReports Reports =>
+        Bound(Rules, Rules.Reports, RuntimeReports.Entrypoints);
+
+    internal static RuntimeModules Modules =>
+        Bound(Rules, Rules.Modules, RuntimeModules.Entrypoints);
+
+    // A publication's text read, or the test ends with why.
+    internal static Publication Published(string text)
+    {
+        return Rules.Publications.TryRead(text, out Publication? read, out string? refusal)
+            ? read
+            : throw new InvalidOperationException(refusal);
+    }
+
+    private static T Bound<T>(RuntimeRules rules, T? section, IReadOnlyList<string> entrypoints)
+        where T : class
+    {
+        return section ?? throw new InvalidOperationException(rules.Refusal(entrypoints));
+    }
+
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's nodes by what each declares; a name made from the
     // receiving node's that carries what is not ASCII across; and the
     // receiving node directly beneath the root and beneath its cluster.
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Processor = Cluster.WithRole("work-processing");
-    private static readonly string Sender = Cluster.WithRole("sending");
-    private static readonly string Wide = $"{Receiver}ö";
-    private static readonly string Top = $"xmip:///{Receiver}";
-    private static readonly string Node = $"{Cluster.Scope}/node/{Receiver}";
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_processor = s_cluster.WithRole("work-processing");
+    private static readonly string s_sender = s_cluster.WithRole("sending");
+    private static readonly string s_wide = $"{s_receiver}ö";
+    private static readonly string s_top = $"xmip:///{s_receiver}";
+    private static readonly string s_node = $"{s_cluster.Scope}/node/{s_receiver}";
 
     /// <summary>A scope, a candidate, and whether the one holds the other.</summary>
     public static TheoryData<string, string, bool> Containment => new()
     {
-        { Top, $"{Top}/receive/a", true },
-        { Top, $"{Top}x", false },
-        { "", Top, true },
-        { $"xmip://localhost/{Receiver}", $"{Top}/receive", true },
-        { $"{Top}/receive", Top, false },
-        { $"xmip:///{Wide}/å", $"xmip:///{Wide}/å/ä", true },
+        { s_top, $"{s_top}/receive/a", true },
+        { s_top, $"{s_top}x", false },
+        { "", s_top, true },
+        { $"xmip://localhost/{s_receiver}", $"{s_top}/receive", true },
+        { $"{s_top}/receive", s_top, false },
+        { $"xmip:///{s_wide}/å", $"xmip:///{s_wide}/å/ä", true },
     };
 
     /// <summary>A candidate, a pattern, and whether the one matches the other.</summary>
     public static TheoryData<string, string, bool> Wildcards => new()
     {
-        { Node, $"{Cluster.Name.ToLowerInvariant()}/NODE/{Receiver[..1]}*", true },
-        { Node, $"{Cluster.Scope}/node", false },
-        { $"xmip:///{Wide}/å", $"xmip:///{Wide.ToUpperInvariant()}/?", true },
+        { s_node, $"{s_cluster.Name.ToLowerInvariant()}/NODE/{s_receiver[..1]}*", true },
+        { s_node, $"{s_cluster.Scope}/node", false },
+        { $"xmip:///{s_wide}/å", $"xmip:///{s_wide.ToUpperInvariant()}/?", true },
         { "", "*", true },
     };
 
@@ -87,9 +143,9 @@ public sealed class RuntimeRulesTest
     public void PartsComeBackAsTheSegmentsTopFirst()
     {
         Assert.Equal(
-            [Receiver, "receive", "orders"],
-            Rules.Parts($"xmip://localhost:9000/{Receiver}/receive/orders/"));
-        Assert.Equal([Wide, "å"], Rules.Parts($"xmip:///{Wide}/å"));
+            [s_receiver, "receive", "orders"],
+            Rules.Parts($"xmip://localhost:9000/{s_receiver}/receive/orders/"));
+        Assert.Equal([s_wide, "å"], Rules.Parts($"xmip:///{s_wide}/å"));
         Assert.Empty(Rules.Parts("xmip:///"));
 
         string deep = "xmip:///" + string.Join('/', Enumerable.Range(0, 40));
@@ -101,9 +157,10 @@ public sealed class RuntimeRulesTest
     public void TheNodeComesBackBorrowedAndTheStageStatic()
     {
         Assert.Equal(
-            (Wide, "send"), Rules.Node($"xmip://localhost/{Cluster.Name}/node/{Wide}/send/x"));
-        Assert.Equal((Receiver, string.Empty), Rules.Node(Node));
-        Assert.Equal((string.Empty, "receive"), Rules.Node($"{Cluster.Scope}/t/receive"));
+            (s_wide, "send"),
+            Rules.Node($"xmip://localhost/{s_cluster.Name}/node/{s_wide}/send/x"));
+        Assert.Equal((s_receiver, string.Empty), Rules.Node(s_node));
+        Assert.Equal((string.Empty, "receive"), Rules.Node($"{s_cluster.Scope}/t/receive"));
         Assert.Equal((string.Empty, string.Empty), Rules.Node(string.Empty));
     }
 
@@ -115,19 +172,21 @@ public sealed class RuntimeRulesTest
             ["operational", "monitoring", "receiving", "work-processing", "sending",
                 "development", "storage"],
             Rules.RoleWords);
-        Assert.Equal(
-            ["receiving", "sending"], Rules.Declared(" sending + receiving ", out string none));
-        Assert.Empty(none);
-        Assert.Equal(
-            ["receiving", "work-processing", "sending"],
-            Rules.Declared("sending,receiving,work-processing", out _));
-        Assert.Empty(Rules.Declared(string.Empty, out _));
+        Assert.True(Rules.TryDeclared(
+            " sending + receiving ", out IReadOnlyList<string>? two, out string? none));
+        Assert.Equal(["receiving", "sending"], two);
+        Assert.Null(none);
+        Assert.True(Rules.TryDeclared(
+            "sending,receiving,work-processing", out IReadOnlyList<string>? three, out _));
+        Assert.Equal(["receiving", "work-processing", "sending"], three);
+        Assert.True(Rules.TryDeclared(string.Empty, out IReadOnlyList<string>? empty, out _));
+        Assert.Empty(empty);
         Assert.Equal(["process"], Rules.RoleStages("work-processing"));
         Assert.Empty(Rules.RoleStages("monitoring"));
         Assert.Empty(Rules.RoleStages("storage"));
         Assert.Empty(Rules.RoleStages("process"));
 
-        Assert.Empty(Rules.Declared("Sending+relay", out string refusal));
+        Assert.False(Rules.TryDeclared("Sending+relay", out _, out string? refusal));
         Assert.Equal(
             "REFUSED: no role is called Sending, relay; a node declares operational, " +
             "monitoring, receiving, work-processing, sending, development, storage, or " +
@@ -136,7 +195,7 @@ public sealed class RuntimeRulesTest
 
         string many = string.Join(',', Enumerable.Range(0, 100).Select(n => $"word{n}"));
 
-        Assert.Empty(Rules.Declared(many, out string crowded));
+        Assert.False(Rules.TryDeclared(many, out _, out string? crowded));
         Assert.EndsWith("or nothing at all.", crowded, StringComparison.Ordinal);
     }
 
@@ -236,11 +295,11 @@ public sealed class RuntimeRulesTest
     public void ACapabilityRecordAndARunEntryCrossWithTheirNameAndARefusalKeepsIt()
     {
         DeclaredCapability? said = Rules.Published(
-            $"{Node}/capability",
+            $"{s_node}/capability",
             "declares sending,receiving; Node capabilities online, erp-direct; x");
 
         Assert.NotNull(said);
-        Assert.Equal(Receiver, said.Node);
+        Assert.Equal(s_receiver, said.Node);
         Assert.Empty(said.Refusal);
         Assert.Equal(["receiving", "sending"], said.Roles);
         Assert.Equal(["online", "erp-direct"], said.Capabilities);
@@ -248,23 +307,23 @@ public sealed class RuntimeRulesTest
         // More Node capabilities than the first ask has room for cross whole.
         string[] many = [.. Enumerable.Range(1, 12).Select(at => $"firewall-party-{at}")];
         DeclaredCapability? wide = Rules.Published(
-            $"{Node}/capability",
+            $"{s_node}/capability",
             $"declares receiving; Node capabilities {string.Join(", ", many)}; x");
         Assert.Equal(many, wide?.Capabilities);
-        Assert.Null(Rules.Published($"{Node}/receive", "declares sending"));
+        Assert.Null(Rules.Published($"{s_node}/receive", "declares sending"));
 
         DeclaredCapability refused = Rules.Published(
-            $"{Cluster.Scope}/node/{Wide}/capability", "declares relay; no Node capability;")!;
-        Assert.Equal(Wide, refused.Node);
+            $"{s_cluster.Scope}/node/{s_wide}/capability", "declares relay; no Node capability;")!;
+        Assert.Equal(s_wide, refused.Node);
         Assert.Empty(refused.Roles);
         Assert.StartsWith("REFUSED:", refused.Refusal, StringComparison.Ordinal);
 
-        DeclaredCapability entry = Rules.Entry($" {Processor} =work-processing+sending");
-        Assert.Equal(Processor, entry.Node);
+        DeclaredCapability entry = Rules.Entry($" {s_processor} =work-processing+sending");
+        Assert.Equal(s_processor, entry.Node);
         Assert.Equal(["work-processing", "sending"], entry.Roles);
-        Assert.Empty(Rules.Entry(Sender).Roles);
-        Assert.Equal(Sender, Rules.Entry($"{Sender}=relay").Node);
-        Assert.NotEmpty(Rules.Entry($"{Sender}=relay").Refusal);
+        Assert.Empty(Rules.Entry(s_sender).Roles);
+        Assert.Equal(s_sender, Rules.Entry($"{s_sender}=relay").Node);
+        Assert.NotEmpty(Rules.Entry($"{s_sender}=relay").Refusal);
     }
 
     [Fact]
@@ -273,16 +332,16 @@ public sealed class RuntimeRulesTest
         DateTimeOffset seen = DateTimeOffset.UnixEpoch;
         HealthRecord[] records =
         [
-            new($"{Top}/a", HealthState.Fine, 0, string.Empty, seen),
-            new($"xmip:///{Wide}/d", HealthState.Done, 60, string.Empty, seen),
-            new($"{Top}/h", HealthState.Holding, 0, string.Empty, seen),
-            new($"{Top}/e", HealthState.Done, 90, string.Empty, seen),
+            new($"{s_top}/a", HealthState.Fine, 0, string.Empty, seen),
+            new($"xmip:///{s_wide}/d", HealthState.Done, 60, string.Empty, seen),
+            new($"{s_top}/h", HealthState.Holding, 0, string.Empty, seen),
+            new($"{s_top}/e", HealthState.Done, 90, string.Empty, seen),
         ];
 
         Assert.Equal([2, 3, 1, 0], Rules.WorstFirst(records));
         Assert.Empty(Rules.WorstFirst([]));
         Assert.Throws<InvalidOperationException>(() => Rules.WorstFirst(
-            [new HealthRecord($"{Top}/a", (HealthState)42, 0, string.Empty, seen)]));
+            [new HealthRecord($"{s_top}/a", (HealthState)42, 0, string.Empty, seen)]));
     }
 
     [Fact]
@@ -291,7 +350,8 @@ public sealed class RuntimeRulesTest
         using TestFolder folder = new("operate-runtime-missing");
         string missing = folder.Inside("no-such-xmip-runtime.dll");
 
-        Assert.Null(RuntimeRules.Load(missing, out string reason));
+        Assert.False(RuntimeRules.TryLoad(missing, out RuntimeRules? rules, out string? reason));
+        Assert.Null(rules);
         Assert.Contains(missing, reason, StringComparison.Ordinal);
     }
 
@@ -309,7 +369,7 @@ public sealed class RuntimeRulesTest
             "written by the Operate model's own test",
             new Dictionary<string, string> { ["url"] = "http://127.0.0.1:5087", ["ö"] = "å" });
 
-        Assert.Equal(new AuditOutcome.Kept(AuditKept.Persisted, string.Empty), outcome.Value);
+        Assert.Equal(new AuditRecordKept(AuditKept.Persisted, string.Empty), outcome.Value);
         string text = File.ReadAllText(directory.Inside("audit.toml"));
         Assert.Contains("program = \"Xmip.Operate.Test\"", text, StringComparison.Ordinal);
         Assert.Contains("\"url\" = \"http://127.0.0.1:5087\"", text, StringComparison.Ordinal);

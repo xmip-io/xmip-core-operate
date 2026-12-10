@@ -11,29 +11,29 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ScopeFilterTest
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 19, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_now = new(2026, 9, 19, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's nodes by what each declares, and their scopes.
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Processor = Cluster.WithRole("work-processing");
-    private static readonly string Sender = Cluster.WithRole("sending");
-    private static readonly string Nodes = $"{Cluster.Scope}/node";
-    private static readonly string Receiving = $"{Nodes}/{Receiver}";
-    private static readonly string Sending = $"{Nodes}/{Sender}";
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_processor = s_cluster.WithRole("work-processing");
+    private static readonly string s_sender = s_cluster.WithRole("sending");
+    private static readonly string s_nodes = $"{s_cluster.Scope}/node";
+    private static readonly string s_receiving = $"{s_nodes}/{s_receiver}";
+    private static readonly string s_sending = $"{s_nodes}/{s_sender}";
 
-    private static readonly HealthRecord[] Leaves =
+    private static readonly HealthRecord[] s_leaves =
     [
-        new($"{Receiving}/receive/tcp", HealthState.Fine, 0, "", Now),
-        new($"{Receiving}/receive/file", HealthState.Stressed, 55, "slow", Now),
-        new($"{Nodes}/{Processor}/process/json", HealthState.Fine, 0, "", Now),
-        new($"{Sending}/send/tcp", HealthState.Done, 90, "refused", Now),
+        new($"{s_receiving}/receive/tcp", HealthState.Fine, 0, "", s_now),
+        new($"{s_receiving}/receive/file", HealthState.Stressed, 55, "slow", s_now),
+        new($"{s_nodes}/{s_processor}/process/json", HealthState.Fine, 0, "", s_now),
+        new($"{s_sending}/send/tcp", HealthState.Done, 90, "refused", s_now),
     ];
 
     private static ScopeIndex Index()
     {
-        return ScopeIndex.Build(Leaves, [], 1, "a test wrote these");
+        return ScopeIndex.Build(s_leaves, [], 1, "a test wrote these");
     }
 
     [Fact]
@@ -43,34 +43,34 @@ public sealed class ScopeFilterTest
 
         Assert.False(filter.Filtering);
         Assert.Equal(string.Empty, filter.Said);
-        Assert.All(Leaves, leaf => Assert.True(filter.Shows(leaf.Scope)));
-        Assert.Equal(4, filter.Only(Leaves).Count);
+        Assert.All(s_leaves, leaf => Assert.True(filter.Shows(leaf.Scope)));
+        Assert.Equal(4, filter.Only(s_leaves).Count);
     }
 
     [Fact]
     public void AMatchShowsThePathDownToItAndEverythingBeneathIt()
     {
-        ScopeFilter filter = ScopeFilter.Over(Index(), Receiving);
+        ScopeFilter filter = ScopeFilter.Over(Index(), s_receiving);
 
-        Assert.True(filter.IsMatch(Receiving));
-        Assert.True(filter.Shows(Receiving));
+        Assert.True(filter.IsMatch(s_receiving));
+        Assert.True(filter.Shows(s_receiving));
 
         // On the way down: without these the match could not be reached.
         Assert.True(filter.Shows(ScopeTree.Root));
-        Assert.True(filter.Shows(Cluster.Scope));
-        Assert.True(filter.Shows(Nodes));
+        Assert.True(filter.Shows(s_cluster.Scope));
+        Assert.True(filter.Shows(s_nodes));
 
         // Beneath it: a node that matched shows what it holds.
-        Assert.True(filter.Shows($"{Receiving}/receive/file"));
+        Assert.True(filter.Shows($"{s_receiving}/receive/file"));
 
         // And nothing else.
-        Assert.False(filter.Shows(Sending));
-        Assert.False(filter.Shows($"{Sending}/send/tcp"));
+        Assert.False(filter.Shows(s_sending));
+        Assert.False(filter.Shows($"{s_sending}/send/tcp"));
 
         // A flat list asks a narrower question: what stands on the way to a
         // match is a row of the tree, and is not itself part of the answer.
-        Assert.False(filter.Holds(Nodes));
-        Assert.True(filter.Holds($"{Receiving}/receive/file"));
+        Assert.False(filter.Holds(s_nodes));
+        Assert.True(filter.Holds($"{s_receiving}/receive/file"));
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public sealed class ScopeFilterTest
 
         Assert.Equal(1, filter.Matched);
         Assert.Equal(
-            [$"{Sending}/send/tcp"],
-            filter.Only(Leaves).Select(record => record.Scope));
+            [$"{s_sending}/send/tcp"],
+            filter.Only(s_leaves).Select(record => record.Scope));
         Assert.Contains("1 of ", filter.Said, StringComparison.Ordinal);
         Assert.Contains("*/send/*", filter.Said, StringComparison.Ordinal);
     }
@@ -94,7 +94,7 @@ public sealed class ScopeFilterTest
     [Fact]
     public void APatternThatMatchesNothingIsRefusedInWords()
     {
-        string nothing = $"{Receiving}-absent*";
+        string nothing = $"{s_receiving}-absent*";
         ScopeFilter filter = ScopeFilter.Over(Index(), nothing);
 
         Assert.True(filter.Filtering);
@@ -102,18 +102,18 @@ public sealed class ScopeFilterTest
         Assert.StartsWith("REFUSED", filter.Said, StringComparison.Ordinal);
         Assert.Contains(nothing, filter.Said, StringComparison.Ordinal);
         Assert.Contains("scope(s) published", filter.Said, StringComparison.Ordinal);
-        Assert.Empty(filter.Only(Leaves));
+        Assert.Empty(filter.Only(s_leaves));
     }
 
     [Fact]
     public void TheBranchesAViewShowsAreTheOnesOnTheWayOrBeneath()
     {
         ScopeIndex index = Index();
-        ScopeFilter filter = ScopeFilter.Over(index, $"*/{Sender}");
-        IReadOnlyList<Branch> nodes = filter.Only(index.Branches(Nodes));
+        ScopeFilter filter = ScopeFilter.Over(index, $"*/{s_sender}");
+        IReadOnlyList<Branch> nodes = filter.Only(index.Branches(s_nodes));
 
-        Assert.Equal([Sender], nodes.Select(branch => branch.Label));
-        Assert.Equal(3, index.Branches(Nodes).Count);
+        Assert.Equal([s_sender], nodes.Select(branch => branch.Label));
+        Assert.Equal(3, index.Branches(s_nodes).Count);
     }
 
     /// <summary>
@@ -125,22 +125,22 @@ public sealed class ScopeFilterTest
     {
         TopologySnapshot snapshot = new(
             [
-                Node("c", null, Cluster.Name, Cluster.Scope),
-                Node("r", "c", Receiver, Receiving),
-                Node("p", "c", Processor, $"{Nodes}/{Processor}"),
+                Node("c", null, s_cluster.Name, s_cluster.Scope),
+                Node("r", "c", s_receiver, s_receiving),
+                Node("p", "c", s_processor, $"{s_nodes}/{s_processor}"),
             ],
             [Link("r-p", "r", "p")],
-            Now,
+            s_now,
             "a test wrote this");
 
         TopologySnapshot whole = ScopeFilter.None.Only(snapshot);
         Assert.Equal(3, whole.Nodes.Count);
         Assert.Single(whole.Links);
 
-        TopologySnapshot narrowed = ScopeFilter.Over(Index(), $"*/{Receiver}").Only(snapshot);
+        TopologySnapshot narrowed = ScopeFilter.Over(Index(), $"*/{s_receiver}").Only(snapshot);
 
         // The cluster stands: it is the way down to the receiving node.
-        Assert.Equal([Cluster.Name, Receiver], narrowed.Nodes.Select(node => node.Label));
+        Assert.Equal([s_cluster.Name, s_receiver], narrowed.Nodes.Select(node => node.Label));
         Assert.Empty(narrowed.Links);
     }
 

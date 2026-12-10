@@ -9,8 +9,8 @@ namespace Xmip.Surface;
 /// implementation: <see cref="ListenerOperator"/> follows a node over gRPC
 /// at its operate listener — <see cref="LocalOperator"/> on this machine,
 /// <see cref="RemoteOperator"/> on another (ADR-0014, amendment 2026-10-13)
-/// — and <see cref="SnapshotOperator"/> reads a snapshot a node published. The records themselves —
-/// <see cref="HealthRecord"/>, <see cref="MeasurementRecord"/>,
+/// — and <see cref="SnapshotOperator"/> reads a snapshot a node published.
+/// The records themselves — <see cref="HealthRecord"/>, <see cref="MeasurementRecord"/>,
 /// <see cref="HealthState"/>, <see cref="Counted"/> — are the Operate model's
 /// and the binding's, so a screen and a cmdlet read the same shape.
 /// </summary>
@@ -251,14 +251,9 @@ public partial interface IOperatorSurface
     {
         yield return SurfaceChange.Initial(Source);
 
-        try
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, stop).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Cancellation is the normal end of a watch.
-        }
+        // Cancellation is the normal end of a watch: awaited without a throw.
+        await Task.Delay(Timeout.InfiniteTimeSpan, stop)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     /// <summary>Pause everything at and beneath a scope, by <paramref name="who"/>.

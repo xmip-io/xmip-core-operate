@@ -26,16 +26,17 @@ public sealed class TesterDirectory(IEnumerable<string?> testers) : IDirectory
     /// names it.</summary>
     public const string TesterKey = "Xmip:Tester";
 
-    private readonly string[] allowed =
+    private readonly string[] _allowed =
     [
-        .. testers.Where(tester => !string.IsNullOrWhiteSpace(tester))
-            .Select(tester => tester!.Trim()),
+        .. testers.OfType<string>()
+            .Where(tester => !string.IsNullOrWhiteSpace(tester))
+            .Select(tester => tester.Trim()),
     ];
 
     /// <inheritdoc />
     public Role? RoleOf(string principal)
     {
-        return allowed.Any(tester =>
+        return _allowed.Any(tester =>
             string.Equals(principal, tester, StringComparison.OrdinalIgnoreCase))
             ? Role.Developer
             : null;

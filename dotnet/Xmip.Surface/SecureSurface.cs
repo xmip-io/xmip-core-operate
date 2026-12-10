@@ -1,5 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
-using System.Text.Json.Nodes;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 
 namespace Xmip.Surface;
@@ -64,7 +65,7 @@ public sealed partial class SecureSurface
     /// <summary>Whether <paramref name="host"/> is this machine: <c>localhost</c>
     /// or a loopback address. <c>0.0.0.0</c>, <c>*</c> and <c>+</c> are every
     /// interface, and not loopback.</summary>
-    public static bool IsLoopback(string? host)
+    public static bool IsLoopback([NotNullWhen(true)] string? host)
     {
         if (string.IsNullOrWhiteSpace(host))
         {
@@ -138,40 +139,47 @@ public sealed partial class SecureSurface
 
         // Which files the document names, else the environment, and whether
         // they stand together: the runtime's rule
-        // (operate::surface::choice), the one the command line reads by.
-        string asked = new JsonObject
+        // (operate::surface::choice), the one the command line reads by. A
+        // host refused here cannot serve, so the refusal is thrown.
+        string asked = JsonText.Document(writer =>
         {
-            ["base"] = basePath,
-            ["environment"] = HostEnvironment(),
-            ["kept"] = keeper is not null,
-        }.ToJsonString();
+            writer.WriteString("base", basePath);
+            HostEnvironment(writer);
+            writer.WriteBoolean("kept", keeper is not null);
+        });
 
-        if (!RuntimeLibrary.Rules.Surfaces.Named(
-            asked, SurfaceChoice.TableOf(configuration), out string answer))
-        {
-            throw new InvalidOperationException(answer);
-        }
-
-        using System.Text.Json.JsonDocument named = System.Text.Json.JsonDocument.Parse(answer);
-        System.Text.Json.JsonElement files = named.RootElement;
-        string? File(string name) => files.GetProperty(name).GetString();
-
-        return files.GetProperty("kept").GetBoolean() && keeper is not null
-            ? Kept(File("certificate")!, File("anchors"), keeper)
-            : Checked(File("certificate"), File("key"), File("anchors"));
+        return RuntimeLibrary.Rules.Surfaces.TryNamed(
+            asked, SurfaceChoice.TableOf(configuration), out string? answer, out string? refused)
+            ? Presented(
+                JsonSerializer.Deserialize(answer, SurfaceJson.Default.ChoiceAnswer), keeper)
+            : throw new InvalidOperationException(refused);
     }
 
     /// <summary>The variables a host's environment names its files by, as
-    /// .NET sees them, for the runtime to read in place of its process's: a
-    /// variable .NET set never reaches the process's own on Unix.</summary>
-    internal static JsonObject HostEnvironment()
+    /// .NET sees them, written as the member <c>environment</c> for the
+    /// runtime to read in place of its process's: a variable .NET set never
+    /// reaches the process's own on Unix.</summary>
+    internal static void HostEnvironment(Utf8JsonWriter writer)
     {
-        return new JsonObject
-        {
-            [CertificateVariable] = Environment.GetEnvironmentVariable(CertificateVariable),
-            [PrivateKeyVariable] = Environment.GetEnvironmentVariable(PrivateKeyVariable),
-            [TrustAnchorVariable] = Environment.GetEnvironmentVariable(TrustAnchorVariable),
-        };
+        writer.WriteStartObject("environment");
+        writer.WriteString(
+            CertificateVariable, Environment.GetEnvironmentVariable(CertificateVariable));
+        writer.WriteString(
+            PrivateKeyVariable, Environment.GetEnvironmentVariable(PrivateKeyVariable));
+        writer.WriteString(
+            TrustAnchorVariable, Environment.GetEnvironmentVariable(TrustAnchorVariable));
+        writer.WriteEndObject();
+    }
+
+    /// <summary>What this end presents as the runtime's choice names it: the
+    /// chain with the key <paramref name="keeper"/> holds where the choice is
+    /// kept and a keeper is there, else the files it names.</summary>
+    internal static SecureSurface Presented(
+        SurfaceChoice.ChoiceAnswer? choice, IOperatorKeeper? keeper)
+    {
+        return choice is { Kept: true, Certificate: { } certificate } && keeper is not null
+            ? Kept(certificate, choice.Anchors, keeper)
+            : Checked(choice?.Certificate, choice?.Key, choice?.Anchors);
     }
 
     /// <summary>
@@ -188,15 +196,15 @@ public sealed partial class SecureSurface
     {
         // Named together or not at all, each one there: the runtime's check
         // (operate::surface::choice::named), the one the command line makes.
-        string asked = new JsonObject
+        string asked = JsonText.Document(writer =>
         {
-            ["certificate"] = certificatePath,
-            ["key"] = privateKeyPath,
-            ["anchors"] = trustAnchorPath,
-            ["kept"] = false,
-        }.ToJsonString();
+            writer.WriteString("certificate", certificatePath);
+            writer.WriteString("key", privateKeyPath);
+            writer.WriteString("anchors", trustAnchorPath);
+            writer.WriteBoolean("kept", false);
+        });
 
-        return RuntimeLibrary.Rules.Surfaces.Named(asked, out string refused)
+        return RuntimeLibrary.Rules.Surfaces.TryNamed(asked, out _, out string? refused)
             ? Checked(certificatePath, privateKeyPath, trustAnchorPath)
             : throw new InvalidOperationException(refused);
     }

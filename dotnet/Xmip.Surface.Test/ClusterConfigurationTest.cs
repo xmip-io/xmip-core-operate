@@ -40,7 +40,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         Assert.Contains(location.Offered, offered => offered.Key == "prepare");
         Assert.True(
             cluster.TryEdit(
-                new ClusterEdit.AddEntry(["parties"], "party-x", [new(["identities"], "[]", "")]),
+                new EntryAddition(["parties"], "party-x", [new(["identities"], "[]", "")]),
                 out string refusal),
             refusal);
         ArtifactEntry party = cluster.Views.Of("party")!.Entries[0];
@@ -50,7 +50,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         Assert.Contains(identities.Elements, inner => inner.Key == "secret");
         Assert.True(
             cluster.TryEdit(
-                new ClusterEdit.AddElement(
+                new ElementAddition(
                     party.Section, ["identities"],
                     [new(["mechanism"], "\"mutual-tls\"", ""), new(["purpose"], "\"receive\"", ""),
                      new(["value"], "\"CN=party-x\"", "")]),
@@ -104,7 +104,7 @@ public sealed class ClusterConfigurationTest : IDisposable
 
         Assert.True(
             cluster.TryEdit(
-                new ClusterEdit.Set(location.Section, ["address"], "\"C:/xmip/elsewhere\""),
+                new ValueAssignment(location.Section, ["address"], "\"C:/xmip/elsewhere\""),
                 out string refusal),
             refusal);
 
@@ -127,25 +127,25 @@ public sealed class ClusterConfigurationTest : IDisposable
         // misses; given its values, the entry is added, and a Location the
         // designer creates says start = true (the owner, 2026-10-13).
         Assert.False(
-            cluster.TryEdit(new ClusterEdit.AddEntry(place.Section, "out"), out string r0));
+            cluster.TryEdit(new EntryAddition(place.Section, "out"), out string r0));
         Assert.Contains("address", r0, StringComparison.Ordinal);
         ArtifactField[] values =
         [
             new(["address"], "\"C:/xmip/out\"", ""),
         ];
         Assert.True(
-            cluster.TryEdit(new ClusterEdit.AddEntry(place.Section, "out", values), out string r1),
+            cluster.TryEdit(new EntryAddition(place.Section, "out", values), out string r1),
             r1);
         ArtifactEntry added = Assert.Single(cluster.Views.Of("send-location")!.Entries);
         Assert.Equal("out", added.Name);
         Assert.Contains(
             added.Fields, field => field.Key.SequenceEqual(["start"]) && field.Value == "true");
 
-        Assert.True(cluster.TryEdit(new ClusterEdit.RemoveEntry(added.Section), out string r2), r2);
+        Assert.True(cluster.TryEdit(new EntryRemoval(added.Section), out string r2), r2);
         Assert.Empty(cluster.Views.Of("send-location")!.Entries);
 
         string third = Estate.Cluster.Nodes[2];
-        Assert.True(cluster.TryEdit(new ClusterEdit.AddNode(third), out string r3), r3);
+        Assert.True(cluster.TryEdit(new NodeAddition(third), out string r3), r3);
         Assert.Contains(third, cluster.Nodes);
     }
 
@@ -155,11 +155,11 @@ public sealed class ClusterConfigurationTest : IDisposable
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
         string before = cluster.Text;
 
-        ClusterEdit twice = new ClusterEdit.AddNode(Estate.Cluster.Nodes[0]);
+        ClusterEdit twice = new NodeAddition(Estate.Cluster.Nodes[0]);
         Assert.False(cluster.TryEdit(twice, out string refusal));
         Assert.Contains(Estate.Cluster.Nodes[0], refusal, StringComparison.Ordinal);
         Assert.False(cluster.TryEdit(
-            new ClusterEdit.Set(["service"], ["name"], "not toml"), out string notToml));
+            new ValueAssignment(["service"], ["name"], "not toml"), out string notToml));
         Assert.NotEmpty(notToml);
 
         Assert.Equal(before, cluster.Text);
@@ -183,7 +183,7 @@ public sealed class ClusterConfigurationTest : IDisposable
 
         Assert.False(opened.Editable);
         Assert.Contains("[nodes]", opened.Refusal, StringComparison.Ordinal);
-        Assert.False(opened.TryEdit(new ClusterEdit.AddNode("x"), out string refusal));
+        Assert.False(opened.TryEdit(new NodeAddition("x"), out string refusal));
         Assert.Equal(opened.Refusal, refusal);
     }
 
@@ -196,13 +196,13 @@ public sealed class ClusterConfigurationTest : IDisposable
         Assert.False(cluster.Exists);
         Assert.True(cluster.Editable, cluster.Refusal);
         Assert.True(cluster.TryEdit(
-            new ClusterEdit.Set(["service"], ["cluster_name"], $"\"{Estate.Cluster.Name}\""),
+            new ValueAssignment(["service"], ["cluster_name"], $"\"{Estate.Cluster.Name}\""),
             out string r1), r1);
         Assert.True(cluster.Editable, cluster.Refusal);
         Assert.False(cluster.Views.IsCluster);
 
         Assert.True(
-            cluster.TryEdit(new ClusterEdit.AddNode(Estate.Cluster.Nodes[0]), out string r2), r2);
+            cluster.TryEdit(new NodeAddition(Estate.Cluster.Nodes[0]), out string r2), r2);
         Assert.True(cluster.Views.IsCluster);
 
         Assert.True(cluster.TryWrite(out string stale), stale);
@@ -216,7 +216,7 @@ public sealed class ClusterConfigurationTest : IDisposable
     {
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
         Assert.True(cluster.TryEdit(
-            new ClusterEdit.Set(["service"], ["name"], "\"mine\""), out string edit), edit);
+            new ValueAssignment(["service"], ["name"], "\"mine\""), out string edit), edit);
         string theirs = File.ReadAllText(cluster.Path) + "# saved by another editor\n";
         File.WriteAllText(cluster.Path, theirs);
 
@@ -229,7 +229,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         ClusterConfiguration again = ClusterConfiguration.Open(cluster.Path);
         Assert.Contains("another editor", again.Text, StringComparison.Ordinal);
         Assert.True(again.TryEdit(
-            new ClusterEdit.Set(["service"], ["name"], "\"mine\""), out string redo), redo);
+            new ValueAssignment(["service"], ["name"], "\"mine\""), out string redo), redo);
         Assert.True(again.TryWrite(out string none), none);
         Assert.Contains("another editor", File.ReadAllText(cluster.Path), StringComparison.Ordinal);
     }
@@ -249,7 +249,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         ClusterConfiguration cluster =
             ClusterConfiguration.Open(_directory.Inside("new.xmip"));
         Assert.True(cluster.TryEdit(
-            new ClusterEdit.AddNode(Estate.Cluster.Nodes[0]), out string edit), edit);
+            new NodeAddition(Estate.Cluster.Nodes[0]), out string edit), edit);
         File.WriteAllText(cluster.Path, "# written elsewhere\n");
 
         Assert.False(cluster.TryWrite(out _));
@@ -264,7 +264,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         for (int save = 0; save < 2; save++)
         {
             Assert.True(cluster.TryEdit(
-                new ClusterEdit.Set(["service"], ["name"], $"\"save-{save}\""), out string e), e);
+                new ValueAssignment(["service"], ["name"], $"\"save-{save}\""), out string e), e);
             Assert.True(cluster.TryWrite(out string stale), stale);
         }
 
@@ -285,7 +285,7 @@ public sealed class ClusterConfigurationTest : IDisposable
             for (int editor = 0; editor < editors.Length; editor++)
             {
                 Assert.True(editors[editor].TryEdit(
-                    new ClusterEdit.Set(["service"], ["name"], $"\"r{round}-e{editor}\""),
+                    new ValueAssignment(["service"], ["name"], $"\"r{round}-e{editor}\""),
                     out string edit), edit);
             }
 
@@ -307,7 +307,9 @@ public sealed class ClusterConfigurationTest : IDisposable
             Assert.Contains("nothing was saved", refused, StringComparison.Ordinal);
 
             ClusterConfiguration winner = editors[Array.FindIndex(answers, a => a.Saved)];
-            Assert.Equal(winner.Text, File.ReadAllText(path));
+            Assert.Equal(
+                winner.Text,
+                await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
         }
 
         Assert.Equal(
@@ -320,7 +322,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
         string before = File.ReadAllText(cluster.Path);
         Assert.True(cluster.TryEdit(
-            new ClusterEdit.Set(["service"], ["name"], "\"mine\""), out string edit), edit);
+            new ValueAssignment(["service"], ["name"], "\"mine\""), out string edit), edit);
 
         using (new FileStream(
             $"{cluster.Path}.lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,

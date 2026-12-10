@@ -11,9 +11,9 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class PressureFiguresTest
 {
-    private static readonly TestCluster Names = TestCluster.Read();
-    private static readonly string Node =
-        $"{Names.Scope}/node/{Names.WithRole("sending")}";
+    private static readonly TestCluster s_names = TestCluster.Read();
+    private static readonly string s_node =
+        $"{s_names.Scope}/node/{s_names.WithRole("sending")}";
 
     [Fact]
     public void ThePressureRollsUpAsItsKindReadsAndARowCarriesIt()
@@ -21,36 +21,37 @@ public sealed class PressureFiguresTest
         using TestFolder folder = new("pressure");
         string path = folder.Inside("pressure.xmip");
         File.WriteAllText(path, $$"""
-            node = "{{Names.Scope}}"
+            node = "{{s_names.Scope}}"
             [[records]]
-            scope = "{{Node}}/pressure/send-pool"
+            scope = "{{s_node}}/pressure/send-pool"
             state = "stressed"
             severity = 83
             evidence = "holds 40 of 48 threads"
             [[counts]]
             counted = "threads"
             value = 40
-            scope = "{{Node}}/pressure/send-pool"
+            scope = "{{s_node}}/pressure/send-pool"
             [[counts]]
             counted = "threads"
             value = 2
-            scope = "{{Node}}/pressure/work-pool"
+            scope = "{{s_node}}/pressure/work-pool"
             [[counts]]
             counted = "waited_ms"
             value = 900
-            scope = "{{Node}}/pressure/send-pool"
+            scope = "{{s_node}}/pressure/send-pool"
             [[counts]]
             counted = "waited_ms"
             value = 61000
-            scope = "{{Node}}/pressure/work-pool"
+            scope = "{{s_node}}/pressure/work-pool"
             [[counts]]
             counted = "room_bytes"
             value = 7000
-            scope = "{{Node}}/storage"
+            scope = "{{s_node}}/storage"
             """);
-        IOperatorSurface surface = new SnapshotOperator(path);
+        using SnapshotOperator snapshot = new(path);
+        IOperatorSurface surface = snapshot;
 
-        PressureFigures pressure = surface.Pressure(Node);
+        PressureFigures pressure = surface.Pressure(s_node);
 
         Assert.Equal(42UL, pressure.Of(Counted.Threads));
         Assert.Equal(61_000UL, pressure.Of(Counted.WaitedMs));
@@ -68,13 +69,13 @@ public sealed class PressureFiguresTest
         Assert.Equal("61,000", pressure.Published[1].Figure);
         Assert.Equal(English.Meaning(Counted.WaitedMs), pressure.Published[1].Meaning);
         Assert.Equal("threads 42  waited_ms 61,000  room_bytes 7,000", English.Pressure(pressure));
-        Assert.False(surface.Figures(Node).HasValues, "a level is no count");
+        Assert.False(surface.Figures(s_node).HasValues, "a level is no count");
 
-        ScopeItem storage = surface.Describe($"{Node}/storage");
+        ScopeItem storage = surface.Describe($"{s_node}/storage");
         Assert.True(storage.Exists, "a scope with pressure alone is there");
         Assert.Equal(7_000UL, storage.Pressure.Of(Counted.RoomBytes));
 
-        ScopeItem pool = ScopeItem.Children(surface, $"{Node}/pressure")
+        ScopeItem pool = ScopeItem.Children(surface, $"{s_node}/pressure")
             .Single(row => row.Name.EndsWith("send-pool", StringComparison.Ordinal));
         Assert.Equal(HealthState.Stressed, pool.Health);
         Assert.Equal("holds 40 of 48 threads", pool.Evidence);

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using Xmip.Abi.Module;
@@ -22,60 +23,60 @@ namespace Xmip.Operate;
 /// </remarks>
 public sealed class Operator : IDisposable
 {
-    private readonly nint _library;
     private readonly XmipOperate _table;
+
+    // Optional symbols, each looked for once at load.
+    private readonly bool _starts;
+    private readonly bool _validates;
+
     private bool _disposed;
+
+    private Operator(nint library, XmipOperate table, string path)
+    {
+        _table = table;
+        _starts = NativeLibrary.TryGetExport(library, OperateAbi.StartEntrypoint, out _);
+        _validates = NativeLibrary.TryGetExport(library, OperateAbi.ValidateEntrypoint, out _);
+        Source = path;
+    }
 
     /// <summary>The library this table came from, for a surface to show.</summary>
     public string Source { get; }
 
-    private Operator(nint library, XmipOperate table, string path)
-    {
-        _library = library;
-        _table = table;
-        Source = path;
-    }
-
     /// <summary>
-    /// Load the runtime's native library and take its operator table.
-    /// Returns <c>null</c>, with the reason, when it cannot — a surface that
-    /// cannot reach a node shows that rather than an empty tree.
+    /// Load the runtime's native library and take its operator table in
+    /// <paramref name="loaded"/>; or false with why in
+    /// <paramref name="reason"/> — a surface that cannot reach a node shows
+    /// that rather than an empty tree.
     /// </summary>
-    public static Operator? Load(string path, out string reason)
+    public static bool TryLoad(
+        string path,
+        [NotNullWhen(true)] out Operator? loaded,
+        [NotNullWhen(false)] out string? reason)
     {
+        loaded = null;
+
         if (!NativeRuntime.TryLoad(path, out nint library, out reason))
         {
-            return null;
+            return false;
         }
 
-        if (!NativeLibrary.TryGetExport(library, OperateAbi.Entrypoint, out nint symbol))
+        if (!NativeLibrary.TryGetExport(library, OperateAbi.Entrypoint, out _))
         {
-            NativeRuntime.Free(library);
             reason = $"{path} does not export {OperateAbi.Entrypoint}";
-            return null;
+            return false;
         }
 
-        delegate* unmanaged[Cdecl]<uint, XmipOperate*, int> entry =
-            (delegate* unmanaged[Cdecl]<uint, XmipOperate*, int>)symbol;
-        XmipOperate table;
-        int status;
+        XmipStatus status = RuntimeExports.Operate(OperateAbi.Version, out XmipOperate table);
 
-        // The library's own entry point, given the one table this frame holds.
-        unsafe
+        if (status != XmipStatus.Ok)
         {
-            status = entry(OperateAbi.Version, &table);
+            reason = $"{OperateAbi.Entrypoint} refused version {OperateAbi.Version} "
+                + $"with status {status}";
+            return false;
         }
 
-        if (status != 0)
-        {
-            NativeRuntime.Free(library);
-            reason = $"{OperateAbi.Entrypoint} refused version {OperateAbi.Version} " +
-                $"with status {status}";
-            return null;
-        }
-
-        reason = string.Empty;
-        return new Operator(library, table, path);
+        loaded = new Operator(library, table, path);
+        return true;
     }
 
     /// <summary>
@@ -87,21 +88,10 @@ public sealed class Operator : IDisposable
     /// </summary>
     public XmipStatus Start(string configurationPath)
     {
-        if (!NativeLibrary.TryGetExport(_library, OperateAbi.StartEntrypoint, out nint symbol))
-        {
-            return XmipStatus.Unsupported;
-        }
+        ArgumentNullException.ThrowIfNull(configurationPath);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
 
-        delegate* unmanaged[Cdecl]<XmipStr, int> start =
-            (delegate* unmanaged[Cdecl]<XmipStr, int>)symbol;
-
-        using PinnedStr path = XmipStr.Pin(configurationPath);
-
-        // The path is pinned until the call returns.
-        unsafe
-        {
-            return (XmipStatus)start(path.Value);
-        }
+        return _starts ? RuntimeExports.Start(configurationPath) : XmipStatus.Unsupported;
     }
 
     /// <summary>
@@ -114,45 +104,24 @@ public sealed class Operator : IDisposable
     /// </summary>
     public ValidationRecord Validate(string configuration)
     {
-        if (!NativeLibrary.TryGetExport(_library, OperateAbi.ValidateEntrypoint, out nint symbol))
+        ArgumentNullException.ThrowIfNull(configuration);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
+
+        if (!_validates)
         {
             return new ValidationRecord(XmipStatus.Unsupported, []);
         }
 
-        delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> validate =
-            (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)symbol;
-
-        using PinnedStr text = XmipStr.Pin(configuration);
-
-        nuint needed = 0;
-        int status;
-
-        // The text is pinned until the second call returns.
-        unsafe
-        {
-            status = validate(text.Value, null, 0, &needed);
-        }
-
-        if (needed == 0)
-        {
-            return new ValidationRecord((XmipStatus)status, []);
-        }
-
-        byte[] report = new byte[needed];
-
-        fixed (byte* buffer = report)
-        {
-            unsafe
-            {
-                status = validate(text.Value, buffer, needed, &needed);
-            }
-        }
-
-        int length = checked((int)Math.Min(needed, (nuint)report.Length));
-        string[] problems = Encoding.UTF8.GetString(report, 0, length)
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        return new ValidationRecord((XmipStatus)status, problems);
+        // Asked first with no room: a good document answers nothing.
+        return NativeAnswer.Ask(
+            configuration,
+            0,
+            static (text, into, out length) =>
+                RuntimeExports.Validate(text, into, (nuint)into.Length, out length),
+            static (_, status, report) => new ValidationRecord(
+                status,
+                Encoding.UTF8.GetString(report).Split(
+                    '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
     }
 
     /// <summary>A header timestamp — nanoseconds since the Unix epoch — as a
@@ -163,15 +132,13 @@ public sealed class Operator : IDisposable
     }
 
     /// <summary>Release the table, then the library. After this, nothing
-    /// borrowed from either is valid.</summary>
+    /// borrowed from either is valid; twice does nothing more.</summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, true))
         {
             return;
         }
-
-        _disposed = true;
 
         // The table's own destructor, once, while the library is loaded.
         unsafe
@@ -181,7 +148,5 @@ public sealed class Operator : IDisposable
                 _table.Destroy(_table.Ctx);
             }
         }
-
-        NativeRuntime.Free(_library);
     }
 }

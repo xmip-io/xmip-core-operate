@@ -12,17 +12,12 @@ public sealed class SurfaceChoiceTest : IDisposable
     [Fact]
     public void ARemoteThatNamesNoNodeIsRefusedInOneSentence()
     {
-        // --remote and -Remote say the same thing, and the precedence refuses
-        // the line itself rather than blaming the document. What an address
-        // that names something is, the runtime judges as it opens it.
-        SurfaceLine line = new(Remote: " ");
-
-        Assert.Null(line.Refusal);
+        // --remote and -Remote say the same thing, in the runtime's words.
+        // What an address that names something is, the runtime judges as it
+        // opens it.
         Assert.Equal(
             "A remote needs a node's operate address, like node1:7401.",
             RemoteOperator.Refusal(" "));
-        Assert.Null(new SurfaceLine(Remote: "node1:7401").Refusal);
-        Assert.Null(SurfaceLine.None.Refusal);
     }
 
     [Fact]
@@ -90,23 +85,10 @@ public sealed class SurfaceChoiceTest : IDisposable
             [Xmip]
             """);
 
-        Assert.False(SurfaceChoice.IsChosen(document.Configuration));
-
         InvalidOperationException refused = Assert.Throws<InvalidOperationException>(
             () => SurfaceChoice.Open(document.Configuration, document.Directory));
 
         Assert.Contains("Xmip:Surface is not set", refused.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ASurfaceIsChosenTheMomentTheKeyIsSet()
-    {
-        using Document document = new("""
-            [Xmip]
-            Surface = "snapshot"
-            """);
-
-        Assert.True(SurfaceChoice.IsChosen(document.Configuration));
     }
 
     [Fact]
@@ -172,13 +154,13 @@ public sealed class SurfaceChoiceTest : IDisposable
     // 2026-09-18 and 2026-09-20). Held here since 2026-09-24; the executable's
     // own tests held it before, and the prompt wrote it a second time. A
     // name alone: nothing is made there.
-    private readonly TestFolder folder = new("surface-choice");
+    private readonly TestFolder _folder = new("surface-choice");
 
-    private string Beside => folder.Inside("bin");
+    private string Beside => _folder.Inside("bin");
 
     public void Dispose()
     {
-        folder.Dispose();
+        _folder.Dispose();
     }
 
     [Fact]
@@ -324,23 +306,23 @@ public sealed class SurfaceChoiceTest : IDisposable
     /// read the way a host reads it.</summary>
     private sealed class Document : IDisposable
     {
-        private readonly TestFolder folder = new("surface-choice");
+        private readonly TestFolder _folder = new("surface-choice");
 
         public Document(string toml)
         {
-            string file = folder.Inside("gui.toml");
+            string file = _folder.Inside("gui.toml");
             File.WriteAllText(file, toml);
             Configuration = TomlDocument.Read(file);
         }
 
-        public string Directory => folder.Path;
+        public string Directory => _folder.Path;
 
         public IConfigurationRoot Configuration { get; }
 
         public void Dispose()
         {
             (Configuration as IDisposable)?.Dispose();
-            folder.Dispose();
+            _folder.Dispose();
         }
     }
 }

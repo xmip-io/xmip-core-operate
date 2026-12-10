@@ -1,4 +1,3 @@
-using System.Text.Json;
 
 namespace Xmip.Operate;
 
@@ -69,38 +68,29 @@ public sealed record SubscriptionList(IReadOnlyList<SubscriptionRecord> Subscrip
     public static SubscriptionList Empty { get; } = new([]);
 
     /// <summary>The list section 14 wrote.</summary>
-    public static SubscriptionList Parse(ReadOnlyMemory<byte> json)
+    public static SubscriptionList Parse(ReadOnlySpan<byte> json)
     {
-        using JsonDocument answer = JsonDocument.Parse(json);
-        JsonElement root = answer.RootElement;
+        SubscriptionsWire wire = OperateJson.Read(json, OperateJson.Default.SubscriptionsWire);
 
-        return new SubscriptionList(
-            [.. root.GetProperty("subscriptions").EnumerateArray().Select(Record)]);
+        return new SubscriptionList([.. wire.Subscriptions.Select(Record)]);
     }
 
-    private static SubscriptionRecord Record(JsonElement entry)
+    private static SubscriptionRecord Record(SubscriptionWire entry)
     {
-        string Text(string name)
-        {
-            return entry.GetProperty(name).GetString() ?? string.Empty;
-        }
-
         return new SubscriptionRecord(
-            Text("node"),
-            Text("name"),
-            Text("application"),
-            Text("filter"),
-            Text("destination"),
-            Text("file"),
-            Text("configuration"),
-            Text("state"),
-            entry.GetProperty("paused").GetBoolean(),
-            Text("by"),
-            entry.GetProperty("picked_up").GetUInt64(),
-            entry.GetProperty("held").GetUInt64(),
-            Operator.FromNanos(entry.GetProperty("since_unix_nanos").GetInt64()),
-            entry.TryGetProperty("send_ports", out JsonElement ports)
-                ? [.. ports.EnumerateArray().Select(port => port.GetString() ?? string.Empty)]
-                : []);
+            OperateJson.Text(entry.Node),
+            OperateJson.Text(entry.Name),
+            OperateJson.Text(entry.Application),
+            OperateJson.Text(entry.Filter),
+            OperateJson.Text(entry.Destination),
+            OperateJson.Text(entry.File),
+            OperateJson.Text(entry.Configuration),
+            OperateJson.Text(entry.State),
+            entry.Paused,
+            OperateJson.Text(entry.By),
+            entry.PickedUp,
+            entry.Held,
+            Operator.FromNanos(entry.SinceUnixNanos),
+            [.. (entry.SendPorts ?? []).Select(OperateJson.Text)]);
     }
 }

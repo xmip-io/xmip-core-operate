@@ -30,10 +30,10 @@ internal static class ProcessorTime
 
     // GetCurrentProcess's and GetCurrentThread's pseudo-handles, which need
     // no closing.
-    private static readonly nint CurrentProcess = -1;
-    private static readonly nint CurrentThread = -2;
+    private static readonly nint s_currentProcess = -1;
+    private static readonly nint s_currentThread = -2;
 
-    private static readonly Lazy<double> PerMillisecond = new(Calibrated);
+    private static readonly Lazy<double> s_perMillisecond = new(Calibrated);
 
     /// <summary>The calling thread's processor time now, in the platform's
     /// unit; only a difference of two is meaningful.</summary>
@@ -41,7 +41,7 @@ internal static class ProcessorTime
     {
         return !OperatingSystem.IsWindows()
             ? Clock(OperatingSystem.IsMacOS() ? MacThreadClock : LinuxThreadClock)
-            : QueryThreadCycleTime(CurrentThread, out ulong cycles)
+            : QueryThreadCycleTime(s_currentThread, out ulong cycles)
                 ? (long)cycles
                 : throw new InvalidOperationException("QueryThreadCycleTime failed.");
     }
@@ -53,7 +53,7 @@ internal static class ProcessorTime
     {
         return !OperatingSystem.IsWindows()
             ? Clock(OperatingSystem.IsMacOS() ? MacProcessClock : LinuxProcessClock)
-            : QueryProcessCycleTime(CurrentProcess, out ulong cycles)
+            : QueryProcessCycleTime(s_currentProcess, out ulong cycles)
                 ? (long)cycles
                 : throw new InvalidOperationException("QueryProcessCycleTime failed.");
     }
@@ -62,7 +62,7 @@ internal static class ProcessorTime
     /// <see cref="Process"/>es in milliseconds.</summary>
     public static double Milliseconds(long spent)
     {
-        return OperatingSystem.IsWindows() ? spent / PerMillisecond.Value : spent / 1e6;
+        return OperatingSystem.IsWindows() ? spent / s_perMillisecond.Value : spent / 1e6;
     }
 
     private static long Clock(int clock)
@@ -106,16 +106,16 @@ internal static class ProcessorTime
     [DllImport("kernel32", SetLastError = false)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool QueryThreadCycleTime(nint thread, out ulong cycles);
+    private static extern safe bool QueryThreadCycleTime(nint thread, out ulong cycles);
 
     [DllImport("kernel32", SetLastError = false)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool QueryProcessCycleTime(nint process, out ulong cycles);
+    private static extern safe bool QueryProcessCycleTime(nint process, out ulong cycles);
 
     [DllImport("libc", SetLastError = false)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
 #pragma warning disable SA1300, IDE1006 // The C library's own name.
-    private static extern int clock_gettime(int clock, out TimeSpec now);
+    private static extern safe int clock_gettime(int clock, out TimeSpec now);
 #pragma warning restore SA1300, IDE1006
 }

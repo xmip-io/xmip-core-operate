@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -20,14 +18,10 @@ public sealed class RuntimeModules
     // A probe's answer is a few hundred bytes and the lines a module logs;
     // a longer one is asked for again at its true length, which probes the
     // library again.
-    private const int Room = 64 * 1024;
+    private const int Probed = 64 * 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int> _probe;
-
-    internal RuntimeModules(nint library)
+    internal RuntimeModules()
     {
-        _probe = (delegate* unmanaged[Cdecl]<XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.ModuleProbeEntrypoint);
     }
 
     /// <summary>The symbols this binds, each of which a runtime must
@@ -44,33 +38,14 @@ public sealed class RuntimeModules
     {
         ArgumentNullException.ThrowIfNull(library);
 
-        using PinnedStr path = XmipStr.Pin(library);
-        byte[] answer = new byte[Room];
-        nuint needed = 0;
-        int status = Once(path, answer, ref needed);
-
-        if (needed > (nuint)answer.Length)
-        {
-            answer = new byte[(int)needed];
-            status = Once(path, answer, ref needed);
-        }
-
-        return status == 0
-            ? ModuleProbed.Read(Encoding.UTF8.GetString(answer, 0, (int)needed))
-            : throw new InvalidOperationException(
-                $"the runtime answered a probe with {(XmipStatus)status}");
-    }
-
-    // The path is pinned by the caller until both calls return.
-    private int Once(PinnedStr path, byte[] answer, ref nuint needed)
-    {
-        fixed (byte* written = answer)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _probe(path.Value, written, (nuint)answer.Length, length);
-            }
-        }
+        return NativeAnswer.Ask(
+            library,
+            Probed,
+            static (path, into, out length) =>
+                RuntimeExports.ModuleProbe(path, into, (nuint)into.Length, out length),
+            static (_, status, json) => status == XmipStatus.Ok
+                ? ModuleProbed.Read(json)
+                : throw new InvalidOperationException(
+                    $"the runtime answered a probe with {status}"));
     }
 }

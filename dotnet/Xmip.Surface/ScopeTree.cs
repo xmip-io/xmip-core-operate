@@ -183,14 +183,6 @@ public static class ScopeTree
         return ordered.Count == 0 ? null : ordered[0];
     }
 
-    /// <summary>The worst leaf beneath a scope, with its evidence and when it
-    /// was observed — what a Holding scope shows beside the word (ADR-0052
-    /// clause 2). Null when nothing is beneath it.</summary>
-    public static HealthRecord? WorstLeaf(IEnumerable<HealthRecord> records, string scope)
-    {
-        return Worst(records.Where(record => Beneath(record.Scope, scope)));
-    }
-
     /// <summary>Leaves ordered worst first, the order every surface returns
     /// health in: the worse mood, then the higher severity, then the scope —
     /// <c>observe::Standing</c>, asked of the runtime once for the lot, so a
@@ -259,7 +251,8 @@ public static class ScopeTree
             .GroupBy(record => Join(Parts(record.Scope).Take(depth + 1)), StringComparer.Ordinal)
             .Select(group =>
             {
-                HealthRecord worst = Worst(group)!;
+                // A group holds one record at least, so it has a first.
+                HealthRecord worst = WorstFirst(group)[0];
                 bool isLeaf = group.All(record => Parts(record.Scope).Length == depth + 1);
 
                 return new Branch(

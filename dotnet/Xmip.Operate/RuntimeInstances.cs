@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
@@ -19,17 +18,11 @@ namespace Xmip.Operate;
 /// from any thread.</remarks>
 public sealed class RuntimeInstances
 {
-    // A list fits in this, or is asked for again at its true length.
-    private const int Room = 16 * 1024;
+    // A list is this long or less, nearly always.
+    private const int Listing = 16 * 1024;
 
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, uint, byte*, nuint, nuint*, int> _instances;
-
-    internal RuntimeInstances(nint library)
+    internal RuntimeInstances()
     {
-        _instances = (delegate* unmanaged[Cdecl]<
-            XmipStr, XmipStr, uint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.InstancesEntrypoint);
     }
 
     /// <summary>The symbols this binds, each of which a runtime must export;
@@ -53,39 +46,13 @@ public sealed class RuntimeInstances
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(workProcess);
 
-        Utf8Pack pack = new([node, workProcess]);
-        byte[] text = new byte[Room];
-        nuint needed = 0;
-        int status = Listed(pack, most, text, ref needed);
-
-        if (needed > (nuint)text.Length)
-        {
-            text = new byte[(int)needed];
-            status = Listed(pack, most, text, ref needed);
-        }
-
-        return status == 0
-            ? WorkProcessInstanceList.Parse(text.AsMemory(0, (int)needed))
-            : throw new InvalidOperationException(
-                Encoding.UTF8.GetString(text, 0, (int)Math.Min(needed, (nuint)text.Length)));
-    }
-
-    private int Listed(Utf8Pack pack, uint most, byte[] text, ref nuint needed)
-    {
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = text)
-        fixed (nuint* length = &needed)
-        {
-            unsafe
-            {
-                return _instances(
-                    pack.Borrow(data, 0),
-                    pack.Borrow(data, 1),
-                    most,
-                    written,
-                    (nuint)text.Length,
-                    length);
-            }
-        }
+        return NativeAnswer.Ask(
+            (Node: node, WorkProcess: workProcess, Most: most),
+            Listing,
+            static (state, into, out length) => RuntimeExports.Instances(
+                state.Node, state.WorkProcess, state.Most, into, (nuint)into.Length, out length),
+            static (_, status, json) => status == XmipStatus.Ok
+                ? WorkProcessInstanceList.Parse(json)
+                : throw new InvalidOperationException(Encoding.UTF8.GetString(json)));
     }
 }

@@ -27,12 +27,4 @@ public sealed record SurfaceLine(
 {
     /// <summary>Nothing stated: the document decides.</summary>
     public static SurfaceLine None { get; } = new();
-
-    /// <summary>Why the line cannot be obeyed, or null when it can: a blank
-    /// remote is no statement, and what an address that names something is,
-    /// the runtime judges as it opens it (<see cref="RemoteOperator.Refusal"/>
-    /// says what a <c>--remote</c> naming nothing is told). Asked before the
-    /// runtime library the line states is loaded, so it asks the runtime
-    /// nothing.</summary>
-    public string? Refusal => null;
 }

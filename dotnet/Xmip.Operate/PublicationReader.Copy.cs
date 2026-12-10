@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -7,155 +8,173 @@ namespace Xmip.Operate;
 // freed.
 public sealed partial class PublicationReader
 {
-    private Publication Copied(nint handle)
-    {
-        XmipPublicationHead head;
+    // A publication carries this many records, nodes or links or fewer,
+    // nearly always: each is asked for into this many first.
+    private const int Many = 256;
 
-        // Everything the handle lends is copied out here, before Read frees it.
+    // A list section 11, 14, 15, 16 or 29 writes is this long or less, nearly
+    // always.
+    private const int Listing = 4096;
+
+    // A run names this many tests, nodes or roles or fewer, nearly always.
+    private const int Named = 16;
+
+    private static Publication Copied(PublicationHandle publication)
+    {
+        Check(RuntimeExports.PublicationHead(publication, out XmipPublicationHead head));
+
+        XmipHealthEntry[] records = Fill<PublicationHandle, XmipHealthEntry>(
+            publication,
+            static (handle, into, out count) =>
+                RuntimeExports.PublicationRecords(handle, into, (nuint)into.Length, out count));
+        XmipMeasurement[] counts = Fill<PublicationHandle, XmipMeasurement>(
+            publication,
+            static (handle, into, out count) =>
+                RuntimeExports.PublicationCounts(handle, into, (nuint)into.Length, out count));
+
+        // Everything the handle lends is copied out here, before it is freed.
         unsafe
         {
-            Check(_head(handle, &head));
-
             string source = head.Source.Read();
 
             return new Publication(
                 source,
                 head.Node.Read(),
-                [.. Fill(_records, handle).Select(PublicationEntries.Record)],
-                [.. Fill(_counts, handle).Select(PublicationEntries.Count)],
-                head.HasTopology == 0 ? null : Topology(handle, head, source),
-                head.HasRun == 0 ? null : Run(handle, head),
-                SubscriptionList.Parse(Listed(_subscriptions, handle)),
-                EventSubscriptionList.Parse(Listed(_eventSubscriptions, handle)),
-                DeadMessageList.Parse(Listed(_deadMessages, handle)),
-                FailedMessageList.Parse(Listed(_failedMessages, handle)),
-                WorkProcessInstanceList.Parse(Listed(_instances, handle)))
+                [.. records.Select(PublicationEntries.Record)],
+                [.. counts.Select(PublicationEntries.Count)],
+                head.HasTopology == 0 ? null : Topology(publication, head, source),
+                head.HasRun == 0 ? null : Run(publication, head),
+                Listed(
+                    publication,
+                    static (handle, into, out length) => RuntimeExports.PublicationSubscriptions(
+                        handle, into, (nuint)into.Length, out length),
+                    SubscriptionList.Parse),
+                Listed(
+                    publication,
+                    static (handle, into, out length) =>
+                        RuntimeExports.PublicationEventSubscriptions(
+                            handle, into, (nuint)into.Length, out length),
+                    EventSubscriptionList.Parse),
+                Listed(
+                    publication,
+                    static (handle, into, out length) => RuntimeExports.PublicationDeadMessages(
+                        handle, into, (nuint)into.Length, out length),
+                    DeadMessageList.Parse),
+                Listed(
+                    publication,
+                    static (handle, into, out length) =>
+                        RuntimeExports.PublicationFailedMessages(
+                            handle, into, (nuint)into.Length, out length),
+                    FailedMessageList.Parse),
+                Listed(
+                    publication,
+                    static (handle, into, out length) => RuntimeExports.PublicationInstances(
+                        handle, into, (nuint)into.Length, out length),
+                    WorkProcessInstanceList.Parse))
             {
                 Naming = new PublishedNaming(head.ShortName.Read(), head.ClusterFile.Read()),
             };
         }
     }
 
-    // Section 11's, 14's, 15's, 16's or 29's list over this handle: JSON, asked
-    // again at its length.
-    private static ReadOnlyMemory<byte> Listed(
-        delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint*, int> list, nint handle)
+    // Section 11's, 14's, 15's, 16's or 29's list over this handle, read from
+    // the JSON it writes.
+    private static T Listed<T>(
+        PublicationHandle publication,
+        NativeAnswer.Asking<PublicationHandle, byte> list,
+        Func<ReadOnlySpan<byte>, T> parse)
     {
-        byte[] text = new byte[4096];
-        nuint needed = 0;
-
-        fixed (byte* into = text)
-        {
-            unsafe
+        return NativeAnswer.Ask(
+            (Handle: publication, List: list, Parse: parse),
+            Listing,
+            static (state, into, out length) => state.List(state.Handle, into, out length),
+            static (state, status, json) =>
             {
-                Check(list(handle, into, (nuint)text.Length, &needed));
-            }
-        }
-
-        if (needed > (nuint)text.Length)
-        {
-            text = new byte[checked((int)needed)];
-
-            fixed (byte* into = text)
-            {
-                unsafe
-                {
-                    Check(list(handle, into, (nuint)text.Length, &needed));
-                }
-            }
-        }
-
-        return text.AsMemory(0, (int)needed);
+                Check(status);
+                return state.Parse(json);
+            });
     }
 
-    private TopologySnapshot Topology(nint handle, XmipPublicationHead head, string source)
+    private static TopologySnapshot Topology(
+        PublicationHandle publication, XmipPublicationHead head, string source)
     {
+        XmipTopologyNode[] drawn = Fill<PublicationHandle, XmipTopologyNode>(
+            publication,
+            static (handle, into, out count) =>
+                RuntimeExports.PublicationNodes(handle, into, (nuint)into.Length, out count));
+        XmipTopologyLink[] links = Fill<PublicationHandle, XmipTopologyLink>(
+            publication,
+            static (handle, into, out count) =>
+                RuntimeExports.PublicationLinks(handle, into, (nuint)into.Length, out count));
+
         unsafe
         {
             string drawnBy = head.TopologySource.Read();
-            TopologyNode[] nodes = [.. Fill(_nodes, handle).Select(PublicationEntries.Node)];
+            TopologyNode[] nodes = [.. drawn.Select(PublicationEntries.Node)];
 
             return new TopologySnapshot(
                 nodes,
-                [.. Fill(_links, handle).Select(PublicationEntries.Link)],
+                [.. links.Select(PublicationEntries.Link)],
                 Operator.FromNanos(head.TopologyObservedUnixNanos),
                 drawnBy.Length > 0 ? drawnBy : source,
-                Paths(handle, nodes),
-                Places(handle, nodes));
+                Paths(publication, nodes),
+                Places(publication, nodes));
         }
     }
 
-    private PublishedRun Run(nint handle, XmipPublicationHead head)
+    private static PublishedRun Run(PublicationHandle publication, XmipPublicationHead head)
     {
         unsafe
         {
             return new PublishedRun(
                 head.Cluster.Read(),
-                Listed(handle, RunList.Tests),
-                Listed(handle, RunList.Nodes),
-                Listed(handle, RunList.Roles),
-                Listed(handle, RunList.Capabilities),
+                Listed(publication, RunList.Tests),
+                Listed(publication, RunList.Nodes),
+                Listed(publication, RunList.Roles),
+                Listed(publication, RunList.Capabilities),
                 head.Stress.Read(),
-                Listed(handle, RunList.Real));
+                Listed(publication, RunList.Real));
         }
     }
 
-    private string[] Listed(nint handle, RunList list)
+    // A run's words: borrows of the handle, copied out while it is open.
+    private static string[] Listed(PublicationHandle publication, RunList list)
     {
-        nuint count = 0;
-
-        unsafe
-        {
-            Check(_run(handle, (uint)list, null, 0, &count));
-        }
-
-        XmipStr[] words = new XmipStr[count];
-
-        fixed (XmipStr* into = words)
-        {
-            unsafe
+        return NativeAnswer.Ask<(PublicationHandle Handle, RunList List), XmipStr, string[]>(
+            (publication, list),
+            Named,
+            static (state, into, out count) => RuntimeExports.PublicationRun(
+                state.Handle, state.List, into, (nuint)into.Length, out count),
+            static (_, status, words) =>
             {
-                Check(_run(handle, (uint)list, into, count, &count));
-            }
-        }
+                Check(status);
 
-        unsafe
-        {
-            return [.. words.Select(word => word.Read())];
-        }
+                unsafe
+                {
+                    return PublicationEntries.Words(words);
+                }
+            });
     }
 
-    private static T[] Fill<T>(
-        delegate* unmanaged[Cdecl]<nint, T*, nuint, nuint*, int> fill, nint handle)
+    // Every entry of one of the handle's arrays, each still borrowing from
+    // the handle.
+    private static T[] Fill<THandle, T>(THandle handle, NativeAnswer.Asking<THandle, T> fill)
+        where THandle : SafeHandle
         where T : unmanaged
     {
-        nuint count = 0;
-
-        unsafe
-        {
-            Check(fill(handle, null, 0, &count));
-        }
-
-        T[] found = new T[count];
-
-        fixed (T* into = found)
-        {
-            unsafe
-            {
-                Check(fill(handle, into, count, &count));
-            }
-        }
-
-        return found;
+        return NativeAnswer.Ask<
+            (THandle Handle, NativeAnswer.Asking<THandle, T> Fill), T, T[]>(
+            (handle, fill),
+            Many,
+            static (state, into, out count) => state.Fill(state.Handle, into, out count),
+            static (_, status, found) => Check(status) ? found.ToArray() : []);
     }
 
-    // Any other status is a runtime breaking section 8's promise, not an answer.
-    private static void Check(int status)
-    {
-        if (status != 0)
-        {
-            throw new InvalidOperationException(
-                $"the runtime answered a section 8 read with {(XmipStatus)status}");
-        }
-    }
+    // Any other status is a runtime breaking section 8's promise, not an
+    // answer. True, so a reader can say Check(status) ? read : none.
+    private static bool Check(XmipStatus status) =>
+        status == XmipStatus.Ok
+            ? true
+            : throw new InvalidOperationException(
+                $"the runtime answered a section 8 read with {status}");
 }

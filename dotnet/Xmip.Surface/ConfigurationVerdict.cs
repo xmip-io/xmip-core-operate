@@ -38,6 +38,8 @@ public sealed record ConfigurationVerdict(
     /// <summary>The runtime's answer to a validation, with the sentence.</summary>
     public static ConfigurationVerdict Validated(string path, ValidationRecord answer)
     {
+        ArgumentNullException.ThrowIfNull(answer);
+
         return new(path, answer.Status, answer.Problems, English.Validated(path, answer));
     }
 

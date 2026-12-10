@@ -1,5 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
-using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
@@ -18,18 +18,8 @@ namespace Xmip.Operate;
 /// JSON, in memory only (ADR-0031 clause 2).</remarks>
 public sealed class RuntimeDocuments
 {
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, byte*, nuint, nuint*, int> _read;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, byte*, nuint, nuint*, int> _write;
-    private readonly delegate* unmanaged[Cdecl]<
-        XmipStr, XmipStr, byte*, nuint, nuint*, int> _set;
-
-    internal RuntimeDocuments(nint library)
+    internal RuntimeDocuments()
     {
-        _read = RuntimeDesign.Export(library, OperateAbi.DocumentReadEntrypoint);
-        _write = RuntimeDesign.Export(library, OperateAbi.DocumentWriteEntrypoint);
-        _set = RuntimeDesign.Export(library, OperateAbi.DocumentSetEntrypoint);
     }
 
     /// <summary>The symbols this binds, each of which a runtime must export,
@@ -42,20 +32,28 @@ public sealed class RuntimeDocuments
     ];
 
     /// <summary>The TOML <paramref name="text"/> as a JSON object: a table an
-    /// object, an array an array, a date or time its TOML text. False, with
-    /// the reader's sentence in <paramref name="answer"/>, when it is not
-    /// TOML.</summary>
-    public bool TryRead(string text, out string answer)
+    /// object, an array an array, a date or time its TOML text, in
+    /// <paramref name="read"/>. False, with the reader's sentence in
+    /// <paramref name="refusal"/>, when it is not TOML.</summary>
+    public bool TryRead(
+        string text,
+        [NotNullWhen(true)] out string? read,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return RuntimeDesign.Call(_read, text, string.Empty, out answer);
+        return RuntimeDesign.TryCall(
+            RuntimeExports.DocumentRead, text, string.Empty, out read, out refusal);
     }
 
-    /// <summary>The JSON object <paramref name="json"/> written as TOML.
-    /// False, with the refusal, when it is no object or holds a
-    /// null.</summary>
-    public bool TryWrite(string json, out string answer)
+    /// <summary>The JSON object <paramref name="json"/> written as TOML, in
+    /// <paramref name="written"/>. False, with the refusal, when it is no
+    /// object or holds a null.</summary>
+    public bool TryWrite(
+        string json,
+        [NotNullWhen(true)] out string? written,
+        [NotNullWhen(false)] out string? refusal)
     {
-        return RuntimeDesign.Call(_write, json, string.Empty, out answer);
+        return RuntimeDesign.TryCall(
+            RuntimeExports.DocumentWrite, json, string.Empty, out written, out refusal);
     }
 
     /// <summary>
@@ -63,11 +61,17 @@ public sealed class RuntimeDocuments
     /// of the table <paramref name="table"/> names from the root set to
     /// <paramref name="value"/>, or removed where it is null; every comment,
     /// blank line and order elsewhere as written. A table missing on the way
-    /// is added when a value is set. False, with the refusal, when the text
-    /// is not TOML or a key on the way holds a value.
+    /// is added when a value is set, in <paramref name="set"/>. False, with
+    /// the refusal, when the text is not TOML or a key on the way holds a
+    /// value.
     /// </summary>
     public bool TrySet(
-        string text, IReadOnlyList<string> table, string key, JsonNode? value, out string answer)
+        string text,
+        IReadOnlyList<string> table,
+        string key,
+        JsonNode? value,
+        [NotNullWhen(true)] out string? set,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(key);
@@ -79,6 +83,6 @@ public sealed class RuntimeDocuments
             ["value"] = value?.DeepClone(),
         }.ToJsonString();
 
-        return RuntimeDesign.Call(_set, text, edit, out answer);
+        return RuntimeDesign.TryCall(RuntimeExports.DocumentSet, text, edit, out set, out refusal);
     }
 }

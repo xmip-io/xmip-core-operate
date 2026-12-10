@@ -1,6 +1,6 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -19,16 +19,12 @@ namespace Xmip.Operate;
 /// from any thread. A node's build only, as sections 10 to 16.</remarks>
 public sealed class RuntimeDatabases
 {
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, uint, uint, byte*, nuint, nuint*, int>
-        _upgrade;
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, nuint, nuint*, int>
-        _write;
+    // What a schema's scripts are in practice, so one call answers; a longer
+    // answer is asked for again at its true length.
+    private const int Scripted = 16 * 1024;
 
-    internal RuntimeDatabases(nint library)
+    internal RuntimeDatabases()
     {
-        _upgrade = (delegate* unmanaged[Cdecl]<XmipStr, uint, uint, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.DatabaseUpgradeEntrypoint);
-        _write = RuntimeDesign.Export(library, OperateAbi.DatabaseWriteEntrypoint);
     }
 
     /// <summary>Section 20's symbols, which a node's runtime exports.</summary>
@@ -38,103 +34,102 @@ public sealed class RuntimeDatabases
     /// <summary>
     /// The scripts of <paramref name="upgrade"/> written into
     /// <paramref name="folder"/>, made where it is not, none over a file —
-    /// the paths written; or null with the runtime's sentence in
-    /// <paramref name="refused"/> (<c>xmip_database_write_v1</c>, the rule
-    /// <c>xmip database --out</c> writes by).
+    /// the paths written, in <paramref name="written"/>; or false with the
+    /// runtime's sentence in <paramref name="refusal"/>
+    /// (<c>xmip_database_write_v1</c>, the rule <c>xmip database --out</c>
+    /// writes by).
     /// </summary>
-    public IReadOnlyList<string>? Write(
-        DatabaseUpgrade upgrade, string folder, out string refused)
+    public bool TryWrite(
+        DatabaseUpgrade upgrade,
+        string folder,
+        [NotNullWhen(true)] out IReadOnlyList<string>? written,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(upgrade);
         ArgumentNullException.ThrowIfNull(folder);
 
-        string scripts = new System.Text.Json.Nodes.JsonObject
+        string scripts = new JsonObject
         {
             ["version"] = upgrade.Version,
-            ["scripts"] = new System.Text.Json.Nodes.JsonArray(
+            ["scripts"] = new JsonArray(
             [
-                .. upgrade.Scripts.Select(script => (System.Text.Json.Nodes.JsonNode?)
-                    new System.Text.Json.Nodes.JsonObject
-                    {
-                        ["name"] = script.Name,
-                        ["text"] = script.Text,
-                    }),
+                .. upgrade.Scripts.Select(script => (JsonNode?)new JsonObject
+                {
+                    ["name"] = script.Name,
+                    ["text"] = script.Text,
+                }),
             ]),
         }.ToJsonString();
 
-        if (!RuntimeDesign.Call(_write, scripts, folder, out string answer))
+        written = null;
+
+        if (!RuntimeDesign.TryCall(
+            RuntimeExports.DatabaseWrite, scripts, folder, out string? answer, out refusal))
         {
-            refused = answer;
-            return null;
+            return false;
         }
 
-        refused = string.Empty;
-        using JsonDocument written = JsonDocument.Parse(answer);
-        return
+        written =
         [
-            .. written.RootElement.EnumerateArray()
-                .Select(path => path.GetString() ?? string.Empty),
+            .. OperateJson.Read(answer, OperateJson.Default.StringArray)
+                .Select(OperateJson.Text),
         ];
+        return true;
     }
 
     /// <summary>
     /// The scripts that bring each database on <paramref name="server"/> —
     /// <c>postgresql</c>, <c>mssql</c> or <c>mariadb</c> — from schema version
-    /// <paramref name="from"/> to <paramref name="to"/>, zero for this build's;
-    /// or, refused, the runtime's sentence and no script.
+    /// <paramref name="from"/> to <paramref name="to"/>, zero for this build's,
+    /// in <paramref name="upgrade"/>; or false with the runtime's sentence in
+    /// <paramref name="refusal"/>.
     /// </summary>
-    public DatabaseUpgrade Upgrade(string server, uint from, uint to)
+    [SuppressMessage("Style", "IDE0072:Add missing cases",
+        Justification = "XmipStatus is extensible: a module may add values.")]
+    public bool TryUpgrade(
+        string server,
+        uint from,
+        uint to,
+        [NotNullWhen(true)] out DatabaseUpgrade? upgrade,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(server);
 
-        byte[] word = Encoding.UTF8.GetBytes(server);
-        byte[] room = new byte[RuntimeRemotes.Room];
+        (DatabaseUpgrade? answered, string? refused) = NativeAnswer.Ask<
+            (string Server, uint From, uint To), (DatabaseUpgrade?, string?)>(
+            (server, from, to),
+            Scripted,
+            static (state, into, out length) => RuntimeExports.DatabaseUpgrade(
+                state.Server, state.From, state.To, into, (nuint)into.Length, out length),
+            static (state, status, json) => status switch
+            {
+                XmipStatus.Ok => (Answered(
+                    state.Server,
+                    OperateJson.Read(json, OperateJson.Default.DatabaseUpgradeWire)), null),
+                XmipStatus.Invalid => (null, Encoding.UTF8.GetString(json)),
+                _ => (null, $"the runtime answered with {status}"),
+            });
 
-        while (true)
+        if (answered is not null)
         {
-            nuint length = 0;
-            int status;
-
-            fixed (byte* named = word)
-            fixed (byte* written = room)
-            {
-                unsafe
-                {
-                    status = _upgrade(
-                        new XmipStr(named, (nuint)word.Length), from, to, written,
-                        (nuint)room.Length, &length);
-                }
-            }
-
-            if (length > (nuint)room.Length)
-            {
-                room = new byte[(int)length];
-                continue;
-            }
-
-            string text = Encoding.UTF8.GetString(room, 0, (int)length);
-
-            return status switch
-            {
-                0 => Answered(server, text),
-                (int)XmipStatus.Invalid => new DatabaseUpgrade(server, 0, [], text),
-                _ => new DatabaseUpgrade(
-                    server, 0, [], $"the runtime answered with {(XmipStatus)status}"),
-            };
+            upgrade = answered;
+            refusal = null;
+            return true;
         }
+
+        upgrade = null;
+        refusal = refused ?? string.Empty;
+        return false;
     }
 
-    private static DatabaseUpgrade Answered(string server, string text)
+    private static DatabaseUpgrade Answered(string server, DatabaseUpgradeWire answer)
     {
-        using JsonDocument answer = JsonDocument.Parse(text);
-        JsonElement root = answer.RootElement;
-
         return new DatabaseUpgrade(
             server,
-            root.GetProperty("version").GetUInt32(),
-            [.. root.GetProperty("scripts").EnumerateArray().Select(script => new DatabaseScript(
-                script.GetProperty("name").GetString() ?? string.Empty,
-                script.GetProperty("text").GetString() ?? string.Empty))],
-            null);
+            answer.Version,
+            [
+                .. answer.Scripts.Select(script => new DatabaseScript(
+                    OperateJson.Text(script.Name), OperateJson.Text(script.Text))),
+            ]);
     }
 }

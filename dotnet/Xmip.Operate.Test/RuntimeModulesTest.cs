@@ -17,7 +17,7 @@ public sealed class RuntimeModulesTest
         using TestFolder folder = new("operate-module-missing");
         string missing = folder.Inside("no-such-xmip-module.dll");
 
-        ModuleProbed probed = RuntimeRulesTest.Rules.Modules.Probe(missing);
+        ModuleProbed probed = RuntimeRulesTest.Modules.Probe(missing);
 
         Assert.False(probed.Loaded);
         Assert.Contains("would not open", probed.Unloadable, StringComparison.Ordinal);
@@ -32,7 +32,7 @@ public sealed class RuntimeModulesTest
     {
         string notALibrary = Path.Combine(AppContext.BaseDirectory, "Xmip.Operate.Test.deps.json");
 
-        ModuleProbed probed = RuntimeRulesTest.Rules.Modules.Probe(notALibrary);
+        ModuleProbed probed = RuntimeRulesTest.Modules.Probe(notALibrary);
 
         Assert.False(probed.Loaded);
         Assert.Equal(string.Empty, probed.Provider);

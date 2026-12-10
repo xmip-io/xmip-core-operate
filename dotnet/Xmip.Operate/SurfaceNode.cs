@@ -1,6 +1,5 @@
-using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
@@ -16,27 +15,31 @@ public sealed record SurfaceReading(
 
 /// <summary>
 /// One surface the runtime opened (section 28.2): read, followed, asked to
-/// act. Any thread may call it at once; disposing it waits for every call in
-/// flight, then releases the surface and ends its follow.
+/// act. Any thread may call it at once; disposing it releases the surface
+/// and ends its follow once every call in flight has returned
+/// (<see cref="SurfaceHandle"/>). One nobody disposed is released when its
+/// handle is collected.
 /// </summary>
 public sealed partial class SurfaceNode : IDisposable
 {
-    private readonly SurfaceCalls calls;
-    private readonly nint handle;
-    // The keeper a kept surface signs with, held until the surface is freed.
-    private readonly GCHandle kept;
-    private int inFlight;
-    private int disposed;
+    // An answer fits this first: asked again at its length where asking
+    // twice changes nothing, an act's read in this room once.
+    private const int Answered = 64 * 1024;
 
-    internal SurfaceNode(SurfaceCalls calls, nint handle, GCHandle kept = default)
+    // Where a drill starts when the reading says none.
+    private const string Root = "xmip:///";
+
+    private readonly SurfaceHandle _handle;
+
+    private bool _disposed;
+
+    internal SurfaceNode(SurfaceHandle handle)
     {
-        this.calls = calls;
-        this.handle = handle;
-        this.kept = kept;
+        _handle = handle;
     }
 
     /// <summary>Whether it was released: nothing it is asked crosses then.</summary>
-    public bool Disposed => Volatile.Read(ref disposed) == 1;
+    public bool Disposed => Volatile.Read(ref _disposed);
 
     /// <summary>Where its answers come from, in words.</summary>
     public string Source()
@@ -48,8 +51,7 @@ public sealed partial class SurfaceNode : IDisposable
 
         try
         {
-            _ = calls.Source(handle, out string said);
-            return said;
+            return Text(RuntimeExports.SurfaceSource, 0, string.Empty).Text;
         }
         finally
         {
@@ -61,12 +63,18 @@ public sealed partial class SurfaceNode : IDisposable
     /// (<see cref="SurfaceStanding"/>).</summary>
     public SurfaceStanding Standing()
     {
-        JsonElement said = Asked(() => calls.Standing(handle, out string text) == 0
-            ? text
-            : throw Refused(text));
+        StandingWire said = Taken(
+            RuntimeExports.SurfaceStanding,
+            0,
+            string.Empty,
+            again: true,
+            OperateJson.Default.StandingWire);
+
         return new SurfaceStanding(
-            said.GetProperty("connected").GetBoolean(), Text(said, "reason"),
-            said.GetProperty("gathers").GetBoolean(), Text(said, "declines"));
+            said.Connected,
+            OperateJson.Text(said.Reason),
+            said.Gathers,
+            OperateJson.Text(said.Declines));
     }
 
     /// <summary>Whether it answers now: a node that answers, a snapshot whose
@@ -80,13 +88,7 @@ public sealed partial class SurfaceNode : IDisposable
 
         try
         {
-            byte answers = 0;
-
-            unsafe
-            {
-                Check(calls.Answers(handle, &answers));
-            }
-
+            Check(RuntimeExports.SurfaceAnswers(_handle, out byte answers));
             return answers != 0;
         }
         finally
@@ -101,57 +103,56 @@ public sealed partial class SurfaceNode : IDisposable
     {
         if (!Enter())
         {
-            return new SurfaceReading(seen, false, 0, "xmip:///", string.Empty, 0, 0);
+            return Unread(seen);
         }
 
         try
         {
+            nint publication = 0;
+            nint index = 0;
+            Reading reading = new()
+            {
+                Surface = _handle,
+                Seen = seen,
+                Publication = new Span<nint>(ref publication),
+                Index = new Span<nint>(ref index),
+            };
+
             // Asked first with no room: an unchanged reading answers nothing
             // and costs no allocation; a changed one says how much room its
             // head needs.
-            byte[] text = [];
-
-            while (true)
-            {
-                nint publication = 0;
-                nint index = 0;
-                nuint length = 0;
-                int status;
-
-                fixed (byte* written = text)
+            return NativeAnswer.Ask<Reading, SurfaceReading>(
+                reading,
+                0,
+                static (asked, into, out length) => RuntimeExports.SurfaceRead(
+                    asked.Surface,
+                    asked.Seen,
+                    out asked.Publication[0],
+                    out asked.Index[0],
+                    into,
+                    (nuint)into.Length,
+                    out length),
+                static (asked, status, head) =>
                 {
-                    unsafe
+                    Check(status);
+
+                    if (head.IsEmpty)
                     {
-                        status = calls.Read(
-                            handle, seen, &publication, &index, written, (nuint)text.Length,
-                            &length);
+                        return Unread(asked.Seen);
                     }
-                }
 
-                if (status == (int)XmipStatus.Truncated)
-                {
-                    text = new byte[(int)length];
-                    continue;
-                }
+                    SurfaceHeadWire said = OperateJson.Read(
+                        head, OperateJson.Default.SurfaceHeadWire);
 
-                Check(status);
-
-                if (length == 0)
-                {
-                    return new SurfaceReading(seen, false, 0, "xmip:///", string.Empty, 0, 0);
-                }
-
-                using JsonDocument head = JsonDocument.Parse(text.AsMemory(0, (int)length));
-                JsonElement said = head.RootElement;
-                return new SurfaceReading(
-                    said.GetProperty("reading").GetUInt64(),
-                    said.GetProperty("changed").GetBoolean(),
-                    said.GetProperty("revision").GetUInt64(),
-                    said.GetProperty("root").GetString() ?? "xmip:///",
-                    said.GetProperty("said").GetString() ?? string.Empty,
-                    publication,
-                    index);
-            }
+                    return new SurfaceReading(
+                        said.Reading,
+                        said.Changed,
+                        said.Revision,
+                        said.Root ?? Root,
+                        OperateJson.Text(said.Said),
+                        asked.Publication[0],
+                        asked.Index[0]);
+                });
         }
         finally
         {
@@ -172,15 +173,12 @@ public sealed partial class SurfaceNode : IDisposable
 
         try
         {
-            ulong told = 0;
-            ulong revision = 0;
-            uint waited = (uint)Math.Clamp(within.TotalMilliseconds, 0, uint.MaxValue);
-
-            unsafe
-            {
-                Check(calls.Wait(handle, seen, waited, &told, &revision));
-            }
-
+            Check(RuntimeExports.SurfaceWait(
+                _handle,
+                seen,
+                (uint)Math.Clamp(within.TotalMilliseconds, 0, uint.MaxValue),
+                out ulong told,
+                out ulong revision));
             return (told, revision);
         }
         finally
@@ -189,105 +187,125 @@ public sealed partial class SurfaceNode : IDisposable
         }
     }
 
-    /// <summary>A surface nobody disposed is released when it is collected.</summary>
-    ~SurfaceNode()
-    {
-        Release();
-    }
-
     /// <summary>Release the surface once every call in flight returned.</summary>
     public void Dispose()
     {
-        Release();
-        GC.SuppressFinalize(this);
-    }
-
-    private void Release()
-    {
-        if (Interlocked.Exchange(ref disposed, 1) == 1)
+        if (Interlocked.Exchange(ref _disposed, true))
         {
             return;
         }
 
-        SpinWait spin = default;
-
-        while (Volatile.Read(ref inFlight) > 0)
-        {
-            spin.SpinOnce();
-        }
-
-        unsafe
-        {
-            calls.Free(handle);
-        }
-
-        if (kept.IsAllocated)
-        {
-            unsafe
-            {
-                kept.Free();
-            }
-        }
+        _handle.Dispose();
     }
 
-    private JsonElement Asked(Func<string> ask)
+    // What an unchanged reading, or a disposed surface, answers.
+    private static SurfaceReading Unread(ulong seen)
     {
-        string text = Within(ask);
-        using JsonDocument answer = JsonDocument.Parse(Encoding.UTF8.GetBytes(text));
-        return answer.RootElement.Clone();
+        return new SurfaceReading(seen, false, 0, Root, string.Empty, 0, 0);
     }
 
-    private string Within(Func<string> ask)
+    // One asking, the answer as text whatever the status: asked again at its
+    // length, as asking twice changes nothing.
+    private (XmipStatus Status, string Text) Text(
+        RuntimeExports.SurfaceAsk ask, ulong caller, string input)
     {
-        if (!Enter())
-        {
-            throw new ObjectDisposedException(nameof(SurfaceNode));
-        }
+        return NativeAnswer.Ask(
+            new Taking<string>(ask, _handle, caller, input, null),
+            Answered,
+            static (asked, into, out length) => asked.Ask(
+                asked.Surface,
+                asked.Caller,
+                asked.Input,
+                string.Empty,
+                into,
+                (nuint)into.Length,
+                out length),
+            static (_, status, said) => (status, Encoding.UTF8.GetString(said)));
+    }
+
+    // The runtime's answer read as JSON where it took the asking, refused in
+    // its words where it did not: asked again at its length only where
+    // `again` says asking twice changes nothing. Disposed, the caller's
+    // defect.
+    private T Taken<T>(
+        RuntimeExports.SurfaceAsk ask, ulong caller, string input, bool again,
+        JsonTypeInfo<T> type)
+    {
+        ObjectDisposedException.ThrowIf(!Enter(), this);
 
         try
         {
-            return ask();
+            Taking<T> taking = new(ask, _handle, caller, input, type);
+
+            return again
+                ? NativeAnswer.Ask<Taking<T>, T>(taking, Answered, Asking, Reading)
+                : NativeOnce.Ask<Taking<T>, T>(taking, Answered, Asking, Reading);
         }
         finally
         {
             Exit();
         }
+
+        static XmipStatus Asking(Taking<T> asked, Span<byte> into, out nuint length) =>
+            asked.Ask(
+                asked.Surface,
+                asked.Caller,
+                asked.Input,
+                string.Empty,
+                into,
+                (nuint)into.Length,
+                out length);
+
+        static T Reading(Taking<T> asked, XmipStatus status, ReadOnlySpan<byte> said) =>
+            status == XmipStatus.Ok && asked.Type is { } read
+                ? OperateJson.Read(said, read)
+                : throw Refused(said);
     }
 
-    private static string Text(JsonElement said, string name)
+    // The node's refusal, in its words.
+    private static InvalidOperationException Refused(ReadOnlySpan<byte> said)
     {
-        return said.GetProperty(name).GetString() ?? string.Empty;
+        return new InvalidOperationException(Encoding.UTF8.GetString(said));
     }
 
-    private static InvalidOperationException Refused(string text)
+    // A status that means a defect, the caller's or the runtime's: a surface
+    // that reaches nothing answers OK and says why.
+    private static void Check(XmipStatus status)
     {
-        return new InvalidOperationException(text);
-    }
-
-    private static void Check(int status)
-    {
-        if (status != 0)
+        if (status != XmipStatus.Ok)
         {
             throw new InvalidOperationException(
-                $"the runtime answered a surface with {(XmipStatus)status}");
+                $"the runtime answered a surface with {status}");
         }
     }
 
+    // A call crosses only while the surface is not disposed, the handle held
+    // until it returns.
     private bool Enter()
     {
-        Interlocked.Increment(ref inFlight);
-
-        if (Volatile.Read(ref disposed) == 0)
-        {
-            return true;
-        }
-
-        Interlocked.Decrement(ref inFlight);
-        return false;
+        return !Volatile.Read(ref _disposed) && HandleHold.Enter(_handle);
     }
 
     private void Exit()
     {
-        Interlocked.Decrement(ref inFlight);
+        HandleHold.Exit(_handle);
+    }
+
+    // What one asking is asked with, and the JSON its answer is read as.
+    private readonly record struct Taking<T>(
+        RuntimeExports.SurfaceAsk Ask,
+        SurfaceHandle Surface,
+        ulong Caller,
+        string Input,
+        JsonTypeInfo<T>? Type);
+
+    // What a reading is asked with, and where the publication and its tree
+    // are put.
+    private readonly ref struct Reading
+    {
+        internal SurfaceHandle Surface { get; init; }
+        internal ulong Seen { get; init; }
+        internal Span<nint> Publication { get; init; }
+        internal Span<nint> Index { get; init; }
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
 
@@ -34,7 +35,7 @@ public sealed record Figures(
 
         Figures[] each =
         [
-            .. Kinds.Select(counted => surface.Measure(scope, counted) is { } measured
+            .. s_kinds.Select(counted => surface.Measure(scope, counted) is { } measured
                 ? One(scope, counted, measured.Value, measured.Observed)
                 : None(scope)),
         ];
@@ -56,18 +57,16 @@ public sealed record Figures(
 
         XmipFigures[] wire = [.. parts.Select(Wire)];
         XmipFigures sum = RuntimeLibrary.Rules.ScopeIndexes.Sum(wire);
-        ulong?[] values =
-        [
-            .. new[]
-            {
-                sum.Streams, sum.Messages, sum.Journeys, sum.Bytes, sum.Retrying, sum.Failed,
-            }
-                .Select((value, kind) => (sum.Published & (1 << kind)) != 0 ? (ulong?)value : null),
-        ];
+        byte published = sum.Published;
 
         return new Figures(
             scope,
-            values[0], values[1], values[2], values[3], values[4], values[5],
+            Published(published, 0, sum.Streams),
+            Published(published, 1, sum.Messages),
+            Published(published, 2, sum.Journeys),
+            Published(published, 3, sum.Bytes),
+            Published(published, 4, sum.Retrying),
+            Published(published, 5, sum.Failed),
             sum.Observed != 0
                 ? DateTimeOffset.UnixEpoch.AddTicks(sum.ObservedUnixNanos / 100)
                 : null);
@@ -78,12 +77,20 @@ public sealed record Figures(
     /// a surface keeping its own kind-to-figure table. Null where it was not
     /// published, for a pressure kind (<see cref="PressureFigures.Of"/>), or
     /// for a value the runtime does not define.</summary>
+    [SuppressMessage("Style", "IDE0072:Add missing cases",
+        Justification = "Counted holds the pressure kinds too, none of them a figure.")]
     public ulong? Of(Counted counted)
     {
-        int at = Array.IndexOf(Kinds, counted);
-        ulong?[] values = [Streams, Messages, Journeys, Bytes, Retrying, Failed];
-
-        return at < 0 ? null : values[at];
+        return counted switch
+        {
+            Counted.Streams => Streams,
+            Counted.Messages => Messages,
+            Counted.Journeys => Journeys,
+            Counted.Bytes => Bytes,
+            Counted.Retrying => Retrying,
+            Counted.Failed => Failed,
+            _ => null,
+        };
     }
 
     /// <summary>Whether the publisher supplied at least one figure.</summary>
@@ -93,7 +100,7 @@ public sealed record Figures(
 
     // Every counted kind, in the order the six figures are said and a
     // published mask numbers them.
-    private static readonly Counted[] Kinds =
+    private static readonly Counted[] s_kinds =
     [
         Counted.Streams, Counted.Messages, Counted.Journeys,
         Counted.Bytes, Counted.Retrying, Counted.Failed,
@@ -102,21 +109,23 @@ public sealed record Figures(
     // One kind's figure at a scope, the rest unpublished.
     private static Figures One(string scope, Counted counted, ulong value, DateTimeOffset at)
     {
-        ulong?[] values = [.. Kinds.Select(kind => kind == counted ? (ulong?)value : null)];
-
         return new Figures(
-            scope, values[0], values[1], values[2], values[3], values[4], values[5], at);
+            scope,
+            Only(Counted.Streams),
+            Only(Counted.Messages),
+            Only(Counted.Journeys),
+            Only(Counted.Bytes),
+            Only(Counted.Retrying),
+            Only(Counted.Failed),
+            at);
+
+        ulong? Only(Counted kind) => kind == counted ? value : null;
     }
 
-    // Figures as the header carries them.
+    // Figures as the header carries them: the published mask numbers the
+    // six in the order they are said.
     private static XmipFigures Wire(Figures figures)
     {
-        ulong?[] values =
-        [
-            figures.Streams, figures.Messages, figures.Journeys,
-            figures.Bytes, figures.Retrying, figures.Failed,
-        ];
-
         return new XmipFigures
         {
             Streams = figures.Streams ?? 0,
@@ -125,11 +134,23 @@ public sealed record Figures(
             Bytes = figures.Bytes ?? 0,
             Retrying = figures.Retrying ?? 0,
             Failed = figures.Failed ?? 0,
-            Published = (byte)values
-                .Select((value, kind) => value.HasValue ? 1 << kind : 0)
-                .Aggregate(0, (bits, bit) => bits | bit),
+            Published = (byte)(Bit(figures.Streams, 0) | Bit(figures.Messages, 1)
+                | Bit(figures.Journeys, 2) | Bit(figures.Bytes, 3)
+                | Bit(figures.Retrying, 4) | Bit(figures.Failed, 5)),
             ObservedUnixNanos = figures.Observed is { } at ? RuntimeScopeIndexes.UnixNanos(at) : 0,
             Observed = (byte)(figures.Observed.HasValue ? 1 : 0),
         };
+    }
+
+    // The figure said kind-th where the mask publishes it, else null.
+    private static ulong? Published(byte published, int kind, ulong value)
+    {
+        return (published & (1 << kind)) != 0 ? value : null;
+    }
+
+    // The mask's bit of the figure said kind-th where it is published.
+    private static int Bit(ulong? value, int kind)
+    {
+        return value.HasValue ? 1 << kind : 0;
     }
 }

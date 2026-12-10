@@ -1,10 +1,20 @@
 namespace Xmip.Operate;
 
 // Each section of the operating header a surface asks, as the runtime's rules
-// hold it: bound at load where every build exports it, else where it is
-// first asked and a remote build refused in words (RemoteBuild).
+// hold it: bound at load where the library exports it, else null, and
+// Refusal says why in words (RemoteBuild).
 public sealed partial class RuntimeRules
 {
+    /// <summary>Why a node's section is null here: this library is the
+    /// runtime's remote build, which does not export the first of
+    /// <paramref name="entrypoints"/> it lacks — a section's own
+    /// <c>Entrypoints</c>, such as <see cref="RuntimeDesign.Entrypoints"/>.</summary>
+    public string Refusal(IReadOnlyList<string> entrypoints)
+    {
+        ArgumentNullException.ThrowIfNull(entrypoints);
+        return RemoteBuild.Refusal(_library, entrypoints);
+    }
+
     /// <summary>Section 8: a publication read by the runtime's one
     /// reader.</summary>
     public PublicationReader Publications { get; }
@@ -16,55 +26,46 @@ public sealed partial class RuntimeRules
     /// <summary>Section 10: the cluster's <c>cluster.xmip</c> read, edited and
     /// sliced (ADR-0064, amendment 2026-10-03; ADR-0031, amendment
     /// 2026-10-05).</summary>
-    public RuntimeDesign Design =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeDesign.Entrypoints);
+    public RuntimeDesign? Design { get; }
 
     /// <summary>Section 11: Events, subscribed from .NET and published into
     /// this process (ADR-0065).</summary>
-    public RuntimeEvents Events =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeEvents.Entrypoints);
+    public RuntimeEvents? Events { get; }
 
     /// <summary>Section 12: the technologies the runtime carries and the
     /// settings each declares (ADR-0064, amendment 2026-09-26).</summary>
-    public RuntimeCatalogue Catalogue =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeCatalogue.Entrypoints);
+    public RuntimeCatalogue? Catalogue { get; }
 
     /// <summary>Section 13: a System Process declared, and the declarations
     /// that stand (ADR-0053 clause 3).</summary>
-    public RuntimeProcesses Processes =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeProcesses.Entrypoints);
+    public RuntimeProcesses? Processes { get; }
 
     /// <summary>Section 11, what an operator lists and does: the Event
     /// subscriptions a hub holds, and pause, resume and remove on one
     /// (ADR-0065, amendment 2026-09-29).</summary>
-    public RuntimeEventSubscriptions EventSubscriptions =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeEventSubscriptions.Entrypoints);
+    public RuntimeEventSubscriptions? EventSubscriptions { get; }
 
     /// <summary>Section 14: the Subscriptions of the nodes running in this
     /// process, pause and resume on one, and an operator's order on any
     /// noun (ADR-0013, amendment 2026-09-30).</summary>
-    public RuntimeSubscriptions Subscriptions =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeSubscriptions.Entrypoints);
+    public RuntimeSubscriptions? Subscriptions { get; }
 
     /// <summary>Section 15: the Dead Message Queues of the nodes running in
     /// this process, and Replay on one of their Messages (ADR-0052,
     /// amendment 2026-10-01).</summary>
-    public RuntimeDeadMessages DeadMessages =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeDeadMessages.Entrypoints);
+    public RuntimeDeadMessages? DeadMessages { get; }
 
     /// <summary>Section 16: the Messages that failed, whose Journeys take
     /// Resume and Dismiss (section 30), sent
     /// by a node running in this process (runtime-model.md section 13;
     /// ADR-0013).</summary>
-    public RuntimeMessages Messages =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeMessages.Entrypoints);
+    public RuntimeMessages? Messages { get; }
 
     /// <summary>Section 29: the Instances of each Work Process of the nodes
     /// running in this process, read from the Ledger, and the Messages that
     /// failed in its queue (runtime-model.md section 22; ADR-0066, amendment
     /// 2026-11-25).</summary>
-    public RuntimeInstances Instances =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeInstances.Entrypoints);
+    public RuntimeInstances? Instances { get; }
 
     /// <summary>Section 17: a node reached at its operate address over gRPC
     /// inside Xmip's mutual TLS, and this process's node served on an operate
@@ -82,26 +83,22 @@ public sealed partial class RuntimeRules
     /// <summary>Section 20: the scripts that upgrade each database on a server
     /// from one schema version to a later one (ADR-0015, amendment
     /// 2026-10-20). A node's build only.</summary>
-    public RuntimeDatabases Databases =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeDatabases.Entrypoints);
+    public RuntimeDatabases? Databases { get; }
 
     /// <summary>Section 21: a web host's HTTPS in Xmip's own TLS, and its
     /// certificate under an authority kept in a folder (ADR-0009, amendment
     /// 2026-10-21). A node's build only.</summary>
-    public RuntimeSecureSurface Hosting =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeSecureSurface.Entrypoints);
+    public RuntimeSecureSurface? Hosting { get; }
 
     /// <summary>Section 25: every Report listed, each saying whether it is
     /// quick or a Quest probes first, and one opened (ADR-0072, amendment
     /// 2026-11-10). A node's build only.</summary>
-    public RuntimeReports Reports =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeReports.Entrypoints);
+    public RuntimeReports? Reports { get; }
 
     /// <summary>Section 26: a module library probed through the runtime's one
     /// loader and judged by the rule a node judges it by (ADR-0012, amendment
     /// 2026-11-17). A node's build only.</summary>
-    public RuntimeModules Modules =>
-        field ?? throw RemoteBuild.Refused(_library, RuntimeModules.Entrypoints);
+    public RuntimeModules? Modules { get; }
 
     /// <summary>Section 27: a configuration document read, written and one
     /// key of it set by the runtime's one reader (ADR-0031, amendment

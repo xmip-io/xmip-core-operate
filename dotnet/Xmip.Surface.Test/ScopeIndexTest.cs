@@ -11,90 +11,91 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ScopeIndexTest
 {
-    private static readonly DateTimeOffset Seen = new(2026, 9, 15, 8, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_seen = new(2026, 9, 15, 8, 0, 0, TimeSpan.Zero);
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // Nodes of the test cluster by what each declares, each directly beneath
     // the root as in a node's own publication; the work processing node published
     // nothing here.
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Sender = Cluster.WithRole("sending");
-    private static readonly string Received = ScopeTree.Root + Receiver;
-    private static readonly string Sent = ScopeTree.Root + Sender;
-    private static readonly string Silent = ScopeTree.Root + Cluster.WithRole("work-processing");
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_sender = s_cluster.WithRole("sending");
+    private static readonly string s_received = ScopeTree.Root + s_receiver;
+    private static readonly string s_sent = ScopeTree.Root + s_sender;
+    private static readonly string s_silent =
+        ScopeTree.Root + s_cluster.WithRole("work-processing");
 
-    private static readonly HealthRecord[] Leaves =
+    private static readonly HealthRecord[] s_leaves =
     [
-        Leaf($"{Received}/receive/orders", HealthState.Fine),
-        Leaf($"{Received}/receive/party", HealthState.Done, 95, "refused"),
-        Leaf($"{Received}/process/approval", HealthState.Stressed, 55, "waiting"),
-        Leaf($"{Sent}/send/warehouse", HealthState.Paused, 30, "paused by alice"),
-        Leaf($"{Sent}/send/billing", HealthState.Fine),
+        Leaf($"{s_received}/receive/orders", HealthState.Fine),
+        Leaf($"{s_received}/receive/party", HealthState.Done, 95, "refused"),
+        Leaf($"{s_received}/process/approval", HealthState.Stressed, 55, "waiting"),
+        Leaf($"{s_sent}/send/warehouse", HealthState.Paused, 30, "paused by alice"),
+        Leaf($"{s_sent}/send/billing", HealthState.Fine),
     ];
 
-    private static readonly ScopeIndex.Count[] Counts =
+    private static readonly ScopeCount[] s_counts =
     [
-        new($"{Received}/receive", Counted.Streams, 3, Seen),
-        new($"{Sent}/send", Counted.Messages, 7, Seen),
-        new($"{Received}/receive", Counted.Failed, 1, null),
+        new($"{s_received}/receive", Counted.Streams, 3, s_seen),
+        new($"{s_sent}/send", Counted.Messages, 7, s_seen),
+        new($"{s_received}/receive", Counted.Failed, 1, null),
     ];
 
     [Fact]
     public void BranchesAreWhatTheHelpersSay()
     {
-        ScopeIndex index = ScopeIndex.Build(Leaves, Counts, 1, "test");
+        ScopeIndex index = ScopeIndex.Build(s_leaves, s_counts, 1, "test");
 
-        Assert.Equal(ScopeTree.Branches(Leaves, ScopeTree.Root), index.Branches(ScopeTree.Root));
+        Assert.Equal(ScopeTree.Branches(s_leaves, ScopeTree.Root), index.Branches(ScopeTree.Root));
         Assert.Equal(
-            ScopeTree.Branches(Leaves, $"{Received}/receive"),
-            index.Branches($"{Received}/receive"));
-        Assert.Empty(index.Branches(Silent));
+            ScopeTree.Branches(s_leaves, $"{s_received}/receive"),
+            index.Branches($"{s_received}/receive"));
+        Assert.Empty(index.Branches(s_silent));
     }
 
     [Fact]
     public void HealthIsWorstFirstAndOnlyWhatIsBeneath()
     {
-        ScopeIndex index = ScopeIndex.Build(Leaves, Counts, 1, "test");
+        ScopeIndex index = ScopeIndex.Build(s_leaves, s_counts, 1, "test");
 
-        Assert.Equal(ScopeTree.WorstFirst(Leaves), index.Health(ScopeTree.Root));
+        Assert.Equal(ScopeTree.WorstFirst(s_leaves), index.Health(ScopeTree.Root));
         Assert.Equal(
-            [$"{Sent}/send/warehouse", $"{Sent}/send/billing"],
-            index.Health(Sent).Select(record => record.Scope));
+            [$"{s_sent}/send/warehouse", $"{s_sent}/send/billing"],
+            index.Health(s_sent).Select(record => record.Scope));
         Assert.Equal("refused", index.Worst(ScopeTree.Root)!.Evidence);
         Assert.Equal(5, index.Leaves);
         Assert.Equal(
-            new[] { Receiver, Sender }.Order(StringComparer.Ordinal), index.Nodes());
+            new[] { s_receiver, s_sender }.Order(StringComparer.Ordinal), index.Nodes());
     }
 
     [Fact]
     public void AParentHoldsAndALeafKeepsItsOwnMood()
     {
-        ScopeIndex index = ScopeIndex.Build(Leaves, Counts, 1, "test");
+        ScopeIndex index = ScopeIndex.Build(s_leaves, s_counts, 1, "test");
 
         Assert.Equal(HealthState.Holding, index.Rollup(ScopeTree.Root));
-        Assert.Equal(HealthState.Holding, index.Rollup(Received));
-        Assert.Equal(HealthState.Done, index.Rollup($"{Received}/receive/party"));
-        Assert.Equal(HealthState.Fine, index.Rollup($"{Sent}/send/billing"));
-        Assert.Null(index.Rollup(Silent));
+        Assert.Equal(HealthState.Holding, index.Rollup(s_received));
+        Assert.Equal(HealthState.Done, index.Rollup($"{s_received}/receive/party"));
+        Assert.Equal(HealthState.Fine, index.Rollup($"{s_sent}/send/billing"));
+        Assert.Null(index.Rollup(s_silent));
     }
 
     [Fact]
     public void FiguresSumUpwardAndAnUnpublishedFigureIsAbsent()
     {
-        ScopeIndex index = ScopeIndex.Build(Leaves, Counts, 1, "test");
+        ScopeIndex index = ScopeIndex.Build(s_leaves, s_counts, 1, "test");
 
         Figures root = index.Figures(ScopeTree.Root);
         Assert.Equal(3UL, root.Streams);
         Assert.Equal(7UL, root.Messages);
         Assert.Equal(1UL, root.Failed);
         Assert.Null(root.Journeys);
-        Assert.Equal(Seen, root.Observed);
+        Assert.Equal(s_seen, root.Observed);
 
-        Assert.Equal(3UL, index.Figures(Received).Streams);
-        Assert.Null(index.Figures(Received).Messages);
-        Assert.Null(index.Measure(Sent, Counted.Streams));
-        Assert.Equal(7UL, index.Measure($"{Sent}/send", Counted.Messages)!.Value);
+        Assert.Equal(3UL, index.Figures(s_received).Streams);
+        Assert.Null(index.Figures(s_received).Messages);
+        Assert.Null(index.Measure(s_sent, Counted.Streams));
+        Assert.Equal(7UL, index.Measure($"{s_sent}/send", Counted.Messages)!.Value);
     }
 
     [Fact]
@@ -111,7 +112,7 @@ public sealed class ScopeIndexTest
                 for (int pair = 0; pair < 320; pair++)
                 {
                     many.Add(Leaf(
-                        $"{Cluster.Scope}/node/{Receiver}-{node}/{stage}/transport-{pair % 40}"
+                        $"{s_cluster.Scope}/node/{s_receiver}-{node}/{stage}/transport-{pair % 40}"
                         + $"/contract-{pair}",
                         pair % 97 == 0 ? HealthState.Stressed : HealthState.Fine,
                         (byte)(pair % 97 == 0 ? 55 : 0)));
@@ -125,7 +126,7 @@ public sealed class ScopeIndexTest
         _ = ScopeIndex.Build(many, [], 0, "warm");
         Stopwatch clock = Stopwatch.StartNew();
         ScopeIndex index = ScopeIndex.Build(many, [], 1, "test");
-        IReadOnlyList<Branch> nodes = index.Branches($"{Cluster.Scope}/node");
+        IReadOnlyList<Branch> nodes = index.Branches($"{s_cluster.Scope}/node");
         IReadOnlyList<HealthRecord> all = index.Health(ScopeTree.Root);
         clock.Stop();
 
@@ -138,6 +139,6 @@ public sealed class ScopeIndexTest
     private static HealthRecord Leaf(
         string scope, HealthState state, byte severity = 0, string evidence = "")
     {
-        return new HealthRecord(scope, state, severity, evidence, Seen);
+        return new HealthRecord(scope, state, severity, evidence, s_seen);
     }
 }

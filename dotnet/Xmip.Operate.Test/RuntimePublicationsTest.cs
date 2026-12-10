@@ -11,13 +11,13 @@ namespace Xmip.Operate.Test;
 /// </summary>
 public sealed class RuntimePublicationsTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The receiving node; a name made from it that carries what is not ASCII
     // across; and the receiving node beneath its cluster.
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Wide = $"{Receiver}ö";
-    private static readonly string Node = $"{Cluster.Scope}/node/{Receiver}";
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_wide = $"{s_receiver}ö";
+    private static readonly string s_node = $"{s_cluster.Scope}/node/{s_receiver}";
 
     private static PublicationReader Publications => RuntimeRulesTest.Rules.Publications;
 
@@ -26,17 +26,17 @@ public sealed class RuntimePublicationsTest
     {
         string text = $$"""
             source = "a publisher"
-            node = "{{Cluster.Scope}}"
+            node = "{{s_cluster.Scope}}"
 
             [[records]]
-            scope = "{{Node}}/receive/tcp"
+            scope = "{{s_node}}/receive/tcp"
             state = "done"
             severity = 90
             evidence = "refused"
             observed_unix_nanos = 1000
 
             [[records]]
-            scope = "{{Node}}/send/tcp"
+            scope = "{{s_node}}/send/tcp"
             state = "sulking"
 
             [[counts]]
@@ -48,9 +48,9 @@ public sealed class RuntimePublicationsTest
             value = 1
 
             [run]
-            cluster = "{{Cluster.Name}}"
-            nodes = ["{{Receiver}}", "{{Wide}}"]
-            roles = ["{{Receiver}}=receiving"]
+            cluster = "{{s_cluster.Name}}"
+            nodes = ["{{s_receiver}}", "{{s_wide}}"]
+            roles = ["{{s_receiver}}=receiving"]
             stress = "harsh"
 
             [topology]
@@ -70,20 +70,19 @@ public sealed class RuntimePublicationsTest
             attempts = 3
             """;
 
-        Publication read = Publications.Read(text, out string refusal)!;
-
-        Assert.Empty(refusal);
-        Assert.Equal(("a publisher", Cluster.Scope), (read.Source, read.Node));
+        Assert.True(
+            Publications.TryRead(text, out Publication? read, out string? refusal), refusal);
+        Assert.Equal(("a publisher", s_cluster.Scope), (read.Source, read.Node));
         Assert.Equal(
             [HealthState.Done, HealthState.Stressed],
             read.Records.Select(record => record.State));
         Assert.Equal(90, read.Records[0].Severity);
         MeasurementRecord journeys = Assert.Single(read.Counts);
-        Assert.Equal((Counted.Journeys, 4UL, Cluster.Scope),
+        Assert.Equal((Counted.Journeys, 4UL, s_cluster.Scope),
             (journeys.Counted, journeys.Value, journeys.Scope));
 
         Assert.NotNull(read.Run);
-        Assert.Equal([Receiver, Wide], read.Run.Nodes);
+        Assert.Equal([s_receiver, s_wide], read.Run.Nodes);
         Assert.Empty(read.Run.Tests);
         Assert.Equal("harsh", read.Run.Stress);
 
@@ -97,9 +96,10 @@ public sealed class RuntimePublicationsTest
             (CommunicationPattern.FireAndForget, TopologyOrigin.Both, HealthState.Stressed, 3U),
             (link.Pattern, link.Origin, link.State, link.Attempts));
 
-        Assert.Null(Publications.Read("not = [toml", out string said));
-        Assert.NotEmpty(said);
-        Publication bare = Publications.Read(string.Empty, out _)!;
+        Assert.False(Publications.TryRead("not = [toml", out _, out refusal));
+        Assert.NotEmpty(refusal);
+        Assert.True(
+            Publications.TryRead(string.Empty, out Publication? bare, out refusal), refusal);
         Assert.Null(bare.Run);
         Assert.Null(bare.Topology);
     }
@@ -166,10 +166,10 @@ public sealed class RuntimePublicationsTest
     [Fact]
     public void RolesPlacesAndRelationsCrossAndTheLayoutIsTheRuntimes()
     {
-        string first = Cluster.Nodes.First(node => Cluster.Roles[Index(node)] == "storage");
-        string later = Cluster.Nodes.Last(node => Cluster.Roles[Index(node)] == "storage");
+        string first = s_cluster.Nodes.First(node => s_cluster.Roles[Index(node)] == "storage");
+        string later = s_cluster.Nodes.Last(node => s_cluster.Roles[Index(node)] == "storage");
         string text = $$"""
-            node = "{{Cluster.Scope}}"
+            node = "{{s_cluster.Scope}}"
 
             [topology]
             source = "a roll"
@@ -179,7 +179,7 @@ public sealed class RuntimePublicationsTest
             kind = "cluster"
 
             [[topology.nodes]]
-            id = "node/{{Receiver}}"
+            id = "node/{{s_receiver}}"
             parent = "cluster"
             kind = "node"
             roles = "receiving"
@@ -205,10 +205,10 @@ public sealed class RuntimePublicationsTest
             relation = "copies-to"
             """;
 
-        TopologySnapshot drawn = Publications.Read(text, out string refusal)!.Topology!;
-
-        Assert.Empty(refusal);
-        TopologyNode taker = drawn.Nodes.Single(node => node.Id == $"node/{Receiver}");
+        Assert.True(
+            Publications.TryRead(text, out Publication? read, out string? refusal), refusal);
+        TopologySnapshot drawn = read.Topology!;
+        TopologyNode taker = drawn.Nodes.Single(node => node.Id == $"node/{s_receiver}");
         Assert.Equal(("receiving", null), (taker.Roles, taker.Place));
         Assert.Equal(1, drawn.Nodes.Single(node => node.Id == $"node/{later}").Place);
         TopologyNode top = drawn.Nodes.Single(node => node.Id == "cluster");
@@ -231,19 +231,19 @@ public sealed class RuntimePublicationsTest
         Assert.True(store.X < standby.X, "a standby stands right of its primary");
         Assert.All(beneath, place => Assert.InRange(place.X, 0D, 1D));
         Assert.All(beneath, place => Assert.InRange(place.Y, 0D, 1D));
-        Assert.Empty(drawn.PlacesAt($"node/{Receiver}"));
+        Assert.Empty(drawn.PlacesAt($"node/{s_receiver}"));
     }
 
     private static int Index(string node)
     {
-        return Cluster.Nodes.ToList().IndexOf(node);
+        return s_cluster.Nodes.ToList().IndexOf(node);
     }
 
     [Fact]
     public void ACurveCrossesPointByPointAndAStrangerIsRefused()
     {
         string text = $$"""
-            node = "{{Node}}"
+            node = "{{s_node}}"
 
             [[points]]
             counted = "bytes"
@@ -255,13 +255,16 @@ public sealed class RuntimePublicationsTest
             value = 1
             """;
 
-        MeasurementRecord point = Assert.Single(Publications.Curve(text, out string none)!);
-
-        Assert.Empty(none);
-        Assert.Equal((Node, Counted.Bytes, 1024UL), (point.Scope, point.Counted, point.Value));
+        Assert.True(
+            Publications.TryCurve(
+                text, out IReadOnlyList<MeasurementRecord>? points, out string? refusal),
+            refusal);
+        MeasurementRecord point = Assert.Single(points);
+        Assert.Equal((s_node, Counted.Bytes, 1024UL), (point.Scope, point.Counted, point.Value));
         Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(1), point.Observed);
-        Assert.Null(Publications.Curve("points = 3", out string said));
-        Assert.NotEmpty(said);
-        Assert.Empty(Publications.Curve(string.Empty, out _)!);
+        Assert.False(Publications.TryCurve("points = 3", out _, out refusal));
+        Assert.NotEmpty(refusal);
+        Assert.True(Publications.TryCurve(string.Empty, out points, out refusal), refusal);
+        Assert.Empty(points);
     }
 }

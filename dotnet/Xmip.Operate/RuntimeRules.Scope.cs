@@ -1,4 +1,3 @@
-using System.Text;
 using Xmip.Abi.Module;
 
 namespace Xmip.Operate;
@@ -7,6 +6,10 @@ namespace Xmip.Operate;
 // shown, a scope's parts and the node and stage it is on.
 public sealed partial class RuntimeRules
 {
+    // A scope is this deep or less, nearly always: its parts are asked for
+    // into this many first.
+    private const int Deep = 16;
+
     /// <summary>Whether <paramref name="candidate"/> is <paramref name="scope"/>
     /// or sits beneath it — <c>node::Scope::contains</c>.</summary>
     public bool Contains(string scope, string candidate)
@@ -14,7 +17,8 @@ public sealed partial class RuntimeRules
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(candidate);
 
-        return Pair(_contains, scope, candidate);
+        Check(RuntimeExports.ScopeContains(scope, candidate, out byte contains));
+        return contains != 0;
     }
 
     /// <summary>Whether <paramref name="candidate"/> is what
@@ -25,117 +29,28 @@ public sealed partial class RuntimeRules
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(pattern);
 
-        return Pair(_matches, candidate, pattern);
-    }
-
-    // Two strings in, a yes or a no out: the shape containment and the
-    // wildcard share.
-    private static bool Pair(
-        delegate* unmanaged[Cdecl]<XmipStr, XmipStr, byte*, int> call,
-        string scope,
-        string candidate)
-    {
-        int scopeMax = Encoding.UTF8.GetMaxByteCount(scope.Length);
-        int candidateMax = Encoding.UTF8.GetMaxByteCount(candidate.Length);
-        scoped Span<byte> scopeBytes;
-        scoped Span<byte> candidateBytes;
-
-        // Left as the stack had it (SkipLocalsInit): only the bytes the
-        // encoder writes cross.
-        unsafe
-        {
-            scopeBytes = scopeMax <= Small ? stackalloc byte[Small] : new byte[scopeMax];
-            candidateBytes = candidateMax <= Small
-                ? stackalloc byte[Small]
-                : new byte[candidateMax];
-        }
-
-        int scopeLength = Encoding.UTF8.GetBytes(scope, scopeBytes);
-        int candidateLength = Encoding.UTF8.GetBytes(candidate, candidateBytes);
-        byte contains = 0;
-
-        fixed (byte* scopeData = scopeBytes)
-        fixed (byte* candidateData = candidateBytes)
-        {
-            unsafe
-            {
-                Check(call(
-                    new XmipStr(scopeData, (nuint)scopeLength),
-                    new XmipStr(candidateData, (nuint)candidateLength),
-                    &contains));
-            }
-        }
-
-        return contains != 0;
+        Check(RuntimeExports.ScopeMatches(candidate, pattern, out byte matches));
+        return matches != 0;
     }
 
     /// <summary>The segments of a scope's path, top first —
     /// <c>node::Scope::segments</c>. The root has none.</summary>
     public string[] Parts(string scope)
     {
-        ArgumentNullException.ThrowIfNull(scope);
+        // Each part borrows from the scope's bytes, held here until read.
+        scoped ReadOnlySpan<byte> held;
 
-        int max = Encoding.UTF8.GetMaxByteCount(scope.Length);
-        scoped Span<byte> bytes;
-
-        // Left as the stack had it (SkipLocalsInit): only the bytes the encoder
-        // writes cross.
         unsafe
         {
-            bytes = max <= Small ? stackalloc byte[Small] : new byte[max];
+            held = HeldUtf8.Of(scope, stackalloc byte[Small]);
         }
 
-        int length = Encoding.UTF8.GetBytes(scope, bytes);
-
-        fixed (byte* data = bytes)
-        {
-            XmipStr text;
-
-            unsafe
-            {
-                text = new(data, (nuint)length);
-            }
-
-            const int Deep = 16;
-            XmipStr* first = stackalloc XmipStr[Deep];
-            nuint count = 0;
-
-            unsafe
-            {
-                Check(_parts(text, first, Deep, &count));
-            }
-
-            // Each part borrows from `bytes`, still pinned here.
-            if (count <= Deep)
-            {
-                string[] parts = new string[count];
-
-                for (int i = 0; i < parts.Length; i++)
-                {
-                    unsafe
-                    {
-                        parts[i] = first[i].Read();
-                    }
-                }
-
-                return parts;
-            }
-
-            XmipStr[] found = new XmipStr[count];
-
-            fixed (XmipStr* into = found)
-            {
-                unsafe
-                {
-                    Check(_parts(text, into, count, &count));
-                }
-            }
-
-            unsafe
-            {
-                return [.. found.Select(part => part.Read())];
-            }
-        }
+        return NativeAnswer.Ask<ReadOnlySpan<byte>, XmipStr, string[]>(
+            held,
+            Deep,
+            static (text, parts, out needed) =>
+                RuntimeExports.ScopeParts(text, parts, (nuint)parts.Length, out needed),
+            static (_, status, parts) => Check(status) ? Read(parts) : []);
     }
 
     /// <summary>
@@ -147,14 +62,19 @@ public sealed partial class RuntimeRules
     /// </summary>
     public (string Node, string Stage) Node(string scope)
     {
-        using PinnedStr text = XmipStr.Pin(scope);
-        XmipStr node;
-        XmipStr stage;
+        // The node borrows from the scope's bytes, held here until read; the
+        // stage is the library's static text.
+        scoped ReadOnlySpan<byte> held;
 
-        // The node borrows from `text`, still pinned here; the stage is static.
         unsafe
         {
-            Check(_node(text.Value, &node, &stage));
+            held = HeldUtf8.Of(scope, stackalloc byte[Small]);
+        }
+
+        Check(RuntimeExports.ScopeNode(held, out XmipStr node, out XmipStr stage));
+
+        unsafe
+        {
             return (node.Read(), stage.Read());
         }
     }

@@ -33,7 +33,6 @@ public sealed class LocalOperator(string? endpoint, TimeSpan within = default)
     /// names one.</summary>
     public static string? Refusal(string? endpoint)
     {
-        string said = RuntimeLibrary.Rules.Surfaces.LocalRefusal(endpoint);
-        return said.Length > 0 ? said : null;
+        return RuntimeLibrary.Rules.Surfaces.LocalRefusal(endpoint);
     }
 }

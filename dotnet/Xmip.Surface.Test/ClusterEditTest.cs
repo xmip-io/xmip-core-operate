@@ -15,10 +15,10 @@ public sealed class ClusterEditTest
     // escapes is where two writers would differ first.
     private const string Awkward = "\"<a & 'b'>\\ + café ✓";
 
-    private static readonly string[] Section = ["locations", Awkward];
-    private static readonly string[] Key = ["address", "port"];
+    private static readonly string[] s_section = ["locations", Awkward];
+    private static readonly string[] s_key = ["address", "port"];
 
-    private static readonly ArtifactField[] Values =
+    private static readonly ArtifactField[] s_values =
     [
         new(["path"], "'/in'", "string"),
         new(["mode", Awkward], Awkward, "string"),
@@ -28,16 +28,16 @@ public sealed class ClusterEditTest
     public void SetIsTheSerializersText()
     {
         Same(
-            new { set = new { section = Section, key = Key, value = Awkward } },
-            new ClusterEdit.Set(Section, Key, Awkward));
+            new { set = new { section = s_section, key = s_key, value = Awkward } },
+            new ValueAssignment(s_section, s_key, Awkward));
     }
 
     [Fact]
     public void RemoveIsTheSerializersText()
     {
         Same(
-            new { remove = new { section = Section, key = Key } },
-            new ClusterEdit.Remove(Section, Key));
+            new { remove = new { section = s_section, key = s_key } },
+            new ValueRemoval(s_section, s_key));
     }
 
     [Fact]
@@ -46,15 +46,20 @@ public sealed class ClusterEditTest
         Same(
             new Dictionary<string, object>
             {
-                ["add-entry"] = new { section = Section, name = Awkward, values = Fields(Values) },
+                ["add-entry"] = new
+                {
+                    section = s_section,
+                    name = Awkward,
+                    values = Fields(s_values),
+                },
             },
-            new ClusterEdit.AddEntry(Section, Awkward, Values));
+            new EntryAddition(s_section, Awkward, s_values));
         Same(
             new Dictionary<string, object>
             {
-                ["add-entry"] = new { section = Section, name = "n", values = Fields([]) },
+                ["add-entry"] = new { section = s_section, name = "n", values = Fields([]) },
             },
-            new ClusterEdit.AddEntry(Section, "n"));
+            new EntryAddition(s_section, "n"));
     }
 
     [Fact]
@@ -63,9 +68,14 @@ public sealed class ClusterEditTest
         Same(
             new Dictionary<string, object>
             {
-                ["add-element"] = new { section = Section, key = Key, values = Fields(Values) },
+                ["add-element"] = new
+                {
+                    section = s_section,
+                    key = s_key,
+                    values = Fields(s_values),
+                },
             },
-            new ClusterEdit.AddElement(Section, Key, Values));
+            new ElementAddition(s_section, s_key, s_values));
     }
 
     [Fact]
@@ -76,9 +86,9 @@ public sealed class ClusterEditTest
             Same(
                 new Dictionary<string, object>
                 {
-                    ["remove-entry"] = new { section = Section, references },
+                    ["remove-entry"] = new { section = s_section, references },
                 },
-                new ClusterEdit.RemoveEntry(Section, references));
+                new EntryRemoval(s_section, references));
         }
     }
 
@@ -86,11 +96,11 @@ public sealed class ClusterEditTest
     public void RenameAndAddNodeAreTheSerializersText()
     {
         Same(
-            new { rename = new { section = Section, name = Awkward } },
-            new ClusterEdit.Rename(Section, Awkward));
+            new { rename = new { section = s_section, name = Awkward } },
+            new EntryRenaming(s_section, Awkward));
         Same(
             new Dictionary<string, object> { ["add-node"] = new { name = Awkward } },
-            new ClusterEdit.AddNode(Awkward));
+            new NodeAddition(Awkward));
     }
 
     private static object[] Fields(IEnumerable<ArtifactField> values)

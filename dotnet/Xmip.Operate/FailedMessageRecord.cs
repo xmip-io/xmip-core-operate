@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Xmip.Operate;
 
 /// <summary>
@@ -84,41 +82,46 @@ public sealed record FailedMessageList(
     public IEnumerable<FailedMessageRecord> Messages => Ports.SelectMany(port => port.Messages);
 
     /// <summary>The list section 16 wrote.</summary>
-    public static FailedMessageList Parse(ReadOnlyMemory<byte> json)
+    public static FailedMessageList Parse(ReadOnlySpan<byte> json)
     {
-        using JsonDocument answer = JsonDocument.Parse(json);
-        JsonElement root = answer.RootElement;
+        FailedMessagesWire wire = OperateJson.Read(json, OperateJson.Default.FailedMessagesWire);
 
         // A surface's list (section 28.2) says whether it is one, and why
         // not; section 16's is always one.
         return new FailedMessageList(
-            [.. root.GetProperty("failed_messages").EnumerateArray().Select(Port)],
-            !root.TryGetProperty("listed", out JsonElement listed) || listed.GetBoolean(),
-            root.TryGetProperty("failure", out JsonElement failure)
-                ? failure.GetString() ?? string.Empty
-                : string.Empty);
+            [.. wire.FailedMessages.Select(Port)], wire.Listed, OperateJson.Text(wire.Failure));
     }
 
-    private static FailedMessagePort Port(JsonElement port)
+    /// <summary>The list <paramref name="json"/> holds, as
+    /// <see cref="Parse(ReadOnlySpan{byte})"/> reads it.</summary>
+    public static FailedMessageList Parse(ReadOnlyMemory<byte> json)
     {
-        string node = port.GetProperty("node").GetString() ?? string.Empty;
-        string name = port.GetProperty("send_port").GetString() ?? string.Empty;
-        JsonElement next = port.GetProperty("next");
+        return Parse(json.Span);
+    }
+
+    private static FailedMessagePort Port(FailedPortWire port)
+    {
+        string node = OperateJson.Text(port.Node);
+        string name = OperateJson.Text(port.SendPort);
 
         return new FailedMessagePort(
             node,
             name,
-            port.GetProperty("count").GetUInt64(),
-            next.ValueKind == JsonValueKind.Number ? next.GetUInt64() : null,
-            [
-                .. port.GetProperty("messages").EnumerateArray().Select(journey =>
-                    new FailedMessageRecord(
-                        node,
-                        name,
-                        journey.GetProperty("journey").GetString() ?? string.Empty,
-                        journey.GetProperty("sequence").GetUInt64(),
-                        journey.GetProperty("reason").GetString() ?? string.Empty)),
-            ],
-            port.GetProperty("blocked").GetBoolean());
+            port.Count,
+            port.Next,
+            [.. port.Messages.Select(failed => Record(node, name, failed))],
+            port.Blocked);
+    }
+
+    /// <summary>A Message that failed at <paramref name="sendPort"/> of
+    /// <paramref name="node"/>, as section 16 or 29 writes it.</summary>
+    internal static FailedMessageRecord Record(string node, string sendPort, FailedWire failed)
+    {
+        return new FailedMessageRecord(
+            node,
+            sendPort,
+            OperateJson.Text(failed.Journey),
+            failed.Sequence,
+            OperateJson.Text(failed.Reason));
     }
 }

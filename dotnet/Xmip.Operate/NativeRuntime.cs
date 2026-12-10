@@ -1,39 +1,66 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 namespace Xmip.Operate;
 
 /// <summary>
 /// The runtime's native library: its file name on this platform, and the one
-/// way the Operate model loads and releases it. <see cref="Operator"/> and
-/// <see cref="RuntimeRules"/> both load through here, and no host loads it
-/// any other way.
+/// way the Operate model loads it. <see cref="Operator"/> and
+/// <see cref="RuntimeRules"/> both load through here, no host loads it any
+/// other way, and every <c>[LibraryImport]</c> of <see cref="RuntimeExports"/>
+/// resolves to the library loaded here (<see cref="Resolve"/>).
 /// </summary>
 /// <remarks>
+/// <para>
+/// A process calls one runtime library. Each declaration is bound to its
+/// export at its first call and keeps it, so a second library would have
+/// nothing to bind; a load of another path answers why it is refused, and a
+/// load of the same path answers the library already loaded. Nothing loaded
+/// is released: a binding outlives any table read from it.
+/// </para>
+/// <para>
 /// The platform is asked here and nowhere else (<see cref="Loading"/>).
-///
+/// </para>
+/// <para>
 /// On a desktop or a server a copy is loaded, never the build output itself.
 /// A loaded library is locked for as long as this process lives, and the
-/// path configured in development is the runtime's own <c>target/debug</c> —
+/// path configured in development is the runtime's own <c>target/debug</c>,
 /// so every GUI left running made the next <c>cargo build</c> fail with a
-/// locked .dll, and the fix was always "stop the GUI first". Copying costs
-/// one file write and removes the hazard for good. The copy is read sharing
-/// write and delete, so it never refuses the build writing the library at
-/// that moment either: a plain copy shares read only, and a write landing
-/// during it failed (a surface's watch reading a library as the next one was
-/// written; found 2026-10-12). A library caught half written does not load
-/// and says why; the write's end is a change the watch notices, and it is
-/// read again.
-///
+/// locked .dll. The copy is read sharing write and delete, so it never
+/// refuses the build writing the library at that moment either (found
+/// 2026-10-12). Each process copies into a folder of its own,
+/// <see cref="Directory.CreateTempSubdirectory(string)"/>'s: a name nobody
+/// can guess, and elsewhere than Windows readable by this user alone.
+/// Elsewhere than Windows a loaded library's file is unlinked at once and the
+/// mapping stays, so the folder goes when the load is done; on Windows a
+/// loaded copy cannot be deleted, so each load first sweeps the folders whose
+/// copy no process holds any more (until 2026-10-15 none was removed, and 236
+/// copies of 127 MB filled a Linux guest's /tmp).
+/// </para>
+/// <para>
 /// On a phone there is no file to copy. Android carries the library inside
 /// the application package, and it is loaded by its name; iOS links it
 /// statically from an xcframework, and its exports are the main program's
-/// (ADR-0014, amendment 2026-10-14). <c>build/Xmip.Operate.Native.props</c> puts
-/// it there for a host that imports it. A path found by a surface's rule
-/// names no library on a phone and is kept only to be shown.
+/// (ADR-0014, amendment 2026-10-14). <c>build/Xmip.Operate.Native.props</c>
+/// puts it there for a host that imports it. A path found by a surface's
+/// rule names no library on a phone and is kept only to be shown.
+/// </para>
 /// </remarks>
 public static class NativeRuntime
 {
+    // What CreateTempSubdirectory's folders start with, and the folder the
+    // copies shared before 2026-12-09, which the sweep takes too.
+    private const string Copies = "xmip-operate";
+
+    private static readonly Lock s_gate = new();
+
+    // The library every declaration resolves to, once loaded; 0 before.
+    private static nint s_library;
+
+    // The path it was loaded from, in full.
+    private static string s_path = string.Empty;
+
     /// <summary>The library's file name on this platform.</summary>
     public static string FileName =>
         OperatingSystem.IsWindows()
@@ -56,39 +83,95 @@ public static class NativeRuntime
                 : NativeLoading.Copy;
     }
 
-    /// <summary>Load the runtime's library — on a desktop a copy of the one at
+    /// <summary>Load the runtime's library: on a desktop a copy of the one at
     /// <paramref name="path"/>, on a phone the one packaged with the
-    /// application. False, with the reason in words, when there is none, it
-    /// cannot be read now or it does not load.</summary>
-    internal static bool TryLoad(string path, out nint library, out string reason)
+    /// application; the one this process loaded already when it is the same.
+    /// False, with the reason in words, when there is none, it cannot be read
+    /// now, it does not load, or this process calls another.</summary>
+    internal static bool TryLoad(
+        string path, out nint library, [NotNullWhen(false)] out string? reason)
     {
-        return Loading switch
+        using Lock.Scope held = s_gate.EnterScope();
+
+        if (s_library != 0)
+        {
+            return TryLoaded(path, out library, out reason);
+        }
+
+        bool loaded = Loading switch
         {
             NativeLoading.MainProgram => TryMainProgram(out library, out reason),
             NativeLoading.ByName => TryByName(out library, out reason),
             NativeLoading.Copy => TryCopy(path, out library, out reason),
             _ => throw new UnreachableException($"No way to load the runtime: {Loading}."),
         };
-    }
 
-    /// <summary>Release what <see cref="TryLoad"/> loaded. The main program
-    /// is never released: it is the application itself.</summary>
-    internal static void Free(nint library)
-    {
-        if (Loading != NativeLoading.MainProgram)
+        if (loaded)
         {
-            NativeLibrary.Free(library);
+            s_path = Path.GetFullPath(path);
+            Volatile.Write(ref s_library, library);
         }
+
+        return loaded;
     }
 
-    private static bool TryMainProgram(out nint library, out string reason)
+    /// <summary>What every declaration of <see cref="RuntimeExports"/>
+    /// resolves to: the library loaded, which nothing calls before it is
+    /// (<see cref="RuntimeRules.TryLoad"/>, <see cref="Operator.TryLoad"/>).
+    /// Any other name is the platform's to find.</summary>
+    internal static nint Resolve(string name)
+    {
+        return string.Equals(name, RuntimeExports.Library, StringComparison.Ordinal)
+            ? Volatile.Read(ref s_library)
+            : 0;
+    }
+
+    // A load after the first: the same library where it is the same one, as a
+    // phone's always is; else why another is not taken, in the words a first
+    // load would have used where it is no library at all.
+    private static bool TryLoaded(
+        string path, out nint library, [NotNullWhen(false)] out string? reason)
+    {
+        library = s_library;
+        reason = null;
+        if (Loading != NativeLoading.Copy || Same(Path.GetFullPath(path), s_path))
+        {
+            return true;
+        }
+
+        library = 0;
+
+        if (!TryCopy(path, out nint other, out reason))
+        {
+            return false;
+        }
+
+        // Loaded only to say it is a library; nothing binds to it. A copy on
+        // Windows stays for the sweep.
+        NativeLibrary.Free(other);
+        reason = $"{path} is not the runtime library this process calls, {s_path}: a " +
+            "process calls one, each call bound to it once. Start another process for it.";
+        return false;
+    }
+
+    private static bool Same(string path, string loaded)
+    {
+        return string.Equals(
+            path,
+            loaded,
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal);
+    }
+
+    private static bool TryMainProgram(out nint library, [NotNullWhen(false)] out string? reason)
     {
         library = NativeLibrary.GetMainProgramHandle();
-        reason = string.Empty;
+        reason = null;
         return true;
     }
 
-    private static bool TryByName(out nint library, out string reason)
+    private static bool TryByName(out nint library, [NotNullWhen(false)] out string? reason)
     {
         if (!NativeLibrary.TryLoad(
             FileName, typeof(NativeRuntime).Assembly, searchPath: null, out library))
@@ -97,95 +180,133 @@ public static class NativeRuntime
             return false;
         }
 
-        reason = string.Empty;
+        reason = null;
         return true;
     }
 
-    // A copy per load, and until 2026-10-15 none was ever removed: 236 of
-    // them, 127 MB each, filled a Linux guest's /tmp. Elsewhere than Windows a
-    // loaded library's file is unlinked at once and the mapping stays; on
-    // Windows a loaded one cannot be deleted, so each load first sweeps the
-    // copies no process holds any more. A copy that did not load goes too.
-    // The copies have a folder of their own, so the sweep takes nothing else.
-    private static readonly string Copies = Path.Combine(Path.GetTempPath(), "xmip-operate");
-
-    private static bool TryCopy(string path, out nint library, out string reason)
+    private static bool TryCopy(
+        string path, out nint library, [NotNullWhen(false)] out string? reason)
     {
         library = 0;
 
-        Directory.CreateDirectory(Copies);
+        // No library at the path is the common miss, said without an
+        // exception; the catch below is for the race and for a file that
+        // cannot be read.
+        if (!File.Exists(path))
+        {
+            reason = $"no runtime library at {path}";
+            return false;
+        }
 
         if (OperatingSystem.IsWindows())
         {
             Sweep();
         }
 
-        string copy = Path.Combine(Copies, $"{Guid.NewGuid():n}-{Path.GetFileName(path)}");
-
-        // Held, without delete sharing, from its first byte until the load
-        // has mapped it: a sweep, in this process or another, deletes every
-        // copy nobody holds, and a copy written and not yet loaded was one.
-        FileStream? guard = null;
+        DirectoryInfo folder = Directory.CreateTempSubdirectory(Copies + "-");
+        string copy = Path.Combine(folder.FullName, Path.GetFileName(path));
+        bool loaded;
 
         try
         {
-            using FileStream source = new(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete);
-            using FileStream target = new(
-                copy, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
-            guard = new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            source.CopyTo(target);
-        }
-        catch (Exception missing)
-            when (missing is FileNotFoundException or DirectoryNotFoundException)
-        {
-            reason = $"no runtime library at {path}";
-            return false;
-        }
-        catch (IOException unread)
-        {
-            guard?.Dispose();
-            reason = $"{path} could not be read: {unread.Message}";
-            return false;
-        }
-
-        bool loaded;
-
-        using (guard)
-        {
+            // Held until the load has mapped it, and let go before the folder
+            // is removed, which a held copy refuses on Windows. Only the copy
+            // throws here; the load answers.
+            using FileStream guard = Copied(path, copy);
             loaded = NativeLibrary.TryLoad(copy, out library);
+        }
+        catch (Exception unread) when (unread is IOException or UnauthorizedAccessException)
+        {
+            Remove(folder.FullName);
+            reason = unread is FileNotFoundException or DirectoryNotFoundException
+                ? $"no runtime library at {path}"
+                : $"{path} could not be read: {unread.Message}";
+            return false;
         }
 
         if (!loaded || !OperatingSystem.IsWindows())
         {
-            Remove(copy);
+            Remove(folder.FullName);
         }
 
-        reason = loaded ? string.Empty : $"{path} could not be loaded";
+        reason = loaded ? null : $"{path} could not be loaded";
         return loaded;
     }
 
-    // Every earlier copy; one a process still has loaded refuses and stays.
-    private static void Sweep()
+    // The library at path copied to copy, and the copy held open for reading,
+    // without delete sharing, from its first byte until the load has mapped
+    // it: a sweep in another process deletes every copy nobody holds, and a
+    // copy written and not yet loaded was one. The caller owns what is
+    // returned; on a failure nothing stays open.
+    private static FileStream Copied(string path, string copy)
     {
-        foreach (string earlier in Directory.EnumerateFiles(Copies))
+        using FileStream source = new(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using FileStream target = new(
+            copy, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
+        FileStream guard = new(copy, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+        try
         {
-            Remove(earlier);
+            source.CopyTo(target);
+            return guard;
+        }
+        catch
+        {
+            guard.Dispose();
+            throw;
         }
     }
 
-    private static void Remove(string copy)
+    // Every process's folder of copies whose copy nobody holds. A folder with
+    // no file yet is a process between making it and writing its copy, and is
+    // left to it.
+    private static void Sweep()
     {
+        foreach (string earlier in Directory.EnumerateDirectories(
+            Path.GetTempPath(), Copies + "*"))
+        {
+            if (Directory.EnumerateFiles(earlier).Any())
+            {
+                Remove(earlier);
+            }
+        }
+    }
+
+    // A folder of copies, where nothing holds them; a copy a process still has
+    // loaded refuses, and it and its folder wait for a later sweep. File.Delete
+    // has no form that answers rather than throws.
+    private static void Remove(string folder)
+    {
+        bool kept = false;
+
+        foreach (string copy in Directory.EnumerateFiles(folder))
+        {
+            try
+            {
+                File.Delete(copy);
+            }
+            catch (Exception held) when (held is IOException or UnauthorizedAccessException)
+            {
+                kept = true;
+            }
+        }
+
+        if (kept)
+        {
+            return;
+        }
+
         try
         {
-            File.Delete(copy);
+            Directory.Delete(folder);
         }
         catch (Exception held) when (held is IOException or UnauthorizedAccessException)
         {
-            // Loaded by a process, this one or another: its turn comes later.
+            // A sweep in another process took it first, or wrote into it.
         }
     }
 }

@@ -17,12 +17,12 @@ namespace Xmip.Surface.Test;
 /// </remarks>
 internal static class TestEndpoint
 {
-    private static int next;
+    private static int s_next;
 
     /// <summary>The name of an endpoint for <paramref name="what"/>, unique to
     /// this run: <c>xmip-&lt;what&gt;-&lt;process&gt;-&lt;n&gt;</c>.</summary>
     public static string Named(string what)
     {
-        return $"xmip-{what}-{Environment.ProcessId}-{Interlocked.Increment(ref next)}";
+        return $"xmip-{what}-{Environment.ProcessId}-{Interlocked.Increment(ref s_next)}";
     }
 }

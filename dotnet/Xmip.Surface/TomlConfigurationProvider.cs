@@ -25,9 +25,10 @@ public sealed class TomlConfigurationProvider(TomlConfigurationSource source)
     {
         using StreamReader reader = new(stream, Encoding.UTF8);
 
-        if (!RuntimeLibrary.Rules.Documents.TryRead(reader.ReadToEnd(), out string answer))
+        if (!RuntimeLibrary.Rules.Documents.TryRead(
+            reader.ReadToEnd(), out string? answer, out string? refusal))
         {
-            throw new FormatException(answer);
+            throw new FormatException(refusal);
         }
 
         Dictionary<string, string?> data = [with(StringComparer.OrdinalIgnoreCase)];

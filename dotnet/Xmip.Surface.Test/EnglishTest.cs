@@ -10,12 +10,12 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class EnglishTest
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 11, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_now = new(2026, 9, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // A node of the test cluster as a scope beneath its cluster.
-    private static readonly string Node = Cluster.NodeScope(0);
+    private static readonly string s_node = s_cluster.NodeScope(0);
 
     /// <summary>A mood's word and color name are <c>observe::Health</c>'s,
     /// tested there; the surface says what the runtime's export says, and
@@ -41,8 +41,8 @@ public sealed class EnglishTest
     [Fact]
     public void TheRollupSaysNothingRecordedForNothing()
     {
-        HealthRecord fine = new($"{Node}/send/a", HealthState.Fine, 0, "", Now);
-        HealthRecord done = new($"{Node}/send/b", HealthState.Done, 9, "", Now);
+        HealthRecord fine = new($"{s_node}/send/a", HealthState.Fine, 0, "", s_now);
+        HealthRecord done = new($"{s_node}/send/b", HealthState.Done, 9, "", s_now);
 
         Assert.Equal("nothing recorded", English.Rollup([]));
         Assert.Equal("fine", English.Rollup([fine]));
@@ -52,20 +52,17 @@ public sealed class EnglishTest
     [Fact]
     public void AgeReadsInSecondsThenMinutesThenHours()
     {
-        Assert.Equal("4s ago", English.Age(Now.AddSeconds(-4), Now));
-        Assert.Equal("3m ago", English.Age(Now.AddMinutes(-3), Now));
-        Assert.Equal("2h ago", English.Age(Now.AddHours(-2.5), Now));
-        Assert.Equal("0s ago", English.Age(Now.AddSeconds(5), Now));
+        Assert.Equal("4s ago", English.Age(s_now.AddSeconds(-4), s_now));
+        Assert.Equal("3m ago", English.Age(s_now.AddMinutes(-3), s_now));
+        Assert.Equal("2h ago", English.Age(s_now.AddHours(-2.5), s_now));
+        Assert.Equal("0s ago", English.Age(s_now.AddSeconds(5), s_now));
     }
 
     [Fact]
-    public void FiguresAreSeparatedAndBytesAreScaled()
+    public void FiguresAreSeparated()
     {
         Assert.Equal("–", English.Figure(null));
         Assert.Equal("1,284", English.Figure(1_284));
-        Assert.Equal("512 B", English.Bytes(512));
-        Assert.Equal("1.5 kB", English.Bytes(1_500));
-        Assert.Equal("2.0 GB", English.Bytes(2_000_000_000));
     }
 
     [Fact]
@@ -82,8 +79,8 @@ public sealed class EnglishTest
     public void NothingAtAScopeNamesWhereItLooked()
     {
         Assert.Equal(
-            $"Nothing at {Cluster.Scope} (SNAPSHOT — a file).",
-            English.NothingAt(Cluster.Scope, "SNAPSHOT — a file"));
+            $"Nothing at {s_cluster.Scope} (SNAPSHOT — a file).",
+            English.NothingAt(s_cluster.Scope, "SNAPSHOT — a file"));
     }
 
     [Fact]
@@ -114,21 +111,6 @@ public sealed class EnglishTest
         Assert.Equal(
             $"cluster.xmip is invalid: {English.Explain(XmipStatus.Io)}",
             English.Validated("cluster.xmip", new(XmipStatus.Io, [])));
-    }
-
-    [Fact]
-    public void PausingAndResumingSayTheScope()
-    {
-        Assert.Equal($"paused {Node}", English.Paused(Node, XmipStatus.Ok));
-        Assert.StartsWith(
-            $"nothing to pause at {Node}",
-            English.Paused(Node, XmipStatus.NotFound),
-            StringComparison.Ordinal);
-        Assert.Equal($"resumed {Node}", English.Resumed(Node, XmipStatus.Ok));
-        Assert.StartsWith(
-            $"nothing to resume at {Node}",
-            English.Resumed(Node, XmipStatus.NotFound),
-            StringComparison.Ordinal);
     }
 
     [Fact]

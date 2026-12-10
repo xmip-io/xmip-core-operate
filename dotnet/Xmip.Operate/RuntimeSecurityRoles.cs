@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using System.Text;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -18,36 +20,16 @@ namespace Xmip.Operate;
 /// from any thread.</remarks>
 public sealed class RuntimeSecurityRoles
 {
-    private readonly delegate* unmanaged[Cdecl]<XmipStr, int*, int> _named;
-    private readonly delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int> _words;
-    private readonly delegate* unmanaged[Cdecl]<
-        ulong, int, XmipStr, XmipStr, byte*, nuint, nuint*, int> _admitted;
-    private readonly delegate* unmanaged[Cdecl]<ulong, ulong*, int> _hold;
-    private readonly delegate* unmanaged[Cdecl]<ulong, void> _release;
-    private readonly delegate* unmanaged[Cdecl]<ulong, byte*, nuint, nuint*, int> _callerNamed;
+    // Who a caller is, or why it was refused, is a sentence this long or
+    // less.
+    private const int Said = 1024;
 
-    // A node's build only: null in a remote build.
-    private readonly delegate* unmanaged[Cdecl]<ulong*, byte*, nuint, nuint*, int> _process;
+    // A node's build only: false in a remote build.
+    private readonly bool _proves;
 
     internal RuntimeSecurityRoles(nint library)
     {
-        _named = (delegate* unmanaged[Cdecl]<XmipStr, int*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SecurityRoleNamedEntrypoint);
-        _words = (delegate* unmanaged[Cdecl]<int, XmipStr*, XmipStr*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.SecurityRoleWordsEntrypoint);
-        _admitted = (delegate* unmanaged[Cdecl]<
-            ulong, int, XmipStr, XmipStr, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.ActAdmittedEntrypoint);
-        _hold = (delegate* unmanaged[Cdecl]<ulong, ulong*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.CallerHoldEntrypoint);
-        _release = (delegate* unmanaged[Cdecl]<ulong, void>)
-            NativeLibrary.GetExport(library, OperateAbi.CallerReleaseEntrypoint);
-        _callerNamed = (delegate* unmanaged[Cdecl]<ulong, byte*, nuint, nuint*, int>)
-            NativeLibrary.GetExport(library, OperateAbi.CallerNamedEntrypoint);
-        _process = NativeLibrary.TryGetExport(
-                library, OperateAbi.CallerProcessEntrypoint, out nint process)
-            ? (delegate* unmanaged[Cdecl]<ulong*, byte*, nuint, nuint*, int>)process
-            : null;
+        _proves = NativeLibrary.TryGetExport(library, OperateAbi.CallerProcessEntrypoint, out _);
     }
 
     /// <summary>The symbols this binds, each of which a runtime must export;
@@ -69,30 +51,20 @@ public sealed class RuntimeSecurityRoles
     {
         ArgumentNullException.ThrowIfNull(word);
 
-        Utf8Pack pack = new([word]);
-        int role = 0;
-
-        fixed (byte* data = pack.Bytes)
-        {
-            unsafe
-            {
-                _ = _named(pack.Borrow(data, 0), &role);
-            }
-        }
-
-        return role;
+        return RuntimeExports.SecurityRoleNamed(word, out int role) == XmipStatus.Ok ? role : 0;
     }
 
     /// <summary>What <paramref name="role"/> is called and what it may do;
     /// empty for a number that is no role.</summary>
     public (string Word, string Description) Words(int role)
     {
-        XmipStr word = default;
-        XmipStr description = default;
+        XmipStatus status =
+            RuntimeExports.SecurityRoleWords(role, out XmipStr word, out XmipStr description);
 
+        // Static words: they outlive the call.
         unsafe
         {
-            return _words(role, &word, &description) == 0
+            return status == XmipStatus.Ok
                 ? (word.Read(), description.Read())
                 : (string.Empty, string.Empty);
         }
@@ -102,52 +74,58 @@ public sealed class RuntimeSecurityRoles
     /// The caller this process is: the account it runs as, read by the
     /// runtime from the operating system and verified by its authentication
     /// gate (<c>xmip_caller_process_v1</c>) — the desktop's caller, never
-    /// the environment's word. Null, with the refusal in
-    /// <paramref name="refused"/>, where the gate refused it or the runtime
-    /// is a remote build, which runs no gate.
+    /// the environment's word, in <paramref name="caller"/>. False, with the
+    /// refusal in <paramref name="refusal"/>, where the gate refused it or the
+    /// runtime is a remote build, which runs no gate.
     /// </summary>
-    public HeldCaller? Process(out string refused)
+    public bool TryProcess(
+        [NotNullWhen(true)] out HeldCaller? caller,
+        [NotNullWhen(false)] out string? refusal)
     {
-        if (_process is null)
+        caller = null;
+
+        if (!_proves)
         {
-            refused = "this runtime is a remote build: it proves no caller of its own";
-            return null;
+            refusal = "this runtime is a remote build: it proves no caller of its own";
+            return false;
         }
 
-        byte[] text = new byte[RuntimeRemotes.Room];
-        ulong caller = 0;
-        nuint length = 0;
-        int status;
+        // Asked once: asking again would hold the caller twice.
+        Span<ulong> held = [0];
+        XmipStatus status = NativeOnce.Ask(
+            held,
+            Said,
+            static (held, into, out length) =>
+                RuntimeExports.CallerProcess(out held[0], into, (nuint)into.Length, out length),
+            out string said);
 
-        fixed (byte* written = text)
+        if (status != XmipStatus.Ok)
         {
-            unsafe
-            {
-                status = _process(&caller, written, (nuint)text.Length, &length);
-            }
+            refusal = said;
+            return false;
         }
 
-        string said = RuntimeRemotes.Said(text, length);
-        refused = status == 0 ? string.Empty : said;
-        return status == 0 && caller != 0 ? new HeldCaller(this, caller, said) : null;
+        if (held[0] == 0)
+        {
+            refusal = "the runtime's gate proved no caller";
+            return false;
+        }
+
+        caller = new HeldCaller(this, held[0], said);
+        refusal = null;
+        return true;
     }
 
     /// <summary>Who the caller <paramref name="caller"/> holds is, as the
     /// runtime's gate answered; empty for no one.</summary>
     public string CallerName(ulong caller)
     {
-        byte[] text = new byte[RuntimeRemotes.Room];
-        nuint length = 0;
-
-        fixed (byte* written = text)
-        {
-            unsafe
-            {
-                _ = _callerNamed(caller, written, (nuint)text.Length, &length);
-            }
-        }
-
-        return RuntimeRemotes.Said(text, length);
+        return NativeAnswer.Ask(
+            caller,
+            Said,
+            static (held, into, out length) =>
+                RuntimeExports.CallerNamed(held, into, (nuint)into.Length, out length),
+            static (_, _, name) => Encoding.UTF8.GetString(name));
     }
 
     /// <summary>
@@ -155,38 +133,39 @@ public sealed class RuntimeSecurityRoles
     /// holds; null, or one released, revoked or expired, for no one —
     /// holding <paramref name="role"/> may <paramref name="act"/> on
     /// <paramref name="target"/>; where not, the refusal in
-    /// <paramref name="refused"/>.
+    /// <paramref name="refusal"/>.
     /// </summary>
     public bool Admitted(
-        HeldCaller? caller, int role, string act, string target, out string refused)
+        HeldCaller? caller,
+        int role,
+        string act,
+        string target,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(act);
         ArgumentNullException.ThrowIfNull(target);
 
-        Utf8Pack pack = new([act, target]);
-        byte[] text = new byte[RuntimeRemotes.Room];
-        nuint length = 0;
-        int status;
+        XmipStatus status = NativeOnce.Ask(
+            (Caller: caller?.Handle ?? 0, Role: role, Act: act, Target: target),
+            Said,
+            static (state, into, out length) => RuntimeExports.ActAdmitted(
+                state.Caller,
+                state.Role,
+                state.Act,
+                state.Target,
+                into,
+                (nuint)into.Length,
+                out length),
+            out string said);
 
-        fixed (byte* data = pack.Bytes)
-        fixed (byte* written = text)
+        if (status is not (XmipStatus.Ok or XmipStatus.Auth))
         {
-            unsafe
-            {
-                status = _admitted(
-                    caller?.Handle ?? 0, role, pack.Borrow(data, 0),
-                    pack.Borrow(data, 1), written, (nuint)text.Length, &length);
-            }
+            throw new InvalidOperationException(
+                $"the runtime answered an act's admission with {status}");
         }
 
-        refused = RuntimeRemotes.Said(text, length);
-        return status switch
-        {
-            0 => true,
-            (int)XmipStatus.Auth => false,
-            _ => throw new InvalidOperationException(
-                $"the runtime answered an act's admission with {(XmipStatus)status}"),
-        };
+        refusal = status == XmipStatus.Ok ? null : said;
+        return refusal is null;
     }
 
     // A caller the runtime handed out, held: the handle and who it is.
@@ -201,21 +180,13 @@ public sealed class RuntimeSecurityRoles
     /// revoked, expired or never handed out.</summary>
     public HeldCaller? Hold(ulong caller)
     {
-        ulong again = 0;
-
-        unsafe
-        {
-            return _hold(caller, &again) == 0 && again != 0
-                ? new HeldCaller(this, again, CallerName(again))
-                : null;
-        }
+        return RuntimeExports.CallerHold(caller, out ulong again) == XmipStatus.Ok && again != 0
+            ? new HeldCaller(this, again, CallerName(again))
+            : null;
     }
 
-    internal void Release(ulong caller)
+    internal static void Release(ulong caller)
     {
-        unsafe
-        {
-            _release(caller);
-        }
+        RuntimeExports.CallerRelease(caller);
     }
 }

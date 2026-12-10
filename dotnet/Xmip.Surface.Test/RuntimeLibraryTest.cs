@@ -11,15 +11,15 @@ namespace Xmip.Surface.Test;
 public sealed class RuntimeLibraryTest : IDisposable
 {
     // Names alone: nothing is made at either.
-    private readonly TestFolder folder = new("surface-test");
+    private readonly TestFolder _folder = new("surface-test");
 
-    private string Base => folder.Inside("base");
+    private string Base => _folder.Inside("base");
 
-    private string Beside => folder.Inside("exe");
+    private string Beside => _folder.Inside("exe");
 
     public void Dispose()
     {
-        folder.Dispose();
+        _folder.Dispose();
     }
 
     [Fact]

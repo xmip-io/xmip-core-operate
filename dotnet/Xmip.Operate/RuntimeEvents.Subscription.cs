@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
 using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
@@ -10,49 +9,34 @@ namespace Xmip.Operate;
 // EventSubscription makes on its handle.
 public sealed partial class RuntimeEvents
 {
-    internal EventDelivery Next(EventSubscription subscription, TimeSpan timeout, int max)
+    internal static EventDelivery Next(EventSubscription subscription, TimeSpan timeout, int max)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(max, 1);
 
         uint milliseconds = (uint)Math.Min(Math.Ceiling(timeout.TotalMilliseconds), uint.MaxValue);
-        bool held = false;
-        nint batch = 0;
-        XmipEvent* events = null;
-        nuint count = 0;
-        ulong refused = 0;
-        int status;
+        XmipStatus status = RuntimeExports.EventNext(
+            subscription,
+            milliseconds,
+            (nuint)max,
+            out EventBatchHandle batch,
+            out XmipEvent* events,
+            out nuint count,
+            out ulong refused);
 
-        subscription.DangerousAddRef(ref held);
-
-        try
+        // The Events are the batch's until it is freed, after the copy.
+        using (batch)
         {
-            unsafe
+            if (status == XmipStatus.Timeout)
             {
-                status = _next(subscription.DangerousGetHandle(), milliseconds, (nuint)max, &batch,
-                    &events, &count, &refused);
+                return EventDelivery.Nothing;
             }
-        }
-        finally
-        {
-            if (held)
+
+            if (status == XmipStatus.State)
             {
-                subscription.DangerousRelease();
+                throw new InvalidOperationException("A listening subscription is never drained.");
             }
-        }
 
-        if (status == (int)XmipStatus.Timeout)
-        {
-            return EventDelivery.Nothing;
-        }
-
-        if (status == (int)XmipStatus.State)
-        {
-            throw new InvalidOperationException("A listening subscription is never drained.");
-        }
-
-        try
-        {
             EventAnswer.Refused(status, "a drain");
 
             EventRecord[] copied = new EventRecord[checked((int)count)];
@@ -65,42 +49,23 @@ public sealed partial class RuntimeEvents
                 }
             }
 
-            nint drained = batch;
-            byte[] json;
-
-            unsafe
-            {
-                json = EventAnswer.Written(
-                    (into, cap, len) => _batchUnheard(drained, into, cap, len));
-            }
-
-            using JsonDocument read = JsonDocument.Parse(json);
-            JsonElement root = read.RootElement;
+            BatchUnheardWire unheard = NativeAnswer.Ask(
+                batch,
+                Listing,
+                static (drained, into, out length) => RuntimeExports.EventBatchUnheard(
+                    drained, into, (nuint)into.Length, out length),
+                static (_, status, json) =>
+                {
+                    EventAnswer.Refused(status, "a list");
+                    return OperateJson.Read(json, OperateJson.Default.BatchUnheardWire);
+                });
 
             return new EventDelivery(
-                copied,
-                refused,
-                UnheardRecord.Read(root.GetProperty("unheard")),
-                root.GetProperty("changed").GetBoolean());
-        }
-        finally
-        {
-            unsafe
-            {
-                _batchFree(batch);
-            }
+                copied, refused, UnheardRecord.Read(unheard.Unheard), unheard.Changed);
         }
     }
 
-    internal void Unsubscribe(nint subscription)
-    {
-        unsafe
-        {
-            _unsubscribe(subscription);
-        }
-    }
-
-    private EventSubscription Open(
+    private static EventSubscription Open(
         string program,
         string? directory,
         EventFilter? filter,
@@ -110,55 +75,40 @@ public sealed partial class RuntimeEvents
         ArgumentNullException.ThrowIfNull(program);
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
 
-        filter ??= EventFilter.Everything;
-
-        // program, directory, scope, party, then the types.
-        List<string> texts = [program, directory ?? string.Empty, filter.Scope, filter.Party];
-        texts.AddRange(filter.Types);
-
-        Utf8Pack pack = new(texts);
-        XmipStr[] strings = new XmipStr[texts.Count];
-        int[] outcomes = [.. filter.Outcomes.Select(outcome => (int)outcome)];
-        byte[] said = new byte[Said];
-        nuint saidLength = 0;
-        nint handle = 0;
         GCHandle context = listening is null ? default : GCHandle.Alloc(listening);
-        int status;
+        Span<byte> said = stackalloc byte[Said];
+        nint handle;
+        nuint saidLength;
+        XmipStatus status;
 
-        fixed (byte* data = pack.Bytes)
-        fixed (XmipStr* each = strings)
-        fixed (int* wanted = outcomes)
-        fixed (byte* sentence = said)
+        // A listening subscription's context is kept by the runtime until the
+        // subscription is ended, which frees it (EventSubscription).
+        unsafe
         {
-            // Every string is pack's and the outcomes this frame's, pinned
-            // until the call returns.
-            unsafe
-            {
-                for (int i = 0; i < strings.Length; i++)
-                {
-                    each[i] = pack.Borrow(data, i);
-                }
-
-                XmipEventFilter asked = new()
-                {
-                    Types = each + 4,
-                    TypesLen = (nuint)(strings.Length - 4),
-                    Outcomes = wanted,
-                    OutcomesLen = (nuint)outcomes.Length,
-                    Scope = each[2],
-                    Party = each[3],
-                };
-
-                status = listening is null
-                    ? _subscribe(each[0], each[1], &asked, (nuint)capacity, &handle,
-                        sentence, (nuint)said.Length, &saidLength)
-                    : _listen(each[0], each[1], &asked, (nuint)capacity,
-                        &EventCallbacks.Heard, (void*)GCHandle.ToIntPtr(context), &handle,
-                        sentence, (nuint)said.Length, &saidLength);
-            }
+            status = listening is null
+                ? RuntimeExports.EventSubscribe(
+                    program,
+                    directory ?? string.Empty,
+                    filter ?? EventFilter.Everything,
+                    (nuint)capacity,
+                    out handle,
+                    said,
+                    (nuint)said.Length,
+                    out saidLength)
+                : RuntimeExports.EventListen(
+                    program,
+                    directory ?? string.Empty,
+                    filter ?? EventFilter.Everything,
+                    (nuint)capacity,
+                    &EventCallbacks.Heard,
+                    (void*)GCHandle.ToIntPtr(context),
+                    out handle,
+                    said,
+                    (nuint)said.Length,
+                    out saidLength);
         }
 
-        if (status != 0)
+        if (status != XmipStatus.Ok)
         {
             if (context.IsAllocated)
             {
@@ -168,16 +118,16 @@ public sealed partial class RuntimeEvents
                 }
             }
 
-            if (status == (int)XmipStatus.Auth)
+            if (status == XmipStatus.Auth)
             {
                 throw new UnauthorizedAccessException(Encoding.UTF8.GetString(
-                    said, 0, (int)Math.Min(saidLength, (nuint)said.Length)));
+                    said[..(int)Math.Min(saidLength, (nuint)said.Length)]));
             }
 
             EventAnswer.Refused(status, "the subscription");
         }
 
-        EventSubscription subscription = new(this, listening);
+        EventSubscription subscription = new(listening);
 
         subscription.Adopt(handle, context);
         return subscription;

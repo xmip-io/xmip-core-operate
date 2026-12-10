@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -7,23 +8,40 @@ namespace Xmip.Surface;
 public abstract partial class ListenerOperator
 {
     /// <inheritdoc />
-    public IReadOnlyList<SecretRecord> Secrets(string node, HeldCaller? caller)
+    public bool TrySecrets(
+        string node,
+        HeldCaller? caller,
+        [NotNullWhen(true)] out IReadOnlyList<SecretRecord>? secrets,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(node);
 
-        return held.Node.Secrets(caller, node, out string said)
-            ? SecretRecord.Listed(said)
-            : throw new InvalidOperationException(said);
+        if (!_held.Node.TrySecrets(caller, node, out string? said, out refusal))
+        {
+            secrets = null;
+            return false;
+        }
+
+        secrets = SecretRecord.Listed(said);
+        refusal = null;
+        return true;
     }
 
     /// <inheritdoc />
     public SecretOperation SetSecret(
-        string node, string name, string kind, string value, string who, HeldCaller? caller)
+        string node,
+        string name,
+        string kind,
+        ReadOnlySpan<byte> utf8,
+        string who,
+        HeldCaller? caller)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(name);
 
-        (bool applied, string result) = held.Node.SetSecret(caller, node, name, kind, value);
+        // The bytes pass on as they came: no string is made of them, and the
+        // caller wipes them.
+        (bool applied, string result) = _held.Node.SetSecret(caller, node, name, kind, utf8);
         return new SecretOperation(node, name, applied, result);
     }
 }

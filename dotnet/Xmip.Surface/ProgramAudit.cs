@@ -131,10 +131,17 @@ public sealed class ProgramAudit(
     {
         ArgumentNullException.ThrowIfNull(action);
 
+        // No runtime library is an answer, not a throw.
+        if (!RuntimeLibrary.TryGetRules(out RuntimeRules? rules, out string? unloaded))
+        {
+            return Unreached(Program, action, unloaded);
+        }
+
+        // Whatever else fails reaching the capability is said, never thrown:
+        // a program's audit is its last line.
         try
         {
-            return RuntimeLibrary.Rules.Audit.Record(
-                Program, Where, action, phase, severity, message, properties);
+            return rules.Audit.Record(Program, Where, action, phase, severity, message, properties);
         }
         catch (Exception unreachable) when (unreachable is not OutOfMemoryException)
         {
@@ -146,9 +153,9 @@ public sealed class ProgramAudit(
     /// <paramref name="action"/> when the capability could not be reached,
     /// for <paramref name="reason"/>: nothing kept it, and the sentence says
     /// why first.</summary>
-    internal static AuditOutcome.Refused Unreached(string program, string action, string reason)
+    internal static AuditRecordRefused Unreached(string program, string action, string reason)
     {
-        return new AuditOutcome.Refused(
+        return new AuditRecordRefused(
             $"Xmip audit could not be reached ({reason}), so {program}'s record of " +
             $"{action} is kept nowhere.");
     }
@@ -224,23 +231,21 @@ public sealed class ProgramAudit(
     private static bool FirstTime(Exception failure)
     {
         const string Recorded = "Xmip.Audit.Recorded";
+        IDictionary data = failure.Data;
 
-        try
+        // An exception whose data cannot be written is recorded every time it
+        // is met, rather than never: asked, not caught.
+        if (data.IsReadOnly || data.IsFixedSize)
         {
-            if (failure.Data.Contains(Recorded))
-            {
-                return false;
-            }
-
-            failure.Data[Recorded] = true;
-        }
-        catch (Exception unmarkable) when (
-            unmarkable is NotSupportedException or ArgumentException)
-        {
-            // An exception whose data cannot be written is recorded every time
-            // it is met, rather than never.
+            return true;
         }
 
+        if (data.Contains(Recorded))
+        {
+            return false;
+        }
+
+        data[Recorded] = true;
         return true;
     }
 }

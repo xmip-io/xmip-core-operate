@@ -26,31 +26,31 @@ internal sealed class SecureConnection
     // As much as one read takes off the session at once: a TLS record's worth.
     private const int Chunk = 16 * 1024;
 
-    private readonly SecureSurfaceSession session;
+    private readonly SecureSurfaceSession _session;
 
-    private readonly Pipe input = new(new PipeOptions(useSynchronizationContext: false));
+    private readonly Pipe _input = new(new PipeOptions(useSynchronizationContext: false));
 
-    private readonly Pipe output = new(new PipeOptions(useSynchronizationContext: false));
+    private readonly Pipe _output = new(new PipeOptions(useSynchronizationContext: false));
 
-    private readonly CancellationTokenSource closed = new();
+    private readonly CancellationTokenSource _closed = new();
 
-    private readonly TaskCompletionSource reading =
+    private readonly TaskCompletionSource _reading =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private readonly TaskCompletionSource writing =
+    private readonly TaskCompletionSource _writing =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public SecureConnection(SecureSurfaceSession session)
     {
-        this.session = session;
+        _session = session;
         ConnectionId = $"xmip-secure-{Guid.NewGuid():n}";
-        Transport = new DuplexPipe(input.Reader, output.Writer);
+        Transport = new DuplexPipe(_input.Reader, _output.Writer);
         LocalEndPoint = Parsed(session.Local);
         RemoteEndPoint = Parsed(session.Remote);
         ClientCertificate = session.Presented.Length == 0
             ? null
-            : X509CertificateLoader.LoadCertificate(session.Presented);
-        ConnectionClosed = closed.Token;
+            : X509CertificateLoader.LoadCertificate(session.Presented.Span);
+        ConnectionClosed = _closed.Token;
         Features.Set(new ProvenConnection(session.Caller));
         Features.Set<ITlsConnectionFeature>(this);
         Features.Set<IConnectionLifetimeFeature>(this);
@@ -77,8 +77,8 @@ internal sealed class SecureConnection
     /// <summary>Start both directions, each on a thread of its own.</summary>
     public void Start()
     {
-        Pumped(Read, reading, "xmip-secure-read");
-        Pumped(Write, writing, "xmip-secure-write");
+        Pumped(Read, _reading, "xmip-secure-read");
+        Pumped(Write, _writing, "xmip-secure-write");
     }
 
     /// <inheritdoc />
@@ -90,19 +90,19 @@ internal sealed class SecureConnection
     /// <inheritdoc />
     public override void Abort(ConnectionAbortedException abortReason)
     {
-        session.Close();
-        output.Reader.CancelPendingRead();
+        _session.Close();
+        _output.Reader.CancelPendingRead();
     }
 
     /// <inheritdoc />
     public override async ValueTask DisposeAsync()
     {
-        session.Close();
-        output.Reader.CancelPendingRead();
-        await Task.WhenAll(reading.Task, writing.Task).ConfigureAwait(false);
-        session.Dispose();
+        _session.Close();
+        _output.Reader.CancelPendingRead();
+        await Task.WhenAll(_reading.Task, _writing.Task).ConfigureAwait(false);
+        _session.Dispose();
         ClientCertificate?.Dispose();
-        closed.Dispose();
+        _closed.Dispose();
         await base.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -134,16 +134,16 @@ internal sealed class SecureConnection
         {
             while (true)
             {
-                Memory<byte> room = input.Writer.GetMemory(Chunk);
-                int read = session.Read(room.Span);
+                Memory<byte> room = _input.Writer.GetMemory(Chunk);
+                int read = _session.Read(room.Span);
 
                 if (read <= 0)
                 {
                     break;
                 }
 
-                input.Writer.Advance(read);
-                FlushResult flushed = input.Writer.FlushAsync().AsTask().GetAwaiter().GetResult();
+                _input.Writer.Advance(read);
+                FlushResult flushed = _input.Writer.FlushAsync().AsTask().GetAwaiter().GetResult();
 
                 if (flushed.IsCompleted || flushed.IsCanceled)
                 {
@@ -153,8 +153,8 @@ internal sealed class SecureConnection
         }
         finally
         {
-            input.Writer.Complete();
-            closed.Cancel();
+            _input.Writer.Complete();
+            _closed.Cancel();
         }
     }
 
@@ -166,18 +166,18 @@ internal sealed class SecureConnection
         {
             while (true)
             {
-                ReadResult taken = output.Reader.ReadAsync().AsTask().GetAwaiter().GetResult();
+                ReadResult taken = _output.Reader.ReadAsync().AsTask().GetAwaiter().GetResult();
                 bool sent = true;
 
                 foreach (ReadOnlyMemory<byte> segment in taken.Buffer)
                 {
-                    if (!(sent = session.Write(segment.Span)))
+                    if (!(sent = _session.Write(segment.Span)))
                     {
                         break;
                     }
                 }
 
-                output.Reader.AdvanceTo(taken.Buffer.End);
+                _output.Reader.AdvanceTo(taken.Buffer.End);
 
                 if (!sent || taken.IsCompleted || taken.IsCanceled)
                 {
@@ -187,8 +187,8 @@ internal sealed class SecureConnection
         }
         finally
         {
-            output.Reader.Complete();
-            session.Close();
+            _output.Reader.Complete();
+            _session.Close();
         }
     }
 

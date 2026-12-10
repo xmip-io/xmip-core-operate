@@ -1,4 +1,4 @@
-using Xmip.Abi.Module;
+using Xmip.Abi.Operate;
 using Xmip.Operate;
 
 namespace Xmip.Surface.Test;
@@ -11,25 +11,26 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class EventSubscriptionSurfaceTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     // The test cluster's receiving and sending nodes, by what each declares.
-    private static readonly string Receiver = Cluster.WithRole("receiving");
-    private static readonly string Sender = Cluster.WithRole("sending");
-    private static readonly string Sending = $"{Cluster.Scope}/node/{Sender}";
+    private static readonly string s_receiver = s_cluster.WithRole("receiving");
+    private static readonly string s_sender = s_cluster.WithRole("sending");
+    private static readonly string s_sending = $"{s_cluster.Scope}/node/{s_sender}";
 
     private static string Published()
     {
-        return $"node = \"{Cluster.Scope}\"\n"
-            + Entry(Receiver, 1, "every Event", "active", 3, $"{Cluster.Scope}/node/{Receiver}")
-            + Entry(Sender, 2, "every Event ending failure", "paused", 9, Sending)
-            + Entry(Sender, 4, "se.xmip.send.failure", "active", 1, Cluster.Scope);
+        return $"node = \"{s_cluster.Scope}\"\n"
+            + Entry(
+                s_receiver, 1, "every Event", "active", 3, $"{s_cluster.Scope}/node/{s_receiver}")
+            + Entry(s_sender, 2, "every Event ending failure", "paused", 9, s_sending)
+            + Entry(s_sender, 4, "se.xmip.send.failure", "active", 1, s_cluster.Scope);
     }
 
     private static string Entry(
         string node, int id, string action, string state, int queued, string scope)
     {
-        return $"[[event_subscriptions]]\nnode = \"{Cluster.Scope}/node/{node}\"\nid = {id}\n"
+        return $"[[event_subscriptions]]\nnode = \"{s_cluster.Scope}/node/{node}\"\nid = {id}\n"
             + Named(id)
             + $"party = \"0199a0a0-0000-7000-8000-00000000000{id}\"\n"
             + $"action = \"{action}\"\nscope = \"{scope}\"\n"
@@ -59,7 +60,7 @@ public sealed class EventSubscriptionSurfaceTest
     public void ASnapshotListsWhatItsPublicationCarriesAndDeclinesEveryAct()
     {
         using TestFolder folder = new("subscriptions");
-        SnapshotOperator surface = Over(folder, Published());
+        using SnapshotOperator surface = Over(folder, Published());
 
         EventSubscriptionList listed = surface.EventSubscriptions();
         Assert.Equal(3, listed.EventSubscriptions.Count);
@@ -80,7 +81,7 @@ public sealed class EventSubscriptionSurfaceTest
     public void TheQueryDrillsFiltersAndSorts()
     {
         using TestFolder folder = new("subscriptions");
-        SnapshotOperator surface = Over(folder, Published());
+        using SnapshotOperator surface = Over(folder, Published());
 
         IReadOnlyList<EventSubscriptionRecord> all =
             surface.EventSubscriptions().EventSubscriptions;
@@ -91,29 +92,39 @@ public sealed class EventSubscriptionSurfaceTest
             ["operations", "on-call", "0199a0a0-0000-7000-8000-000000000004"],
             all.OrderBy(s => s.Id).Select(EventSubscriptionQuery.Who));
         Assert.Equal(
-            [4ul, 2ul, 1ul], new EventSubscriptionQuery().Apply(all).Select(s => s.Id));
+            [4ul, 2ul, 1ul], Applied(new EventSubscriptionQuery(), all).Select(s => s.Id));
         Assert.Equal(
             [4ul, 2ul],
-            new EventSubscriptionQuery { Location = Sending }.Apply(all)
+            Applied(new EventSubscriptionQuery { Location = s_sending }, all)
                 .Select(s => s.Id));
         Assert.Equal(
             [4ul],
-            new EventSubscriptionQuery { Location = Sending, Id = 4 }.Apply(all)
+            Applied(new EventSubscriptionQuery { Location = s_sending, Id = 4 }, all)
                 .Select(s => s.Id));
         Assert.Equal(
             [2ul, 1ul, 4ul],
-            new EventSubscriptionQuery { Sort = "queued", Order = "descending" }.Apply(all)
+            Applied(new EventSubscriptionQuery { Sort = "queued", Order = "descending" }, all)
                 .Select(s => s.Id));
         Assert.Equal(
             [1ul],
-            new EventSubscriptionQuery { Pattern = $"*/{Receiver}" }.Apply(all)
+            Applied(new EventSubscriptionQuery { Pattern = $"*/{s_receiver}" }, all)
                 .Select(s => s.Id));
-        Assert.Equal(Cluster.Name, EventSubscriptionQuery.Cluster(all[0]));
-        Assert.Equal(Receiver, EventSubscriptionQuery.NodeName(all[0]));
+        Assert.Equal(s_cluster.Name, EventSubscriptionQuery.Cluster(all[0]));
+        Assert.Equal(s_receiver, EventSubscriptionQuery.NodeName(all[0]));
 
-        ArgumentException refused = Assert.Throws<ArgumentException>(
-            () => new EventSubscriptionQuery { Sort = "mood" }.Apply(all));
-        Assert.StartsWith("REFUSED", refused.Message, StringComparison.Ordinal);
+        Assert.False(
+            new EventSubscriptionQuery { Sort = "mood" }.TryApply(all, out _, out string? refused));
+        Assert.StartsWith("REFUSED", refused, StringComparison.Ordinal);
+    }
+
+    // What the query chooses of all, asserted to be chosen.
+    private static IReadOnlyList<EventSubscriptionRecord> Applied(
+        EventSubscriptionQuery query, IReadOnlyList<EventSubscriptionRecord> all)
+    {
+        Assert.True(
+            query.TryApply(all, out IReadOnlyList<EventSubscriptionRecord>? chosen, out string? no),
+            no);
+        return chosen;
     }
 
     [Fact]
@@ -122,13 +133,15 @@ public sealed class EventSubscriptionSurfaceTest
         ObjectType type = Declared();
         Assert.Equal(["pause", "resume", "remove"], type.Actions.Select(action => action.Word));
 
+        RuntimeEventSubscriptions hub = RuntimeLibrary.Section(
+            static rules => rules.EventSubscriptions, RuntimeEventSubscriptions.Entrypoints);
+
         foreach (ActionDeclared action in type.Actions)
         {
             Assert.Equal(ActionKind.Act, action.Kind);
-            XmipStatus status = RuntimeLibrary.Rules.EventSubscriptions.Act(
-                ulong.MaxValue, action.Id, "alice", out string said);
-
-            Assert.True(status == XmipStatus.NotFound, $"{action.Name}: {status} {said}");
+            Assert.False(
+                hub.TryAct(ulong.MaxValue, action.Id, "alice", out string? said, out _),
+                $"{action.Name}: {said}");
         }
     }
 

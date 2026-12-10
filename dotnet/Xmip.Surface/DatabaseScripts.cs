@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -13,15 +14,28 @@ public static class DatabaseScripts
 {
     /// <summary>
     /// Each of <paramref name="upgrade"/>'s scripts written into
-    /// <paramref name="folder"/>, made where it is missing: the paths
-    /// written, in the order to run them; or null with
-    /// <paramref name="refused"/> naming the file already there.
+    /// <paramref name="folder"/>, made where it is missing: true with the paths
+    /// <paramref name="written"/>, in the order to run them; or false with
+    /// <paramref name="refusal"/> naming the file already there.
     /// </summary>
-    public static IReadOnlyList<string>? Write(
-        DatabaseUpgrade upgrade, string folder, out string refused)
+    public static bool TryWrite(
+        DatabaseUpgrade upgrade,
+        string folder,
+        [NotNullWhen(true)] out IReadOnlyList<string>? written,
+        [NotNullWhen(false)] out string? refusal)
     {
         // The refusal and the writing are the runtime's
         // (xmip_database_write_v1), the ones xmip database --out writes by.
-        return RuntimeLibrary.Rules.Databases.Write(upgrade, folder, out refused);
+        if (!RuntimeLibrary.TryGetSection(
+            static rules => rules.Databases,
+            RuntimeDatabases.Entrypoints,
+            out RuntimeDatabases? databases,
+            out refusal))
+        {
+            written = null;
+            return false;
+        }
+
+        return databases.TryWrite(upgrade, folder, out written, out refusal);
     }
 }

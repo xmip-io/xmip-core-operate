@@ -1,5 +1,6 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Xmip.Operate;
 
 namespace Xmip.Surface;
@@ -13,6 +14,11 @@ namespace Xmip.Surface;
 /// (<c>xmip_operate.h</c> section 23), and the runtime's are the
 /// capability's; this asks and reads the answer into a record.
 /// </summary>
+/// <remarks>
+/// Section 23 answers in camelCase where every other section of the header
+/// answers in snake_case, so each of its names of two words is named here as
+/// it crosses.
+/// </remarks>
 public static class AuthorityCertificate
 {
     /// <summary>The authority kept in <paramref name="authority"/>, made
@@ -22,39 +28,52 @@ public static class AuthorityCertificate
     public static AuthorityState SetUp(
         RuntimeCertificates certificates, string authority, string cluster, string? publish)
     {
+        ArgumentNullException.ThrowIfNull(certificates);
         ArgumentNullException.ThrowIfNull(cluster);
 
-        JsonObject arguments = new()
+        if (!certificates.TryAuthorityName(cluster, out string? name, out string? refusal))
         {
-            ["authority"] = authority,
-            ["name"] = NodeCertificate.AuthorityName(cluster),
-        };
-
-        if (!string.IsNullOrWhiteSpace(publish))
-        {
-            arguments["publish"] = publish;
+            return State((null, $"REFUSED: {refusal}"), authority);
         }
 
-        return State(Asked(certificates, "set-up", arguments), authority);
+        string arguments = JsonText.Document(writer =>
+        {
+            writer.WriteString("authority", authority);
+            writer.WriteString("name", name);
+
+            if (!string.IsNullOrWhiteSpace(publish))
+            {
+                writer.WriteString("publish", publish);
+            }
+        });
+
+        return State(
+            Asked(certificates, "set-up", arguments, SurfaceJson.Default.StateAnswer), authority);
     }
 
     /// <summary>The authority kept in <paramref name="authority"/> and every
     /// certificate it signed.</summary>
     public static AuthorityState Inspect(RuntimeCertificates certificates, string authority) =>
-        State(Asked(certificates, "inspect", new() { ["authority"] = authority }), authority);
+        State(
+            Asked(
+                certificates, "inspect", Arguments(("authority", authority)),
+                SurfaceJson.Default.StateAnswer),
+            authority);
 
     /// <summary>The leaf of the chain in <paramref name="certificate"/> and
     /// its standing.</summary>
     public static CertificateStanding Read(RuntimeCertificates certificates, string certificate)
     {
-        (JsonElement? read, string refused) =
-            Asked(certificates, "read", new() { ["certificate"] = certificate });
+        (RecordAnswer? read, string refused) = Asked(
+            certificates, "read", Arguments(("certificate", certificate)),
+            SurfaceJson.Default.RecordAnswer);
 
         return read is { } it
             ? new CertificateStanding(
-                Text(it, "certificate"), Text(it, "serial"), Text(it, "subject"),
-                Names(it), Moment(it, "notBefore"), Moment(it, "notAfter"),
-                Moment(it, "renewAt"), Text(it, "standing"), string.Empty)
+                it.Certificate ?? string.Empty, it.Serial ?? string.Empty,
+                it.Subject ?? string.Empty, SurfaceJson.Words(it.Names), Moment(it.NotBefore),
+                Moment(it.NotAfter), Moment(it.RenewAt), it.Standing ?? string.Empty,
+                string.Empty)
             : new CertificateStanding(
                 certificate, string.Empty, string.Empty, [], default, default, default,
                 string.Empty, refused);
@@ -67,12 +86,10 @@ public static class AuthorityCertificate
     public static AuthorityRecord Revoke(
         RuntimeCertificates certificates, string authority, string serial, string reason)
     {
-        (JsonElement? revoked, string refused) = Asked(certificates, "revoke", new()
-        {
-            ["authority"] = authority,
-            ["serial"] = serial,
-            ["reason"] = reason,
-        });
+        (RecordAnswer? revoked, string refused) = Asked(
+            certificates, "revoke",
+            Arguments(("authority", authority), ("serial", serial), ("reason", reason)),
+            SurfaceJson.Default.RecordAnswer);
 
         return revoked is { } it
             ? Record(it)
@@ -87,15 +104,14 @@ public static class AuthorityCertificate
     public static AuthorityExport Export(
         RuntimeCertificates certificates, string authority, string path, string format)
     {
-        (JsonElement? written, string refused) = Asked(certificates, "export", new()
-        {
-            ["authority"] = authority,
-            ["path"] = path,
-            ["format"] = format,
-        });
+        (ExportAnswer? written, string refused) = Asked(
+            certificates, "export",
+            Arguments(("authority", authority), ("path", path), ("format", format)),
+            SurfaceJson.Default.ExportAnswer);
 
         return written is { } it
-            ? new AuthorityExport(Text(it, "written"), Text(it, "format"), [], string.Empty)
+            ? new AuthorityExport(
+                it.Written ?? string.Empty, it.Format ?? string.Empty, [], string.Empty)
             : new AuthorityExport(path, format, [], refused);
     }
 
@@ -105,14 +121,12 @@ public static class AuthorityCertificate
     public static AuthorityExport BackUp(
         RuntimeCertificates certificates, string authority, string folder)
     {
-        (JsonElement? copied, string refused) = Asked(certificates, "back-up", new()
-        {
-            ["authority"] = authority,
-            ["folder"] = folder,
-        });
+        (ExportAnswer? copied, string refused) = Asked(
+            certificates, "back-up", Arguments(("authority", authority), ("folder", folder)),
+            SurfaceJson.Default.ExportAnswer);
 
         return copied is { } it
-            ? new AuthorityExport(folder, "backup", Strings(it, "copied"), string.Empty)
+            ? new AuthorityExport(folder, "backup", SurfaceJson.Words(it.Copied), string.Empty)
             : new AuthorityExport(folder, "backup", [], refused);
     }
 
@@ -124,16 +138,22 @@ public static class AuthorityCertificate
         RuntimeCertificates certificates, string node, IReadOnlyList<string> names,
         string folder)
     {
-        (JsonElement? asked, string refused) = Asked(certificates, "request", new()
+        ArgumentNullException.ThrowIfNull(names);
+
+        string arguments = JsonText.Document(writer =>
         {
-            ["node"] = node,
-            ["names"] = Array(names),
-            ["folder"] = folder,
+            writer.WriteString("node", node);
+            writer.WriteStrings("names", names);
+            writer.WriteString("folder", folder);
         });
+        (RequestAnswer? asked, string refused) =
+            Asked(certificates, "request", arguments, SurfaceJson.Default.RequestAnswer);
 
         return asked is { } it
             ? new CarriedRequest(
-                node, Text(it, "request"), Text(it, "key"), Names(it), string.Empty)
+                node, it.Request ?? string.Empty, it.Key ?? string.Empty,
+                SurfaceJson.Words(it.Names),
+                string.Empty)
             : new CarriedRequest(node, string.Empty, string.Empty, [], refused);
     }
 
@@ -146,24 +166,27 @@ public static class AuthorityCertificate
         RuntimeCertificates certificates, string authority, string request,
         IReadOnlyList<string> names, string? written)
     {
-        JsonObject arguments = new()
-        {
-            ["authority"] = authority,
-            ["request"] = request,
-            ["names"] = Array(names),
-        };
+        ArgumentNullException.ThrowIfNull(names);
 
-        if (written is not null)
+        string arguments = JsonText.Document(writer =>
         {
-            arguments["out"] = written;
-        }
+            writer.WriteString("authority", authority);
+            writer.WriteString("request", request);
+            writer.WriteStrings("names", names);
 
-        (JsonElement? signed, string refused) = Asked(certificates, "sign", arguments);
+            if (written is not null)
+            {
+                writer.WriteString("out", written);
+            }
+        });
+        (SignAnswer? signed, string refused) =
+            Asked(certificates, "sign", arguments, SurfaceJson.Default.SignAnswer);
 
         return signed is { } it
             ? new CarriedSigned(
-                request, Text(it, "serial"), Names(it), Moment(it, "notAfter"),
-                written, Text(it, "chain"), string.Empty)
+                request, it.Serial ?? string.Empty, SurfaceJson.Words(it.Names),
+                Moment(it.NotAfter),
+                written, it.Chain ?? string.Empty, string.Empty)
             : new CarriedSigned(request, string.Empty, [], default, null, string.Empty, refused);
     }
 
@@ -173,41 +196,50 @@ public static class AuthorityCertificate
     public static CarriedImport Import(
         RuntimeCertificates certificates, string certificate, string folder)
     {
-        (JsonElement? imported, string refused) = Asked(certificates, "import", new()
-        {
-            ["certificate"] = certificate,
-            ["folder"] = folder,
-        });
+        (ImportAnswer? imported, string refused) = Asked(
+            certificates, "import", Arguments(("certificate", certificate), ("folder", folder)),
+            SurfaceJson.Default.ImportAnswer);
 
         return imported is { } it
             ? new CarriedImport(
-                Text(it, "certificate"), Text(it, "key"), Text(it, "anchors"),
-                Text(it, "serial"), Moment(it, "notAfter"), Moment(it, "renewAt"),
-                Text(it, "anchorFingerprint"),
-                it.GetProperty("anchorTaken").GetBoolean(), string.Empty)
+                it.Certificate ?? string.Empty, it.Key ?? string.Empty,
+                it.Anchors ?? string.Empty, it.Serial ?? string.Empty, Moment(it.NotAfter),
+                Moment(it.RenewAt), it.AnchorFingerprint ?? string.Empty, it.AnchorTaken,
+                string.Empty)
             : new CarriedImport(
                 string.Empty, string.Empty, string.Empty, string.Empty, default, default,
                 string.Empty, false, refused);
     }
 
-    // One act asked: the answer, or the refusal said in words.
-    private static (JsonElement? Answer, string Refused) Asked(
-        RuntimeCertificates certificates, string act, JsonObject arguments)
+    // One act asked: the answer read as its shape, or the refusal said in
+    // words.
+    private static (T? Answer, string Refused) Asked<T>(
+        RuntimeCertificates certificates, string act, string arguments, JsonTypeInfo<T> shape)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(certificates);
 
-        if (!certificates.Authority(
-                act, arguments.ToJsonString(), out string answer, out string refused))
-        {
-            return (null, $"REFUSED: {refused}");
-        }
+        return certificates.TryAuthority(act, arguments, out string? answer, out string? refused)
+            ? (JsonSerializer.Deserialize(answer, shape), string.Empty)
+            : (null, $"REFUSED: {refused}");
+    }
 
-        using JsonDocument read = JsonDocument.Parse(answer);
-        return (read.RootElement.Clone(), string.Empty);
+    // An act's arguments that are texts alone, each under its name.
+    private static string Arguments(params ReadOnlySpan<(string Name, string Value)> given)
+    {
+        (string Name, string Value)[] each = given.ToArray();
+
+        return JsonText.Document(writer =>
+        {
+            foreach ((string name, string value) in each)
+            {
+                writer.WriteString(name, value);
+            }
+        });
     }
 
     private static AuthorityState State(
-        (JsonElement? Answer, string Refused) asked, string authority)
+        (StateAnswer? Answer, string Refused) asked, string authority)
     {
         if (asked.Answer is not { } it)
         {
@@ -216,60 +248,84 @@ public static class AuthorityCertificate
                 default, 0, [], asked.Refused);
         }
 
-        JsonElement list = it.GetProperty("list");
-        AuthorityRecord[] issued = [.. it.GetProperty("issued").EnumerateArray().Select(Record)];
+        AuthorityRecord[] issued = [.. (it.Issued ?? []).Select(Record)];
 
         return new AuthorityState(
-            Text(it, "authority"), Text(it, "subject"), Moment(it, "notBefore"),
-            Moment(it, "notAfter"), Text(it, "fingerprint"), Text(it, "published"),
-            list.GetProperty("number").GetInt64(), Moment(list, "nextUpdate"),
-            list.GetProperty("revoked").GetInt32(), issued, string.Empty);
+            it.Authority ?? string.Empty, it.Subject ?? string.Empty, Moment(it.NotBefore),
+            Moment(it.NotAfter), it.Fingerprint ?? string.Empty, it.Published ?? string.Empty,
+            it.List?.Number ?? 0, Moment(it.List?.NextUpdate ?? 0), it.List?.Revoked ?? 0,
+            issued, string.Empty);
     }
 
-    private static AuthorityRecord Record(JsonElement it)
+    private static AuthorityRecord Record(RecordAnswer it)
     {
-        JsonElement revoked = it.GetProperty("revoked");
-        bool isRevoked = revoked.ValueKind == JsonValueKind.Object;
-        string standing = it.TryGetProperty("standing", out JsonElement said)
-            ? said.GetString() ?? string.Empty
-            : isRevoked ? "revoked" : string.Empty;
+        bool isRevoked = it.Revoked is not null;
+        string standing = it.Standing ?? (isRevoked ? "revoked" : string.Empty);
 
         return new AuthorityRecord(
-            Text(it, "serial"), Text(it, "subject"), Names(it), Text(it, "purpose"),
-            Moment(it, "notBefore"), Moment(it, "notAfter"), Moment(it, "renewAt"), standing,
-            isRevoked ? Moment(revoked, "at") : null,
-            isRevoked ? Text(revoked, "reason") : string.Empty,
+            it.Serial ?? string.Empty, it.Subject ?? string.Empty, SurfaceJson.Words(it.Names),
+            it.Purpose ?? string.Empty, Moment(it.NotBefore), Moment(it.NotAfter),
+            Moment(it.RenewAt), standing,
+            it.Revoked is { } revoked ? Moment(revoked.At) : null,
+            it.Revoked?.Reason ?? string.Empty,
             string.Empty);
     }
 
-    private static string Text(JsonElement it, string name) =>
-        it.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString() ?? string.Empty
-            : string.Empty;
+    private static DateTimeOffset Moment(long seconds) =>
+        DateTimeOffset.FromUnixTimeSeconds(seconds);
 
-    private static DateTimeOffset Moment(JsonElement it, string name) =>
-        DateTimeOffset.FromUnixTimeSeconds(it.GetProperty(name).GetInt64());
+    // The authority as set-up and inspect answer it.
+    internal sealed record StateAnswer(
+        string? Authority,
+        string? Subject,
+        [property: JsonPropertyName("notBefore")] long NotBefore,
+        [property: JsonPropertyName("notAfter")] long NotAfter,
+        string? Fingerprint,
+        string? Published,
+        RevocationAnswer? List,
+        RecordAnswer[]? Issued);
 
-    private static string[] Names(JsonElement it) => Strings(it, "names");
+    // Its revocation list.
+    internal sealed record RevocationAnswer(
+        long Number, [property: JsonPropertyName("nextUpdate")] long NextUpdate, int Revoked);
 
-    private static string[] Strings(JsonElement it, string name) =>
-        it.TryGetProperty(name, out JsonElement list) && list.ValueKind == JsonValueKind.Array
-            ? [.. list.EnumerateArray().Select(one => one.GetString() ?? string.Empty)]
-            : [];
+    // One certificate as read, revoke and the register answer it.
+    internal sealed record RecordAnswer(
+        string? Certificate,
+        string? Serial,
+        string? Subject,
+        string?[]? Names,
+        string? Purpose,
+        [property: JsonPropertyName("notBefore")] long NotBefore,
+        [property: JsonPropertyName("notAfter")] long NotAfter,
+        [property: JsonPropertyName("renewAt")] long RenewAt,
+        string? Standing,
+        RevokedAnswer? Revoked);
 
-    private static JsonArray Array(IReadOnlyList<string> names)
-    {
-        ArgumentNullException.ThrowIfNull(names);
-        JsonArray array = [];
+    // When and why a certificate was revoked.
+    internal sealed record RevokedAnswer(long At, string? Reason);
 
-        foreach (string name in names)
-        {
-            // The non-generic Add: Add<T> serializes by reflection, which the
-            // CLI's ahead-of-time publish cannot keep.
-            JsonNode? value = JsonValue.Create(name);
-            array.Add(value);
-        }
+    // What export and back-up wrote.
+    internal sealed record ExportAnswer(string? Written, string? Format, string?[]? Copied);
 
-        return array;
-    }
+    // A carried request made.
+    internal sealed record RequestAnswer(string? Request, string? Key, string?[]? Names);
+
+    // A carried request signed.
+    internal sealed record SignAnswer(
+        string? Serial,
+        string?[]? Names,
+        [property: JsonPropertyName("notAfter")] long NotAfter,
+        string? Chain);
+
+    // A carried certificate imported.
+    internal sealed record ImportAnswer(
+        string? Certificate,
+        string? Key,
+        string? Anchors,
+        string? Serial,
+        [property: JsonPropertyName("notAfter")] long NotAfter,
+        [property: JsonPropertyName("renewAt")] long RenewAt,
+        [property: JsonPropertyName("anchorFingerprint")] string? AnchorFingerprint,
+        [property: JsonPropertyName("anchorTaken")] bool AnchorTaken);
 }

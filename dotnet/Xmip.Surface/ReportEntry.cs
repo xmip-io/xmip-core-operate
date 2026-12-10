@@ -3,34 +3,6 @@ using Xmip.Abi.Operate;
 namespace Xmip.Surface;
 
 /// <summary>
-/// Every Report, as the runtime lists them (<c>xmip_operate.h</c> section
-/// 25; ADR-0072, amendment 2026-11-10): one list, each entry saying whether
-/// it is quick — it presents data that already exists — or takes longer —
-/// it presents what a Quest probes first. The list, the kinds and every word
-/// are <c>xmip-core-report</c>'s; this holds them for every .NET surface,
-/// read by <see cref="ReportCatalog"/>.
-/// </summary>
-/// <param name="Kinds">Both kinds, each with the words a surface shows it
-/// by.</param>
-/// <param name="Entries">Every Report, in the order the list shows them; or
-/// the one asked for by its name.</param>
-/// <param name="Unread">Why each Quest's last probe could not be read, the
-/// runtime's sentence opening FAILED, where it could not; every Report is
-/// listed all the same.</param>
-/// <param name="Json">The runtime's answer whole, for a program.</param>
-public sealed record ReportListing(
-    IReadOnlyList<ReportKindWords> Kinds,
-    IReadOnlyList<ReportEntry> Entries,
-    string? Unread,
-    string Json);
-
-/// <summary>One kind of Report and the words a surface shows it by, the
-/// runtime's: its <paramref name="Word"/> (<c>existing-data</c>,
-/// <c>quest</c>), its <paramref name="Name"/> (<c>Report</c>, <c>Probing
-/// report</c>) and its <paramref name="Meaning"/>.</summary>
-public sealed record ReportKindWords(ReportKind Kind, string Word, string Name, string Meaning);
-
-/// <summary>
 /// One Report of the list. Its <paramref name="Kind"/> follows from what it
 /// holds, never from its name, and <paramref name="Words"/> are the words a
 /// surface shows it by, the list's own. An entry not
@@ -83,10 +55,3 @@ public sealed record ReportEntry(
     /// available and names what a row of it is called.</summary>
     public bool Opens => Available && Row is not null;
 }
-
-/// <summary>What a Quest's Report is opened for: the parameter's
-/// <paramref name="Name"/> — <c>regulation</c> — and its
-/// <paramref name="Choices"/> — <c>GDPR</c>, <c>PDL</c>, <c>CLOUD Act</c>,
-/// <c>e-Evidence</c>, <c>Data Act</c>, <c>AI Act</c> — as the runtime lists
-/// them.</summary>
-public sealed record ReportParameter(string Name, IReadOnlyList<string> Choices);

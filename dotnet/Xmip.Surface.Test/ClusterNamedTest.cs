@@ -8,7 +8,7 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ClusterNamedTest
 {
-    private static readonly TestCluster Cluster = TestCluster.Read();
+    private static readonly TestCluster s_cluster = TestCluster.Read();
 
     [Fact]
     public void APublicationsShortNameShowsAndItsTooltipCarriesTheRest()
@@ -17,14 +17,14 @@ public sealed class ClusterNamedTest
         string snapshot = folder.Inside("named.xmip");
         File.WriteAllText(snapshot, $"""
             source = "test"
-            node = "{Cluster.Scope}"
+            node = "{s_cluster.Scope}"
 
             [cluster]
             short_name = "Ab"
             file = "c/a-file.xmip"
 
             [[records]]
-            scope = "{Cluster.NodeScope(0)}/receive/x"
+            scope = "{s_cluster.NodeScope(0)}/receive/x"
             state = "fine"
             severity = 0
             evidence = "ok"
@@ -33,20 +33,20 @@ public sealed class ClusterNamedTest
 
         using SnapshotOperator opened = new(snapshot);
         IOperatorSurface surface = opened;
-        ClusterNamed named = ClusterNamed.Of(Cluster.Name, surface);
+        ClusterNamed named = ClusterNamed.Of(s_cluster.Name, surface);
 
         Assert.Equal(new Xmip.Operate.PublishedNaming("Ab", "c/a-file.xmip"), surface.Naming());
         Assert.Equal("Ab", named.Shown);
         Assert.Equal(
-            $"a-file · short name Ab · cluster {Cluster.Name} · from c/a-file.xmip", named.Title);
+            $"a-file · short name Ab · cluster {s_cluster.Name} · from c/a-file.xmip", named.Title);
     }
 
     [Fact]
     public void APublisherSayingNothingShowsTheClustersName()
     {
-        ClusterNamed named = new(Cluster.Name, Xmip.Operate.PublishedNaming.None);
+        ClusterNamed named = new(s_cluster.Name, Xmip.Operate.PublishedNaming.None);
 
-        Assert.Equal(Cluster.Name, named.Shown);
-        Assert.Equal($"cluster {Cluster.Name}", named.Title);
+        Assert.Equal(s_cluster.Name, named.Shown);
+        Assert.Equal($"cluster {s_cluster.Name}", named.Title);
     }
 }

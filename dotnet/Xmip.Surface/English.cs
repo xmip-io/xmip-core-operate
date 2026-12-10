@@ -222,19 +222,6 @@ public static partial class English
         return Words.Text(TextForm.ToTheSecond, at);
     }
 
-    /// <summary>The audit capability's refusal of a query, as it said it:
-    /// the REFUSED sentence <see cref="ProgramAudit.Read"/> threw, without the
-    /// parameter name .NET appends to an argument's message.</summary>
-    public static string Refusal(ArgumentException refused)
-    {
-        ArgumentNullException.ThrowIfNull(refused);
-
-        return refused.ParamName is { } name
-            ? refused.Message.Replace($" (Parameter '{name}')", string.Empty,
-                StringComparison.Ordinal)
-            : refused.Message;
-    }
-
     /// <summary>A stage of the message path as a person reads it —
     /// <c>Receive</c>, <c>Work Process</c>, <c>Send</c> — from the runtime's
     /// stage word (<see cref="ScopeTree.Stages"/>): <c>node::Stage::title</c>,

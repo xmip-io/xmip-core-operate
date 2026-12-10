@@ -12,7 +12,7 @@ namespace Xmip.Operate;
 /// (<c>xmip-core-audit</c>'s <c>ProgramAudit</c>) through the runtime's
 /// library. The record, its policy, the file sink and the fallback to the
 /// operating system's log are the capability's; this binds the one call once
-/// for every .NET program (ADR-0062 clause 2). <see cref="Read"/> reads the
+/// for every .NET program (ADR-0062 clause 2). <see cref="TryRead"/> reads the
 /// records back through the capability's one reader and query (ADR-0062,
 /// amendment 2026-09-29).
 /// </summary>
@@ -94,16 +94,18 @@ public sealed class RuntimeAudit
     /// <paramref name="query"/> asks for, key then value in the header's words
     /// (<c>pattern</c>, <c>location</c>, <c>host</c>, <c>program</c>,
     /// <c>record</c>, <c>severity</c>, <c>action</c>, <c>from</c>,
-    /// <c>to</c>, <c>sort</c>, <c>order</c>, <c>offset</c>, <c>limit</c>).
+    /// <c>to</c>, <c>sort</c>, <c>order</c>, <c>offset</c>, <c>limit</c>):
+    /// true with them in <paramref name="read"/>, or false with the
+    /// capability's sentence in <paramref name="refusal"/> where it refused
+    /// the query, as it refuses one a person typed that does not read.
     /// </summary>
-    /// <exception cref="ArgumentException">The capability refused the query,
-    /// with its sentence.</exception>
     /// <exception cref="IOException">The file is there and could not be
     /// read, with why.</exception>
-    [SuppressMessage("Style", "IDE0072:Add missing cases",
-        Justification = "XmipStatus is extensible: a module may add values.")]
-    public AuditRead Read(
-        string? directory, IReadOnlyList<KeyValuePair<string, string>> query)
+    public bool TryRead(
+        string? directory,
+        IReadOnlyList<KeyValuePair<string, string>> query,
+        [NotNullWhen(true)] out AuditRead? read,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(query);
 
@@ -119,14 +121,26 @@ public sealed class RuntimeAudit
                 out length),
             static (_, status, answer) => (status, Encoding.UTF8.GetString(answer)));
 
-        return status switch
+        if (status == XmipStatus.Ok)
         {
-            XmipStatus.Ok => Answer(said),
-            XmipStatus.Invalid => throw new ArgumentException(said, nameof(query)),
-            XmipStatus.Io => throw new IOException(said),
-            _ => throw new InvalidOperationException(
-                $"the runtime answered an audit read with {status}"),
-        };
+            read = Answer(said);
+            refusal = null;
+            return true;
+        }
+
+        if (status == XmipStatus.Invalid)
+        {
+            read = null;
+            refusal = said;
+            return false;
+        }
+
+        // The file there and unreadable is storage failing; any other status
+        // the runtime's defect.
+        throw status == XmipStatus.Io
+            ? new IOException(said)
+            : new InvalidOperationException(
+                $"the runtime answered an audit read with {status}");
     }
 
     // Each pair, key then value, as the header lays a list of pairs out.

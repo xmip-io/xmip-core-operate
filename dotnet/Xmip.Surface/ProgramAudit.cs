@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Configuration;
 using Xmip.Abi.Operate;
 using Xmip.Operate;
@@ -165,17 +166,35 @@ public sealed class ProgramAudit(
     /// else the directory <see cref="Variable"/> names — that
     /// <paramref name="query"/> asks for, read by the audit capability's one
     /// reader (ADR-0062, amendment 2026-09-29). Every surface's audit read is
-    /// this call.
+    /// this call: true with them in <paramref name="read"/>, or false with the
+    /// capability's sentence in <paramref name="refusal"/> where it refused
+    /// the query, as it refuses one a person typed that does not read.
     /// </summary>
-    /// <exception cref="ArgumentException">The capability refused the query,
-    /// with its sentence.</exception>
+    /// <exception cref="IOException">The file is there and could not be
+    /// read.</exception>
+    public bool TryRead(
+        AuditQuery query,
+        [NotNullWhen(true)] out AuditRead? read,
+        [NotNullWhen(false)] out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        return RuntimeLibrary.Rules.Audit.TryRead(Where, query.Pairs(), out read, out refusal);
+    }
+
+    /// <summary>
+    /// <see cref="TryRead"/> for a query the program wrote itself, which the
+    /// capability takes, so a refusal is the program's defect.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The capability refused the
+    /// query, with its sentence.</exception>
     /// <exception cref="IOException">The file is there and could not be
     /// read.</exception>
     public AuditRead Read(AuditQuery query)
     {
-        ArgumentNullException.ThrowIfNull(query);
-
-        return RuntimeLibrary.Rules.Audit.Read(Where, query.Pairs());
+        return TryRead(query, out AuditRead? read, out string? refusal)
+            ? read
+            : throw new InvalidOperationException(refusal);
     }
 
     /// <summary>

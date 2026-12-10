@@ -273,10 +273,6 @@ public sealed class EnglishTest
         Assert.Equal(
             "2026-09-29T14:00:00+02:00", English.ToTheSecond("2026-09-29T14:00:00.5+02:00"));
         Assert.Equal("2026-09-29T14:00:00Z", English.ToTheSecond("2026-09-29T14:00:00Z"));
-        Assert.Equal(
-            "REFUSED: severity \"loud\" is none of these.",
-            English.Refusal(new ArgumentException(
-                "REFUSED: severity \"loud\" is none of these.", "query")));
         Assert.Contains("operating system's log", English.NoAuditDirectory(),
             StringComparison.Ordinal);
     }

@@ -15,9 +15,16 @@ public sealed partial class SurfaceNode
     /// <paramref name="caller"/>: each node is asked once with every object
     /// of its own (<c>xmip_surface_act_v1</c>), and what came of each,
     /// XMIP_ACTED_*, and the node's sentence are answered in the objects'
-    /// order.</summary>
-    public IReadOnlyList<(string Node, string Target, int Outcome, string Said)> Act(
-        HeldCaller? caller, uint action, IReadOnlyList<IActionable> objects)
+    /// order, true. False with the surface's words in
+    /// <paramref name="refusal"/> where it refused the call whole: no action
+    /// Xmip declares, or input that does not read.</summary>
+    public bool TryAct(
+        HeldCaller? caller,
+        uint action,
+        IReadOnlyList<IActionable> objects,
+        [NotNullWhen(true)] out IReadOnlyList<(
+            string Node, string Target, int Outcome, string Said)>? acted,
+        [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(objects);
 
@@ -31,12 +38,19 @@ public sealed partial class SurfaceNode
 
         string input = JsonSerializer.Serialize(
             new SurfaceActAskedWire(action, asked), OperateJson.Default.SurfaceActAskedWire);
-        SurfaceActedWire said = Taken(
+        if (!TryTaken(
             RuntimeExports.SurfaceAct,
             caller?.Handle ?? 0,
             input,
             again: false,
-            OperateJson.Default.SurfaceActedWire);
+            OperateJson.Default.SurfaceActedWire,
+            out SurfaceActedWire? said,
+            out refusal))
+        {
+            acted = null;
+            return false;
+        }
+
         (string, string, int, string)[] results = new (string, string, int, string)[
             said.Results.Count];
 
@@ -50,7 +64,8 @@ public sealed partial class SurfaceNode
                 OperateJson.Text(one.Said));
         }
 
-        return results;
+        acted = results;
+        return true;
     }
 
     /// <summary>Pause or resume <paramref name="scope"/>, the action

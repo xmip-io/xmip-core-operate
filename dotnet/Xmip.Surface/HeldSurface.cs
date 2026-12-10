@@ -143,11 +143,12 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvide
             // first, before a view renders over it, and what is told after
             // is a change. Said on another thread, it came after the view
             // had rendered and re-rendered it beneath the operator
-            // (ClusterTopologyTest, 2026-11-17). A node's follow may wait on
-            // its node to answer, so its change is said first. The wait hands
-            // the caller's thread back, a renderer's included; a stop before
-            // the telling ends the watch with nothing said.
-            if (readsAhead && !await BegunAsync(stop).ConfigureAwait(false))
+            // (ClusterTopologyTest, 2026-11-17), so the wait holds the
+            // caller's thread, which the follow never needs: it has its own.
+            // A node's follow may wait on its node to answer, so its change
+            // is said first. A stop before the telling ends the watch with
+            // nothing said.
+            if (readsAhead && !Begun(stop))
             {
                 yield break;
             }
@@ -188,16 +189,20 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvide
         string type = declared?.Type.Name ?? string.Empty;
         string name = declared?.Action.Name ?? string.Empty;
 
-        try
+        if (!Node.TryAct(
+            caller,
+            action,
+            objects,
+            out IReadOnlyList<(string Node, string Target, int Outcome, string Said)>? acted,
+            out string? refusal))
         {
-            return [.. Node.Act(caller, action, objects).Select(one => new ObjectActed(
-                one.Node, one.Target, type, name, Outcome(one.Outcome), one.Said))];
-        }
-        catch (InvalidOperationException refused)
-        {
+            string said = refusal;
             return [.. objects.Select(one => new ObjectActed(
-                one.Node, one.Target, type, name, Acted.Refused, refused.Message))];
+                one.Node, one.Target, type, name, Acted.Refused, said))];
         }
+
+        return [.. acted.Select(one => new ObjectActed(
+            one.Node, one.Target, type, name, Outcome(one.Outcome), one.Said))];
     }
 
     /// <summary>Pause or resume <paramref name="scope"/>, asked as
@@ -274,11 +279,12 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvide
     // The follow's first telling — it tells once at once, after the reading
     // it starts from — waited for, then the reading as it is now, read and
     // asked ahead: where a snapshot's watch begins. False where the stop
-    // came first.
-    private async ValueTask<bool> BegunAsync(CancellationToken stop)
+    // came first: whichever of the two handles is set ends the wait, and
+    // neither throws.
+    private bool Begun(CancellationToken stop)
     {
-        await _begun.Task.WaitAsync(stop)
-            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        _ = WaitHandle.WaitAny(
+            [((IAsyncResult)_begun.Task).AsyncWaitHandle, stop.WaitHandle]);
 
         if (stop.IsCancellationRequested)
         {

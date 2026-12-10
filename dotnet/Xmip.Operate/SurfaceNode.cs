@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization.Metadata;
 using Xmip.Abi.Module;
@@ -223,13 +224,31 @@ public sealed partial class SurfaceNode : IDisposable
             static (_, status, said) => (status, Encoding.UTF8.GetString(said)));
     }
 
-    // The runtime's answer read as JSON where it took the asking, refused in
-    // its words where it did not: asked again at its length only where
-    // `again` says asking twice changes nothing. Disposed, the caller's
-    // defect.
+    // The runtime's answer read as JSON where it took the asking, a defect
+    // where it refused: what is asked here is the surface's own.
     private T Taken<T>(
         RuntimeExports.SurfaceAsk ask, ulong caller, string input, bool again,
         JsonTypeInfo<T> type)
+        where T : class
+    {
+        return TryTaken(ask, caller, input, again, type, out T? taken, out string? refusal)
+            ? taken
+            : throw new InvalidOperationException(refusal);
+    }
+
+    // The runtime's answer read as JSON where it took the asking, true; false
+    // with its words where it refused: asked again at its length only where
+    // `again` says asking twice changes nothing. Disposed, the caller's
+    // defect.
+    private bool TryTaken<T>(
+        RuntimeExports.SurfaceAsk ask,
+        ulong caller,
+        string input,
+        bool again,
+        JsonTypeInfo<T> type,
+        [NotNullWhen(true)] out T? taken,
+        [NotNullWhen(false)] out string? refusal)
+        where T : class
     {
         ObjectDisposedException.ThrowIf(!Enter(), this);
 
@@ -237,9 +256,18 @@ public sealed partial class SurfaceNode : IDisposable
         {
             Taking<T> taking = new(ask, _handle, caller, input, type);
 
-            return again
-                ? NativeAnswer.Ask<Taking<T>, T>(taking, Answered, Asking, Reading)
-                : NativeOnce.Ask<Taking<T>, T>(taking, Answered, Asking, Reading);
+            (taken, refusal) = again
+                ? NativeAnswer.Ask<Taking<T>, (T?, string?)>(taking, Answered, Asking, Reading)
+                : NativeOnce.Ask<Taking<T>, (T?, string?)>(taking, Answered, Asking, Reading);
+
+            if (taken is null)
+            {
+                refusal ??= string.Empty;
+                return false;
+            }
+
+            refusal = null;
+            return true;
         }
         finally
         {
@@ -256,10 +284,11 @@ public sealed partial class SurfaceNode : IDisposable
                 (nuint)into.Length,
                 out length);
 
-        static T Reading(Taking<T> asked, XmipStatus status, ReadOnlySpan<byte> said) =>
+        static (T?, string?) Reading(
+            Taking<T> asked, XmipStatus status, ReadOnlySpan<byte> said) =>
             status == XmipStatus.Ok && asked.Type is { } read
-                ? OperateJson.Read(said, read)
-                : throw Refused(said);
+                ? (OperateJson.Read(said, read), null)
+                : (null, Encoding.UTF8.GetString(said));
     }
 
     // The node's refusal, in its words.

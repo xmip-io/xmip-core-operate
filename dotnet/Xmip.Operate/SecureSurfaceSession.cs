@@ -47,14 +47,33 @@ public sealed class SecureSurfaceSession : IDisposable
             out string name);
         Caller = callers.Held(caller[0], name);
 
-        string[] ends = NativeAnswer.Ask(
+        (string local, string remote) = NativeAnswer.Ask(
             handle,
             Endpoints,
             static (session, into, out length) => RuntimeExports.SessionEnds(
                 session, into, (nuint)into.Length, out length),
-            static (_, _, said) => Encoding.UTF8.GetString(said).Split(' '));
-        Local = ends[0];
-        Remote = ends.Length > 1 ? ends[1] : string.Empty;
+            static (_, _, said) => Ends(said));
+        Local = local;
+        Remote = remote;
+    }
+
+    // The two ends the runtime says, `local remote`, each read from the
+    // UTF-8 where it lies, with no array of parts.
+    private static (string Local, string Remote) Ends(ReadOnlySpan<byte> said)
+    {
+        int space = said.IndexOf((byte)' ');
+
+        if (space < 0)
+        {
+            return (Encoding.UTF8.GetString(said), string.Empty);
+        }
+
+        ReadOnlySpan<byte> rest = said[(space + 1)..];
+        int next = rest.IndexOf((byte)' ');
+
+        return (
+            Encoding.UTF8.GetString(said[..space]),
+            Encoding.UTF8.GetString(next < 0 ? rest : rest[..next]));
     }
 
     /// <summary>The leaf certificate the browser presented, DER, which the

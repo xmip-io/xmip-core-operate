@@ -260,7 +260,7 @@ mod tests {
                 values: vec![["Delivered".to_string(), "2".to_string()]],
                 path: vec![InstanceHop {
                     step: "work-processed".to_string(),
-                    node: list_node.clone(),
+                    node: list_node,
                     definition: "Order in parts".to_string(),
                     port: String::new(),
                     message: "m".to_string(),

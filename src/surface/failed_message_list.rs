@@ -173,8 +173,7 @@ pub fn port_at(scope: &str) -> (String, String) {
     let port = node::artifact::artifacts(scope)
         .into_iter()
         .find(|named| named.kind == node::artifact::ArtifactKind::SendPort)
-        .map(|named| named.name())
-        .unwrap_or_default();
+        .map_or_default(|named| named.name());
 
     (node, port)
 }
@@ -206,10 +205,11 @@ mod tests {
         assert!(
             list.within(&format!("{a}/ReceiveLocation/q"))
                 .ports
-                .is_empty()
+                .is_empty(),
+            "a Receive Location holds no Send Port"
         );
         let beneath = format!("{a}/SendPort/q/SendLocation/x");
-        assert_eq!(port_at(&beneath), (a.clone(), "q".into()));
+        assert_eq!(port_at(&beneath), (a, "q".into()));
         assert!(
             FailedMessageList::unlisted()
                 .unlisted_said("s", "src")

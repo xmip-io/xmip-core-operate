@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(at(process.uri.clone()).places(&lists), [(0, vec![0, 1])]);
         let one = InstanceUri::listed(&lists[0], &lists[0].instances[1]);
         assert_eq!(
-            at(one.uri.clone()).places(&lists),
+            at(one.uri).places(&lists),
             [(0, vec![1])],
             "an Instance's URI chooses it alone, its Definition holding it"
         );

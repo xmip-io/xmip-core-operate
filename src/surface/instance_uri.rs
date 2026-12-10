@@ -110,10 +110,7 @@ impl InstanceUri {
 
     fn of(steps: Vec<UriStep>) -> Self {
         Self {
-            uri: steps
-                .last()
-                .map(|last| last.uri.clone())
-                .unwrap_or_default(),
+            uri: steps.last().map_or_default(|last| last.uri.clone()),
             steps,
         }
     }

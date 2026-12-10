@@ -341,6 +341,9 @@ mod tests {
         let mut configured = vec![alone.as_str(), ported.as_str()];
         configured.sort_unstable();
         assert_eq!(index.configured_borrowed("receive"), configured);
-        assert!(index.configured_borrowed("nothing").is_empty());
+        assert!(
+            index.configured_borrowed("nothing").is_empty(),
+            "a kind nothing configures names nothing"
+        );
     }
 }

@@ -38,7 +38,7 @@ pub use opened::{
     xmip_surface_answers_v1, xmip_surface_local_v1, xmip_surface_remote_kept_v1,
     xmip_surface_remote_v1, xmip_surface_snapshot_v1, xmip_surface_source_v1,
 };
-pub use read::xmip_surface_read_v1;
+pub use read::{xmip_surface_published_v1, xmip_surface_read_v1};
 
 use crate::ffi::text::with_held;
 use crate::surface::SurfaceChange;

@@ -46,15 +46,15 @@ public sealed class ReportCatalogTest : IDisposable
         Assert.Null(listing.Unread);
 
         // A quick entry available is presented by a reader of the header; one
-        // not yet available says so and has nothing to open.
+        // not yet available says so and has nothing to open. Every Report of
+        // Xmip's own is available since the Firewall & Proxy Report (ADR-0072,
+        // amendment 2026-12-10), so one not yet available is a module's.
         Assert.Contains(listing.Entries, entry => entry is
         {
             Kind: ReportKind.ExistingData, Available: true, ReadBy: not null, Expect: null,
         });
-        Assert.Contains(listing.Entries, entry => entry is
-        {
-            Available: false, ReadBy: null, Parameter: null, Expect: not null,
-        });
+        Assert.All(listing.Entries.Where(entry => !entry.Available), entry => Assert.True(
+            entry is { ReadBy: null, Parameter: null, Expect: not null }, entry.Name));
         ReportEntry quest = Probing(listing);
         Assert.NotEmpty(quest.Levels);
         Assert.NotNull(quest.Row);

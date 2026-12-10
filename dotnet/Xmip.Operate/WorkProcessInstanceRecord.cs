@@ -1,4 +1,17 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Xmip.Operate;
+
+/// <summary>
+/// Why a Xmip URI stays text in the records below, past CA1054 and CA1056.
+/// </summary>
+internal static class XmipUriText
+{
+    /// <summary>The reason, said once.</summary>
+    internal const string Kept =
+        "A Xmip URI is the runtime's text, each name as configured, spaces and all: "
+        + "System.Uri would escape it, and every surface shows and keys it as written.";
+}
 
 /// <summary>
 /// One entry of an Instance's history of Messages (ADR-0066, amendment
@@ -29,6 +42,10 @@ public sealed record InstanceHandledRecord(
 /// stands.</param>
 /// <param name="Title">What it is and what lies beneath it: its
 /// tooltip.</param>
+[SuppressMessage("Design", "CA1054:URI-like parameters should not be strings",
+    Justification = XmipUriText.Kept)]
+[SuppressMessage("Design", "CA1056:URI-like properties should not be strings",
+    Justification = XmipUriText.Kept)]
 public sealed record UriStepRecord(string Kind, string Shown, string Uri, string Title);
 
 /// <summary>
@@ -51,6 +68,10 @@ public sealed record UriStepRecord(string Kind, string Shown, string Uri, string
 /// RX1</c> — the runtime's (<c>operate::surface::instance_path</c>).</param>
 /// <param name="Uri">The URI of its Definition on the node that took it:
 /// where a drill on the step goes (<c>operate::surface::instance_uri</c>).</param>
+[SuppressMessage("Design", "CA1054:URI-like parameters should not be strings",
+    Justification = XmipUriText.Kept)]
+[SuppressMessage("Design", "CA1056:URI-like properties should not be strings",
+    Justification = XmipUriText.Kept)]
 public sealed record InstanceHopRecord(
     string Step,
     string Node,
@@ -116,6 +137,10 @@ public sealed record InstanceHopRecord(
 /// list was read.</param>
 /// <param name="DurationSaid">That, as a person reads it: the runtime's words
 /// (<c>operate::surface::english::lasted</c>).</param>
+[SuppressMessage("Design", "CA1054:URI-like parameters should not be strings",
+    Justification = XmipUriText.Kept)]
+[SuppressMessage("Design", "CA1056:URI-like properties should not be strings",
+    Justification = XmipUriText.Kept)]
 public sealed record WorkProcessInstanceRecord(
     string Node,
     string Kind,
@@ -167,6 +192,10 @@ public sealed record WorkProcessInstanceRecord(
 /// <param name="Failed">The oldest of them, oldest first.</param>
 /// <param name="Instances">Its Instances, as its node published them; a
 /// surface orders them by the one query, newest started first.</param>
+[SuppressMessage("Design", "CA1054:URI-like parameters should not be strings",
+    Justification = XmipUriText.Kept)]
+[SuppressMessage("Design", "CA1056:URI-like properties should not be strings",
+    Justification = XmipUriText.Kept)]
 public sealed record WorkProcessInstances(
     string Node,
     string Kind,

@@ -47,7 +47,7 @@ struct Serving {
 ///
 /// # Safety
 /// Each string points at its stated length of readable bytes.
-unsafe fn listed(lists: &[Str; 3]) -> Option<Result<Grants, Refusal>> {
+unsafe fn listed(lists: [Str<'_>; 3]) -> Option<Result<Grants, Refusal>> {
     // SAFETY: the caller upholds the header's contract on every string.
     let [observers, operators, developers] = unsafe { texts(lists) }?;
     let names = |list: &str| -> Vec<String> {
@@ -84,14 +84,14 @@ unsafe fn listed(lists: &[Str; 3]) -> Option<Result<Grants, Refusal>> {
 /// has room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operate_serve_v2(
-    listen: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
-    observers: Str,
-    operators: Str,
-    developers: Str,
-    program: Str,
+    listen: Str<'_>,
+    certificate: Str<'_>,
+    key: Str<'_>,
+    anchors: Str<'_>,
+    observers: Str<'_>,
+    operators: Str<'_>,
+    developers: Str<'_>,
+    program: Str<'_>,
     out: *mut *mut ServedHandle,
     report: *mut u8,
     cap: usize,
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn xmip_operate_serve_v2(
         );
         // SAFETY: the caller upholds the header's contract on every string.
         let (Some([listen, certificate, key, anchors, program]), Some(grants)) =
-            (unsafe { texts(&strings) }, unsafe { listed(&lists) })
+            (unsafe { texts(strings) }, unsafe { listed(lists) })
         else {
             return status::MALFORMED;
         };
@@ -134,11 +134,11 @@ pub unsafe extern "C" fn xmip_operate_serve_v2(
 /// has room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operate_serve_local_v2(
-    local: Str,
-    observers: Str,
-    operators: Str,
-    developers: Str,
-    program: Str,
+    local: Str<'_>,
+    observers: Str<'_>,
+    operators: Str<'_>,
+    developers: Str<'_>,
+    program: Str<'_>,
     out: *mut *mut ServedHandle,
     report: *mut u8,
     cap: usize,
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn xmip_operate_serve_local_v2(
         let (strings, lists) = ([local, program], [observers, operators, developers]);
         // SAFETY: the caller upholds the header's contract on every string.
         let (Some([local, program]), Some(grants)) =
-            (unsafe { texts(&strings) }, unsafe { listed(&lists) })
+            (unsafe { texts(strings) }, unsafe { listed(lists) })
         else {
             return status::MALFORMED;
         };
@@ -232,11 +232,11 @@ pub unsafe extern "C" fn xmip_operate_served_address_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operate_post_v1(
     served: *const ServedHandle,
-    publication: Str,
+    publication: Str<'_>,
 ) -> i32 {
     // SAFETY: the caller's contract is this export's, passed on whole.
     abi::guarded(status::PANIC, || unsafe {
-        posted(served, &publication, |serving| &serving.board)
+        posted(served, publication, |serving| &serving.board)
     })
 }
 
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn xmip_operate_post_v1(
 /// length.
 unsafe fn posted(
     served: *const ServedHandle,
-    publication: &Str,
+    publication: Str<'_>,
     board: impl FnOnce(&Serving) -> &Board,
 ) -> i32 {
     let post = |serving: &Serving| {
@@ -304,7 +304,6 @@ mod tests {
         xmip_act_admitted_v1, xmip_caller_hold_v1, xmip_caller_named_v1, xmip_caller_process_v1,
         xmip_caller_release_v1, xmip_security_role_named_v1, xmip_security_role_words_v1,
     };
-    use crate::ffi::text::borrow as text;
     use runtime::fixture::Authority;
 
     #[test]
@@ -367,14 +366,14 @@ mod tests {
         // SAFETY: every pointer is to live storage of its stated size.
         let code = unsafe {
             xmip_operate_serve_v2(
-                text("127.0.0.1:0"),
-                text(&certificate),
-                text(&key),
-                text(&anchors),
-                text("CN=surface\n"),
-                text(""),
-                text(""),
-                text("plane-exports-test"),
+                Str::new("127.0.0.1:0"),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchors),
+                Str::new("CN=surface\n"),
+                Str::empty(),
+                Str::empty(),
+                Str::new("plane-exports-test"),
                 &raw mut served,
                 report.as_mut_ptr(),
                 report.len(),
@@ -388,7 +387,7 @@ mod tests {
             String::from_utf8_lossy(&report[..length])
         );
         // SAFETY: `served` is live.
-        let posted = unsafe { xmip_operate_post_v1(served, text("source = \"one\"\n")) };
+        let posted = unsafe { xmip_operate_post_v1(served, Str::new("source = \"one\"\n")) };
         assert_eq!(posted, status::OK);
         let mut address = vec![0u8; 256];
         // SAFETY: as above.
@@ -416,10 +415,10 @@ mod tests {
         // SAFETY: every pointer is to live storage of its stated size.
         let code = unsafe {
             xmip_remote_open_v1(
-                text(address),
-                text(&certificate),
-                text(&key),
-                text(&anchors),
+                Str::new(address),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchors),
                 &raw mut remote,
                 report.as_mut_ptr(),
                 report.len(),
@@ -489,7 +488,7 @@ mod tests {
         assert_eq!((code, reachable, revision), (status::OK, 1, 1));
         let posted = Instant::now();
         // SAFETY: `served` is live.
-        unsafe { xmip_operate_post_v1(served, text("source = \"two\"\n")) };
+        unsafe { xmip_operate_post_v1(served, Str::new("source = \"two\"\n")) };
         let seen = told;
         // SAFETY: as above.
         unsafe {
@@ -523,9 +522,9 @@ mod tests {
             xmip_remote_act_v1(
                 remote,
                 0,
-                text(&runtime::fixture::absent_node()),
+                Str::new(&runtime::fixture::absent_node()),
                 pause,
-                text(r#"[{"target":"orders","expected":"active"}]"#),
+                Str::new(r#"[{"target":"orders","expected":"active"}]"#),
                 report.as_mut_ptr(),
                 report.len(),
                 &raw mut length,
@@ -544,10 +543,10 @@ mod tests {
             crate::ffi::remote::xmip_secret_v1(
                 remote,
                 0,
-                text(&runtime::fixture::absent_node()),
-                text("partner-x"),
-                text("password"),
-                text("not-a-real-value"),
+                Str::new(&runtime::fixture::absent_node()),
+                Str::new("partner-x"),
+                Str::new("password"),
+                Str::new("not-a-real-value"),
                 report.as_mut_ptr(),
                 report.len(),
                 &raw mut length,
@@ -565,7 +564,7 @@ mod tests {
             crate::ffi::remote::xmip_secrets_v1(
                 remote,
                 0,
-                text(&runtime::fixture::absent_node()),
+                Str::new(&runtime::fixture::absent_node()),
                 report.as_mut_ptr(),
                 report.len(),
                 &raw mut length,
@@ -582,11 +581,11 @@ mod tests {
         // SAFETY: every pointer is to live storage of its stated size.
         let code = unsafe {
             xmip_operate_serve_local_v2(
-                text("xmip-served-twice-test"),
-                text("CN=alice\n"),
-                text("\ncn=ALICE\n"),
-                text(""),
-                text("plane-exports-test"),
+                Str::new("xmip-served-twice-test"),
+                Str::new("CN=alice\n"),
+                Str::new("\ncn=ALICE\n"),
+                Str::empty(),
+                Str::new("plane-exports-test"),
                 &raw mut served,
                 report.as_mut_ptr(),
                 report.len(),

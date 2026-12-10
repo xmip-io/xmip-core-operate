@@ -32,15 +32,15 @@ use crate::surface::failed_message_list::{FailedMessageList, FailedPort};
 /// lengths; `out` has room for `cap` bytes; `out_len` is writable.
 unsafe fn asking(
     surface: *const Handle,
-    (input, argument): (Str, Str),
+    (input, argument): (Str<'_>, Str<'_>),
     (out, cap, out_len): (*mut u8, usize, *mut usize),
     answering: impl FnOnce(&Held, &str, &str) -> Result<String, Refusal>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let asked = |held: &Held| {
             // SAFETY: per the contract above.
-            let (Some(input), Some(argument)) = (unsafe { scope_text(&input) }, unsafe {
-                scope_text(&argument)
+            let (Some(input), Some(argument)) = (unsafe { scope_text(input) }, unsafe {
+                scope_text(argument)
             }) else {
                 return status::MALFORMED;
             };
@@ -93,8 +93,8 @@ struct SecretAsked {
 pub unsafe extern "C" fn xmip_surface_act_v1(
     surface: *const Handle,
     caller: u64,
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -141,8 +141,8 @@ pub unsafe extern "C" fn xmip_surface_act_v1(
 pub unsafe extern "C" fn xmip_surface_control_v1(
     surface: *const Handle,
     caller: u64,
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -190,8 +190,8 @@ pub unsafe extern "C" fn xmip_surface_control_v1(
 pub unsafe extern "C" fn xmip_surface_failed_v1(
     surface: *const Handle,
     _caller: u64,
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -224,8 +224,8 @@ pub unsafe extern "C" fn xmip_surface_failed_v1(
 pub unsafe extern "C" fn xmip_surface_secrets_v1(
     surface: *const Handle,
     caller: u64,
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -270,8 +270,8 @@ pub unsafe extern "C" fn xmip_surface_secrets_v1(
 pub unsafe extern "C" fn xmip_surface_set_secret_v1(
     surface: *const Handle,
     caller: u64,
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -349,8 +349,8 @@ pub(crate) fn listed(failed: &FailedMessageList) -> Value {
 pub unsafe extern "C" fn xmip_surface_standing_v1(
     surface: *const Handle,
     _caller: u64,
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,

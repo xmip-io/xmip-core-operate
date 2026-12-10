@@ -24,10 +24,6 @@ use configure::{ConfiguredLocation, LocationSettings, XmipApplication, XmipConfi
 
 /// One key a table of the file may hold.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "`key` is the member an editor reads beside `table`, `kind` and `choices`"
-)]
 pub struct Key {
     /// The table, by the keys its header writes: `["nodes", "*", "tuning"]`,
     /// `*` standing for any node's name; a list's entries share its path.

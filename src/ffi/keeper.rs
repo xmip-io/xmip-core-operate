@@ -35,17 +35,13 @@ impl tls::Sign for Keeper {
     fn sign(&self, message: &[u8]) -> tls::Result<Vec<u8>> {
         let mut room = [0u8; ROOM];
         let mut length = 0usize;
-        let lent = Slice {
-            ptr: message.as_ptr(),
-            len: message.len(),
-        };
         // SAFETY: the surface promised, opening the handle, that `sign`
         // may be called with `context` from any thread until the handle is
         // freed; `room` and `length` are live and writable.
         let code = unsafe {
             (self.sign)(
                 self.context.get(),
-                lent,
+                Slice::new(message),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -88,9 +84,9 @@ pub(crate) unsafe fn kept(sign: SignFn, context: *mut core::ffi::c_void) -> Arc<
 /// `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_open_kept_v1(
-    address: Str,
-    certificate: Str,
-    anchors: Str,
+    address: Str<'_>,
+    certificate: Str<'_>,
+    anchors: Str<'_>,
     sign: SignFn,
     context: *mut core::ffi::c_void,
     out: *mut *mut RemoteHandle,
@@ -101,7 +97,7 @@ pub unsafe extern "C" fn xmip_remote_open_kept_v1(
     abi::guarded(status::PANIC, || {
         let strings = [address, certificate, anchors];
         // SAFETY: the strings point at their stated lengths per the contract.
-        let Some([address, certificate, anchors]) = (unsafe { texts(&strings) }) else {
+        let Some([address, certificate, anchors]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         // SAFETY: per the contract above, `sign` may be called with `context`
@@ -126,13 +122,12 @@ mod tests {
     use crate::ffi::served::{
         xmip_operate_serve_stop_v1, xmip_operate_serve_v2, xmip_operate_served_address_v1,
     };
-    use crate::ffi::text::borrow;
     use runtime::fixture::Authority;
 
     /// The keeper a test stands in: a key this side holds, or none.
     unsafe extern "C" fn keeper(
         context: *mut core::ffi::c_void,
-        message: Slice,
+        message: Slice<'_>,
         out: *mut u8,
         cap: usize,
         out_len: *mut usize,
@@ -140,7 +135,7 @@ mod tests {
         // SAFETY: the test lends a live key, or null, as the context.
         let key = unsafe { context.cast::<provision::KeyPair>().as_ref() };
         // SAFETY: the runtime lends the message for the call.
-        let message = unsafe { crate::ffi::text::slice_bytes(&message) };
+        let message = unsafe { crate::ffi::text::slice_bytes(message) };
         let (code, bytes) = match key.map(|key| key.sign(message)) {
             Some(Ok(signature)) => (status::OK, signature),
             _ => (status::AUTH, b"the user said no".to_vec()),
@@ -165,14 +160,14 @@ mod tests {
         // SAFETY: every pointer is to live storage of its stated size.
         let code = unsafe {
             xmip_operate_serve_v2(
-                borrow("127.0.0.1:0"),
-                borrow(&certificate),
-                borrow(&key),
-                borrow(&anchors),
-                borrow("CN=phone"),
-                borrow(""),
-                borrow(""),
-                borrow("keeper-exports-test"),
+                Str::new("127.0.0.1:0"),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchors),
+                Str::new("CN=phone"),
+                Str::empty(),
+                Str::empty(),
+                Str::new("keeper-exports-test"),
                 &raw mut served,
                 report.as_mut_ptr(),
                 report.len(),
@@ -201,9 +196,9 @@ mod tests {
             // SAFETY: as above; the context outlives the handle.
             let code = unsafe {
                 xmip_remote_open_kept_v1(
-                    borrow(&address),
-                    borrow(&chain),
-                    borrow(&anchors),
+                    Str::new(&address),
+                    Str::new(&chain),
+                    Str::new(&anchors),
                     keeper,
                     context,
                     &raw mut remote,
@@ -220,9 +215,9 @@ mod tests {
                 xmip_remote_act_v1(
                     remote,
                     0,
-                    borrow(&node),
+                    Str::new(&node),
                     action::SUBSCRIPTION.actions[0].id.wire(),
-                    borrow(r#"[{"target":"orders","expected":""}]"#),
+                    Str::new(r#"[{"target":"orders","expected":""}]"#),
                     said.as_mut_ptr(),
                     said.len(),
                     &raw mut length,

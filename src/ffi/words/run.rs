@@ -28,8 +28,8 @@ use crate::surface::run_header::RunHeader;
 /// room for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_run_said_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -80,8 +80,8 @@ fn run_said(input: &str) -> Result<String, Refusal> {
 /// room for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_capability_said_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,

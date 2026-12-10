@@ -44,8 +44,8 @@ use crate::surface::subscription_query::{self, SubscriptionQuery};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_list_query_v1(
     which: i32,
-    entries: Str,
-    query: Str,
+    entries: Str<'_>,
+    query: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -184,7 +184,7 @@ fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_list_columns_v1(
     which: i32,
-    out: *mut Str,
+    out: *mut Str<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn xmip_list_columns_v1(
             _ => return status::INVALID,
         };
         // SAFETY: per the contract above.
-        unsafe { fill(columns.iter().copied(), out, cap, out_len) };
+        unsafe { fill(columns.iter().copied().map(Str::new), out, cap, out_len) };
         status::OK
     })
 }
@@ -214,8 +214,8 @@ pub unsafe extern "C" fn xmip_list_columns_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_list_words_v1(
     which: i32,
-    first: Str,
-    second: Str,
+    first: Str<'_>,
+    second: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,

@@ -16,7 +16,7 @@ use node::{Capability, NodeRole, Stage};
 
 use super::fill;
 use crate::Refusal;
-use crate::ffi::text::{borrow, scope_text, tell};
+use crate::ffi::text::{scope_text, tell};
 
 /// `node::Stage::WORDS`, forwarded. Static.
 ///
@@ -24,13 +24,13 @@ use crate::ffi::text::{borrow, scope_text, tell};
 /// `out` has room for `cap` entries; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_stage_words_v1(
-    out: *mut Str,
+    out: *mut Str<'static>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: per the contract above.
-        unsafe { fill(Stage::WORDS.into_iter(), out, cap, out_len) };
+        unsafe { fill(Stage::WORDS.into_iter().map(Str::new), out, cap, out_len) };
         status::OK
     })
 }
@@ -40,10 +40,14 @@ pub unsafe extern "C" fn xmip_stage_words_v1(
 /// # Safety
 /// `out` has room for `cap` entries; `out_len` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_role_words_v1(out: *mut Str, cap: usize, out_len: *mut usize) -> i32 {
+pub unsafe extern "C" fn xmip_role_words_v1(
+    out: *mut Str<'static>,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: per the contract above.
-        unsafe { fill(NodeRole::WORDS.into_iter(), out, cap, out_len) };
+        unsafe { fill(NodeRole::WORDS.into_iter().map(Str::new), out, cap, out_len) };
         status::OK
     })
 }
@@ -57,8 +61,8 @@ pub unsafe extern "C" fn xmip_role_words_v1(out: *mut Str, cap: usize, out_len: 
 /// and `refusal_len` are writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_role_declared_v1(
-    declared: Str,
-    roles: *mut Str,
+    declared: Str<'_>,
+    roles: *mut Str<'static>,
     cap: usize,
     out_len: *mut usize,
     refusal: *mut u8,
@@ -81,8 +85,8 @@ pub unsafe extern "C" fn xmip_role_declared_v1(
 
 /// [`xmip_role_declared_v1`] within its guard.
 unsafe fn role_declared(
-    declared: Str,
-    roles: *mut Str,
+    declared: Str<'_>,
+    roles: *mut Str<'static>,
     cap: usize,
     out_len: *mut usize,
     refusal: *mut u8,
@@ -90,7 +94,7 @@ unsafe fn role_declared(
     refusal_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract on `declared`.
-    let Some(declared) = (unsafe { scope_text(&declared) }) else {
+    let Some(declared) = (unsafe { scope_text(declared) }) else {
         return status::MALFORMED;
     };
     let said = Capability::parse(declared);
@@ -108,8 +112,8 @@ unsafe fn role_declared(
 /// `cap` entries; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_role_stages_v1(
-    role: Str,
-    out: *mut Str,
+    role: Str<'_>,
+    out: *mut Str<'static>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
@@ -120,9 +124,14 @@ pub unsafe extern "C" fn xmip_role_stages_v1(
 }
 
 /// [`xmip_role_stages_v1`] within its guard.
-unsafe fn role_stages(role: Str, out: *mut Str, cap: usize, out_len: *mut usize) -> i32 {
+unsafe fn role_stages(
+    role: Str<'_>,
+    out: *mut Str<'static>,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
     // SAFETY: the caller upholds the header's contract on `role`.
-    let Some(word) = (unsafe { scope_text(&role) }) else {
+    let Some(word) = (unsafe { scope_text(role) }) else {
         return status::MALFORMED;
     };
     let Some(role) = NodeRole::named(word) else {
@@ -131,7 +140,7 @@ unsafe fn role_stages(role: Str, out: *mut Str, cap: usize, out_len: *mut usize)
     // SAFETY: per the contract above.
     unsafe {
         fill(
-            role.stages().iter().map(|stage| stage.name()),
+            role.stages().iter().map(|stage| Str::new(stage.name())),
             out,
             cap,
             out_len,
@@ -149,7 +158,7 @@ unsafe fn role_stages(role: Str, out: *mut Str, cap: usize, out_len: *mut usize)
 /// for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_role_purpose_v1(
-    declared: Str,
+    declared: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -161,9 +170,9 @@ pub unsafe extern "C" fn xmip_role_purpose_v1(
 }
 
 /// [`xmip_role_purpose_v1`] within its guard.
-unsafe fn role_purpose(declared: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
+unsafe fn role_purpose(declared: Str<'_>, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
     // SAFETY: the caller upholds the header's contract on `declared`.
-    let Some(raw) = (unsafe { scope_text(&declared) }) else {
+    let Some(raw) = (unsafe { scope_text(declared) }) else {
         return status::MALFORMED;
     };
     let purpose = NodeRole::declared(raw)
@@ -179,9 +188,9 @@ unsafe fn role_purpose(declared: Str, out: *mut u8, cap: usize, out_len: *mut us
 ///
 /// # Safety
 /// `stage` points at its stated length of readable bytes.
-unsafe fn named(stage: Str) -> Result<Stage, i32> {
+unsafe fn named(stage: Str<'_>) -> Result<Stage, i32> {
     // SAFETY: the caller upholds the header's contract on `stage`.
-    let word = unsafe { scope_text(&stage) }.ok_or(status::MALFORMED)?;
+    let word = unsafe { scope_text(stage) }.ok_or(status::MALFORMED)?;
     Stage::named(word).ok_or(status::NOT_FOUND)
 }
 
@@ -190,7 +199,7 @@ unsafe fn named(stage: Str) -> Result<Stage, i32> {
 /// # Safety
 /// `stage` points at its stated length of readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_stage_pausable_v1(stage: Str, out: *mut u8) -> i32 {
+pub unsafe extern "C" fn xmip_stage_pausable_v1(stage: Str<'_>, out: *mut u8) -> i32 {
     // SAFETY: per the contract above.
     abi::guarded(status::PANIC, || match unsafe { named(stage) } {
         Ok(stage) => {
@@ -207,12 +216,12 @@ pub unsafe extern "C" fn xmip_stage_pausable_v1(stage: Str, out: *mut u8) -> i32
 /// # Safety
 /// `stage` points at its stated length of readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_stage_location_v1(stage: Str, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_stage_location_v1(stage: Str<'_>, out: *mut Str<'static>) -> i32 {
     // SAFETY: per the contract above.
     abi::guarded(status::PANIC, || match unsafe { named(stage) } {
         Ok(stage) => {
             // SAFETY: `out` is writable per the contract.
-            unsafe { out.write(borrow(stage.location())) };
+            unsafe { out.write(Str::new(stage.location())) };
             status::OK
         }
         Err(code) => code,
@@ -224,12 +233,12 @@ pub unsafe extern "C" fn xmip_stage_location_v1(stage: Str, out: *mut Str) -> i3
 /// # Safety
 /// `stage` points at its stated length of readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_stage_title_v1(stage: Str, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_stage_title_v1(stage: Str<'_>, out: *mut Str<'static>) -> i32 {
     // SAFETY: per the contract above.
     abi::guarded(status::PANIC, || match unsafe { named(stage) } {
         Ok(stage) => {
             // SAFETY: `out` is writable per the contract.
-            unsafe { out.write(borrow(stage.title())) };
+            unsafe { out.write(Str::new(stage.title())) };
             status::OK
         }
         Err(code) => code,
@@ -244,10 +253,10 @@ pub unsafe extern "C" fn xmip_stage_title_v1(stage: Str, out: *mut Str) -> i32 {
 /// for `cap` entries and `refusal` for `refusal_cap` bytes; every other out
 /// is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_capability_entry_v1(
-    entry: Str,
-    out_node: *mut Str,
-    roles: *mut Str,
+pub unsafe extern "C" fn xmip_capability_entry_v1<'a>(
+    entry: Str<'a>,
+    out_node: *mut Str<'a>,
+    roles: *mut Str<'static>,
     cap: usize,
     out_len: *mut usize,
     refusal: *mut u8,
@@ -271,10 +280,10 @@ pub unsafe extern "C" fn xmip_capability_entry_v1(
 
 /// [`xmip_capability_entry_v1`] within its guard.
 #[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
-unsafe fn capability_entry(
-    entry: Str,
-    out_node: *mut Str,
-    roles: *mut Str,
+unsafe fn capability_entry<'a>(
+    entry: Str<'a>,
+    out_node: *mut Str<'a>,
+    roles: *mut Str<'static>,
     cap: usize,
     out_len: *mut usize,
     refusal: *mut u8,
@@ -282,13 +291,13 @@ unsafe fn capability_entry(
     refusal_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract on `entry`.
-    let Some(entry) = (unsafe { scope_text(&entry) }) else {
+    let Some(entry) = (unsafe { scope_text(entry) }) else {
         return status::MALFORMED;
     };
     let (name, said) = Capability::from_entry(entry);
 
     // SAFETY: `out_node` is writable per the contract above.
-    unsafe { out_node.write(borrow(name)) };
+    unsafe { out_node.write(Str::new(name)) };
     // SAFETY: per the contract above.
     unsafe { write_declared(said, roles, cap, out_len, refusal, refusal_cap, refusal_len) }
 }
@@ -302,7 +311,7 @@ unsafe fn capability_entry(
 /// bytes; `out_len` and `refusal_len` are writable.
 pub(crate) unsafe fn write_declared(
     said: Result<Capability, String>,
-    roles: *mut Str,
+    roles: *mut Str<'static>,
     cap: usize,
     out_len: *mut usize,
     refusal: *mut u8,
@@ -311,7 +320,7 @@ pub(crate) unsafe fn write_declared(
 ) -> i32 {
     match said {
         Ok(capability) => {
-            let words = capability.roles().iter().map(|role| role.name());
+            let words = capability.roles().iter().map(|role| Str::new(role.name()));
             // SAFETY: `roles` has room for `cap` entries per the contract above.
             unsafe { fill(words, roles, cap, out_len) };
             // SAFETY: `refusal_len` is writable per the contract above.
@@ -341,7 +350,7 @@ mod tests {
         // SAFETY: the buffers have the capacities passed; lengths writable.
         let code = unsafe {
             xmip_role_declared_v1(
-                borrow(raw),
+                Str::new(raw),
                 roles.as_mut_ptr(),
                 roles.len(),
                 &raw mut len,
@@ -367,7 +376,7 @@ mod tests {
         // SAFETY: the buffers have the capacities passed; every out writable.
         let code = unsafe {
             xmip_capability_entry_v1(
-                borrow(raw),
+                Str::new(raw),
                 &raw mut node,
                 roles.as_mut_ptr(),
                 7,
@@ -426,7 +435,7 @@ mod tests {
             let (mut out, mut len) = ([Str::empty(); 3], 9usize);
             // SAFETY: the word is static; `out` has 3 entries.
             let code = unsafe {
-                xmip_role_stages_v1(borrow(role.name()), out.as_mut_ptr(), 3, &raw mut len)
+                xmip_role_stages_v1(Str::new(role.name()), out.as_mut_ptr(), 3, &raw mut len)
             };
             assert_eq!(code, status::OK);
             let words: Vec<String> = out[..len].iter().map(|word| text(*word)).collect();
@@ -438,7 +447,7 @@ mod tests {
         let (mut out, mut len) = ([Str::empty(); 3], 0usize);
         // SAFETY: as above.
         let code =
-            unsafe { xmip_role_stages_v1(borrow("receive"), out.as_mut_ptr(), 3, &raw mut len) };
+            unsafe { xmip_role_stages_v1(Str::new("receive"), out.as_mut_ptr(), 3, &raw mut len) };
         assert_eq!(code, status::NOT_FOUND);
     }
 
@@ -480,7 +489,7 @@ mod tests {
     fn every_stage_crosses_with_the_facts_node_gives_it() {
         for stage in Stage::ALL {
             let (mut pausable, mut location, mut title) = (9u8, Str::empty(), Str::empty());
-            let word = borrow(stage.name());
+            let word = Str::new(stage.name());
             // SAFETY: the word is static; `pausable` is writable.
             let paused = unsafe { xmip_stage_pausable_v1(word, &raw mut pausable) };
             // SAFETY: the word is static; `location` is writable.
@@ -494,11 +503,11 @@ mod tests {
         }
         let mut title = Str::empty();
         // SAFETY: the word is static; `title` is writable.
-        let code = unsafe { xmip_stage_title_v1(borrow("process"), &raw mut title) };
+        let code = unsafe { xmip_stage_title_v1(Str::new("process"), &raw mut title) };
         assert_eq!((code, text(title).as_str()), (status::OK, "Work Process"));
         let mut out = 9u8;
         // SAFETY: as above.
-        let code = unsafe { xmip_stage_pausable_v1(borrow("Receive"), &raw mut out) };
+        let code = unsafe { xmip_stage_pausable_v1(Str::new("Receive"), &raw mut out) };
         assert_eq!(code, status::NOT_FOUND);
     }
 
@@ -534,12 +543,12 @@ mod tests {
             let mut len = 0usize;
             // SAFETY: the buffer has the capacity passed; `len` is writable.
             let code = unsafe {
-                xmip_role_purpose_v1(borrow(raw), said.as_mut_ptr(), said.len(), &raw mut len)
+                xmip_role_purpose_v1(Str::new(raw), said.as_mut_ptr(), said.len(), &raw mut len)
             };
             let mut whole = vec![0u8; len];
             // SAFETY: as above, at the true length.
             let again = unsafe {
-                xmip_role_purpose_v1(borrow(raw), whole.as_mut_ptr(), whole.len(), &raw mut len)
+                xmip_role_purpose_v1(Str::new(raw), whole.as_mut_ptr(), whole.len(), &raw mut len)
             };
             assert_eq!(code, again);
             (

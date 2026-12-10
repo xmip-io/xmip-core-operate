@@ -156,14 +156,14 @@ pub fn previewed(input: &str) -> Result<String, Refusal> {
 /// `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_action_preview_v1(
-    input: Str,
+    input: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: per the contract above.
-        let Some(input) = (unsafe { scope_text(&input) }) else {
+        let Some(input) = (unsafe { scope_text(input) }) else {
             return status::MALFORMED;
         };
         // SAFETY: per the contract above.

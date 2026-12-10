@@ -75,14 +75,14 @@ fn listed<'a>(
 #[unsafe(no_mangle)]
 #[cfg(feature = "node")]
 pub unsafe extern "C" fn xmip_event_subscriptions_v1(
-    node: Str,
+    node: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `node`.
-        let Some(node) = (unsafe { scope_text(&node) }) else {
+        let Some(node) = (unsafe { scope_text(node) }) else {
             return status::MALFORMED;
         };
         let hub = Hub::process();
@@ -108,14 +108,14 @@ pub unsafe extern "C" fn xmip_event_subscriptions_v1(
 pub unsafe extern "C" fn xmip_event_subscription_act_v1(
     id: u64,
     action: u32,
-    who: Str,
+    who: Str<'_>,
     said: *mut u8,
     said_cap: usize,
     said_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `who`.
-        let Some(who) = (unsafe { scope_text(&who) }) else {
+        let Some(who) = (unsafe { scope_text(who) }) else {
             return status::MALFORMED;
         };
         // SAFETY: `said` and `said_len` per the contract.
@@ -186,7 +186,6 @@ mod tests {
 
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
-    use crate::ffi::text::borrow;
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
@@ -211,7 +210,7 @@ mod tests {
             xmip_event_subscription_act_v1(
                 id,
                 action,
-                borrow("alice"),
+                Str::new("alice"),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,
@@ -230,7 +229,7 @@ mod tests {
         // SAFETY: as above.
         let code = unsafe {
             xmip_event_subscriptions_v1(
-                borrow(node),
+                Str::new(node),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,
@@ -309,7 +308,7 @@ mod tests {
         // SAFETY: as above.
         let read = unsafe {
             xmip_publication_read_v1(
-                borrow(&text),
+                Str::new(&text),
                 &raw mut handle,
                 buffer.as_mut_ptr(),
                 buffer.len(),

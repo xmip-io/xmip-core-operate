@@ -23,8 +23,8 @@ use crate::ffi::text::answer;
 /// `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_document_read_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -43,8 +43,8 @@ pub unsafe extern "C" fn xmip_document_read_v1(
 /// As [`xmip_document_read_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_document_write_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -63,8 +63,8 @@ pub unsafe extern "C" fn xmip_document_write_v1(
 /// As [`xmip_document_read_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_document_set_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -80,7 +80,6 @@ pub unsafe extern "C" fn xmip_document_set_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use abi::ffi::status;
 
     #[test]
@@ -102,8 +101,8 @@ mod tests {
         // writable length, as the header requires.
         let code = unsafe {
             export(
-                borrow(input),
-                borrow(argument),
+                Str::new(input),
+                Str::new(argument),
                 out.as_mut_ptr(),
                 out.len(),
                 &raw mut len,

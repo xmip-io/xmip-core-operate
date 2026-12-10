@@ -97,10 +97,10 @@ pub(crate) fn identity(
 /// has room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_open_v1(
-    address: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
+    address: Str<'_>,
+    certificate: Str<'_>,
+    key: Str<'_>,
+    anchors: Str<'_>,
     out: *mut *mut RemoteHandle,
     report: *mut u8,
     cap: usize,
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn xmip_remote_open_v1(
         let strings = [address, certificate, key, anchors];
         // SAFETY: the strings point at their stated lengths per the
         // contract above.
-        let Some([address, certificate, key, anchors]) = (unsafe { texts(&strings) }) else {
+        let Some([address, certificate, key, anchors]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let opened = identity(certificate, key, anchors)
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn xmip_remote_open_v1(
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_open_local_v1(
-    endpoint: Str,
+    endpoint: Str<'_>,
     within_ms: u32,
     out: *mut *mut RemoteHandle,
     report: *mut u8,
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn xmip_remote_open_local_v1(
     abi::guarded(status::PANIC, || {
         // SAFETY: `endpoint` points at its stated length per the contract
         // above.
-        let Some(endpoint) = (unsafe { scope_text(&endpoint) }) else {
+        let Some(endpoint) = (unsafe { scope_text(endpoint) }) else {
             return status::MALFORMED;
         };
         let within = Duration::from_millis(u64::from(within_ms));

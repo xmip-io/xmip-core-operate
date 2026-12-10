@@ -23,19 +23,20 @@ use xevent::Event;
 use xevent::filter::Filter;
 
 use crate::Refusal;
-use crate::ffi::text::{borrow, items, scope_text, texts};
+use crate::ffi::text::{items, scope_text, texts};
 use crate::wire::{outcome_of, stage_of, wire_outcome, wire_stage};
 use runtime::parties::Parties;
 
 /// The text an Event's identifiers are written as, and its diagnostics as
-/// the header's strings, owned beside the Event they borrow from.
-pub(super) struct Texts {
+/// the header's strings, borrowed from the Event `'e`, beside which it is
+/// kept.
+pub(super) struct Texts<'e> {
     id: String,
     journey: String,
     message: String,
     stream: String,
     party: String,
-    diagnostics: Vec<Str>,
+    diagnostics: Vec<Str<'e>>,
 }
 
 /// Where a subscribe's deliveries and refusals are audited, and the filter
@@ -44,13 +45,12 @@ pub(super) struct Texts {
 /// # Safety
 /// As `xmip_event_subscribe_v1`.
 pub(super) unsafe fn asked(
-    program: Str,
-    directory: Str,
-    filter: *const EventFilter,
+    program: Str<'_>,
+    directory: Str<'_>,
+    filter: *const EventFilter<'_>,
 ) -> Result<(ProgramAudit, Filter), i32> {
-    let strings = [program, directory];
     // SAFETY: the caller upholds the contract on every string.
-    let [program, directory] = unsafe { texts(&strings) }.ok_or(status::MALFORMED)?;
+    let [program, directory] = unsafe { texts([program, directory]) }.ok_or(status::MALFORMED)?;
     let stated = (!directory.is_empty()).then(|| Path::new(directory));
     // SAFETY: filter is null or readable, per the contract.
     let filter = match unsafe { filter.as_ref() } {
@@ -85,18 +85,17 @@ pub(super) fn subscriber(filter: &Filter, audit: &ProgramAudit) -> Result<Subscr
     reason = "a Party that does not read is answered XMIP_E_MALFORMED alone: the export carries \
               no words"
 )]
-pub(super) unsafe fn filter_of(wire: &EventFilter) -> Result<Filter, i32> {
+pub(super) unsafe fn filter_of(wire: &EventFilter<'_>) -> Result<Filter, i32> {
     // SAFETY: `types` holds `types_len` strings per the contract.
     let types = unsafe { items(&wire.types, wire.types_len) };
     // SAFETY: `outcomes` holds `outcomes_len` integers per the contract.
     let outcomes = unsafe { items(&wire.outcomes, wire.outcomes_len) };
-    let strings = [wire.scope, wire.party];
     // SAFETY: both strings point at their stated lengths per the contract.
-    let [scope, party] = unsafe { texts(&strings) }.ok_or(status::MALFORMED)?;
+    let [scope, party] = unsafe { texts([wire.scope, wire.party]) }.ok_or(status::MALFORMED)?;
     let mut filter = Filter::everything();
     for kind in types {
         // SAFETY: each type points at its stated length.
-        let kind = unsafe { scope_text(kind) }.ok_or(status::MALFORMED)?;
+        let kind = unsafe { scope_text(*kind) }.ok_or(status::MALFORMED)?;
         filter.types.push(kind.to_string());
     }
     for number in outcomes {
@@ -121,42 +120,42 @@ pub(super) unsafe fn filter_of(wire: &EventFilter) -> Result<Filter, i32> {
     reason = "an Event id that does not read is answered XMIP_E_MALFORMED alone: the export \
               carries no words"
 )]
-pub(super) unsafe fn event_of<'w>(wire: &'w Wire) -> Result<Event, i32> {
+pub(super) unsafe fn event_of<'w>(wire: &Wire<'w>) -> Result<Event, i32> {
     // SAFETY: each string per the contract.
-    let text = |value: &'w Str| unsafe { scope_text(value) }.ok_or(status::MALFORMED);
+    let text = |value: Str<'w>| unsafe { scope_text(value) }.ok_or(status::MALFORMED);
     let optional =
-        |value: &'w Str| text(value).map(|text| (!text.is_empty()).then(|| text.to_string()));
-    let (kind, scope) = (text(&wire.kind)?, text(&wire.scope)?);
+        |value: Str<'w>| text(value).map(|text| (!text.is_empty()).then(|| text.to_string()));
+    let (kind, scope) = (text(wire.kind)?, text(wire.scope)?);
     let stage = stage_of(wire.action).ok_or(status::INVALID)?;
     let ended = outcome_of(wire.outcome).ok_or(status::INVALID)?;
     if kind.is_empty() || scope.is_empty() || !wire.diagnostics_len.is_multiple_of(2) {
         return Err(status::INVALID);
     }
     let mut event = Event::raised(kind, stage, ended, scope);
-    let parsed = |value: &'w Str| -> Result<Option<u128>, i32> {
+    let parsed = |value: Str<'w>| -> Result<Option<u128>, i32> {
         optional(value)?
             .map(|text| text.parse::<xcore::EventId>().map(xcore::EventId::value))
             .transpose()
             .map_err(|_| status::MALFORMED)
     };
-    if let Some(id) = parsed(&wire.id)? {
+    if let Some(id) = parsed(wire.id)? {
         event.id = xcore::EventId::new(id);
     }
     if wire.time_unix_nanos != 0 {
         event.time_unix_nanos = i128::from(wire.time_unix_nanos);
     }
-    event.journey = parsed(&wire.journey)?.map(xcore::JourneyId::new);
-    event.message = parsed(&wire.message)?.map(xcore::MessageId::new);
-    event.stream = parsed(&wire.stream)?.map(xcore::StreamId::new);
-    event.party = parsed(&wire.party)?.map(xcore::PartyId::new);
-    event.endpoint = optional(&wire.endpoint)?;
-    event.module = optional(&wire.module)?;
-    event.artifact = optional(&wire.artifact)?;
+    event.journey = parsed(wire.journey)?.map(xcore::JourneyId::new);
+    event.message = parsed(wire.message)?.map(xcore::MessageId::new);
+    event.stream = parsed(wire.stream)?.map(xcore::StreamId::new);
+    event.party = parsed(wire.party)?.map(xcore::PartyId::new);
+    event.endpoint = optional(wire.endpoint)?;
+    event.module = optional(wire.module)?;
+    event.artifact = optional(wire.artifact)?;
     // SAFETY: diagnostics holds diagnostics_len strings per the contract.
-    let pairs: &'w [Str] = unsafe { items(&wire.diagnostics, wire.diagnostics_len) };
+    let pairs: &[Str<'w>] = unsafe { items(&wire.diagnostics, wire.diagnostics_len) };
     let mut diagnostics = BTreeMap::new();
     for [name, value] in pairs.as_chunks::<2>().0 {
-        diagnostics.insert(text(name)?.to_string(), text(value)?.to_string());
+        diagnostics.insert(text(*name)?.to_string(), text(*value)?.to_string());
     }
     event.diagnostics = diagnostics;
     Ok(event)
@@ -164,7 +163,7 @@ pub(super) unsafe fn event_of<'w>(wire: &'w Wire) -> Result<Event, i32> {
 
 /// An Event's identifiers as text, and its diagnostics as strings that
 /// borrow from it.
-pub(super) fn texts_of(event: &Event) -> Texts {
+pub(super) fn texts_of(event: &Event) -> Texts<'_> {
     let text = |id: Option<String>| id.unwrap_or_default();
     Texts {
         id: event.id.to_string(),
@@ -175,28 +174,28 @@ pub(super) fn texts_of(event: &Event) -> Texts {
         diagnostics: event
             .diagnostics
             .iter()
-            .flat_map(|(name, value)| [borrow(name), borrow(value)])
+            .flat_map(|(name, value)| [Str::new(name), Str::new(value)])
             .collect(),
     }
 }
 
 /// The header's Event, borrowing from `event` and `texts`.
-pub(super) fn view_of(event: &Event, texts: &Texts) -> Wire {
-    let optional = |value: &Option<String>| value.as_deref().map_or(Str::empty(), borrow);
+pub(super) fn view_of<'a>(event: &'a Event, texts: &'a Texts<'a>) -> Wire<'a> {
+    let optional = |value: &'a Option<String>| value.as_deref().map_or(Str::empty(), Str::new);
     Wire {
-        id: borrow(&texts.id),
-        kind: borrow(&event.kind),
+        id: Str::new(&texts.id),
+        kind: Str::new(&event.kind),
         time_unix_nanos: i64::try_from(event.time_unix_nanos).unwrap_or(i64::MAX),
         action: wire_stage(event.action),
         outcome: wire_outcome(event.outcome),
-        scope: borrow(&event.scope),
-        journey: borrow(&texts.journey),
-        message: borrow(&texts.message),
-        stream: borrow(&texts.stream),
+        scope: Str::new(&event.scope),
+        journey: Str::new(&texts.journey),
+        message: Str::new(&texts.message),
+        stream: Str::new(&texts.stream),
         endpoint: optional(&event.endpoint),
         module: optional(&event.module),
         artifact: optional(&event.artifact),
-        party: borrow(&texts.party),
+        party: Str::new(&texts.party),
         diagnostics: texts.diagnostics.as_ptr(),
         diagnostics_len: texts.diagnostics.len(),
     }

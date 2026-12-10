@@ -19,7 +19,6 @@
 
 use abi::ffi::{Str, status};
 
-use crate::ffi::text::borrow;
 use crate::wire::{from_wire_kind, from_wire_origin, from_wire_pattern, from_wire_relation};
 use observe::{Pattern, Relation};
 
@@ -29,17 +28,17 @@ use observe::{Pattern, Relation};
 /// `out_word` and `out_name` are writable.
 unsafe fn words(
     said: Option<(&'static str, &'static str)>,
-    out_word: *mut Str,
-    out_name: *mut Str,
+    out_word: *mut Str<'_>,
+    out_name: *mut Str<'_>,
 ) -> i32 {
     let Some((word, name)) = said else {
         return status::INVALID;
     };
 
     // SAFETY: `out_word` is writable per the contract; the text is static.
-    unsafe { out_word.write(borrow(word)) };
+    unsafe { out_word.write(Str::new(word)) };
     // SAFETY: `out_name` is writable per the contract; the text is static.
-    unsafe { out_name.write(borrow(name)) };
+    unsafe { out_name.write(Str::new(name)) };
     status::OK
 }
 
@@ -50,8 +49,8 @@ unsafe fn words(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_topology_kind_words_v1(
     kind: i32,
-    out_word: *mut Str,
-    out_name: *mut Str,
+    out_word: *mut Str<'_>,
+    out_name: *mut Str<'_>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let said = from_wire_kind(kind).map(|kind| (kind.word(), kind.name()));
@@ -68,8 +67,8 @@ pub unsafe extern "C" fn xmip_topology_kind_words_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_topology_origin_words_v1(
     origin: i32,
-    out_word: *mut Str,
-    out_name: *mut Str,
+    out_word: *mut Str<'_>,
+    out_name: *mut Str<'_>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let said = from_wire_origin(origin).map(|origin| (origin.word(), origin.name()));
@@ -86,8 +85,8 @@ pub unsafe extern "C" fn xmip_topology_origin_words_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_topology_pattern_words_v1(
     pattern: i32,
-    out_word: *mut Str,
-    out_name: *mut Str,
+    out_word: *mut Str<'_>,
+    out_name: *mut Str<'_>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let said = from_wire_pattern(pattern).map(|pattern| (pattern.word(), pattern.name()));
@@ -104,8 +103,8 @@ pub unsafe extern "C" fn xmip_topology_pattern_words_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_topology_relation_words_v1(
     relation: i32,
-    out_word: *mut Str,
-    out_name: *mut Str,
+    out_word: *mut Str<'_>,
+    out_name: *mut Str<'_>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let said = from_wire_relation(relation).map(|relation| (relation.word(), relation.name()));
@@ -119,13 +118,13 @@ pub unsafe extern "C" fn xmip_topology_relation_words_v1(
 ///
 /// # Safety
 /// `out_meaning` is writable.
-unsafe fn meant(said: Option<&'static str>, out_meaning: *mut Str) -> i32 {
+unsafe fn meant(said: Option<&'static str>, out_meaning: *mut Str<'_>) -> i32 {
     let Some(meaning) = said else {
         return status::INVALID;
     };
 
     // SAFETY: writable per the contract; the text is static.
-    unsafe { out_meaning.write(borrow(meaning)) };
+    unsafe { out_meaning.write(Str::new(meaning)) };
     status::OK
 }
 
@@ -137,7 +136,7 @@ unsafe fn meant(said: Option<&'static str>, out_meaning: *mut Str) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_topology_pattern_meaning_v1(
     pattern: i32,
-    out_meaning: *mut Str,
+    out_meaning: *mut Str<'_>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let said = from_wire_pattern(pattern).map(Pattern::meaning);
@@ -155,7 +154,7 @@ pub unsafe extern "C" fn xmip_topology_pattern_meaning_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_topology_relation_meaning_v1(
     relation: i32,
-    out_meaning: *mut Str,
+    out_meaning: *mut Str<'_>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let said = from_wire_relation(relation).map(Relation::meaning);

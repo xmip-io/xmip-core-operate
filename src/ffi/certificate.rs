@@ -36,8 +36,8 @@ use crate::ffi::text::{answer, scope_text, slice_bytes, tell};
 /// `out` has room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operator_request_v1(
-    person: Str,
-    folder: Str,
+    person: Str<'_>,
+    folder: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -66,8 +66,8 @@ pub unsafe extern "C" fn xmip_operator_request_v1(
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operator_keep_v1(
-    path: Str,
-    text: Str,
+    path: Str<'_>,
+    text: Str<'_>,
     replace: u8,
     out: *mut u8,
     cap: usize,
@@ -93,19 +93,19 @@ pub unsafe extern "C" fn xmip_operator_keep_v1(
 /// bytes; `out` has room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operator_information_v1(
-    person: Str,
-    public_key: Slice,
+    person: Str<'_>,
+    public_key: Slice<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `person`.
-        let Some(person) = (unsafe { scope_text(&person) }) else {
+        let Some(person) = (unsafe { scope_text(person) }) else {
             return status::MALFORMED;
         };
         // SAFETY: and on `public_key`.
-        let public_key = unsafe { slice_bytes(&public_key) };
+        let public_key = unsafe { slice_bytes(public_key) };
         match provision::operator::information(person, public_key) {
             Ok(information) => {
                 // SAFETY: `out` has room for `cap` bytes and `out_len` is
@@ -132,17 +132,17 @@ pub unsafe extern "C" fn xmip_operator_information_v1(
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operator_assemble_v1(
-    information: Slice,
-    signature: Slice,
+    information: Slice<'_>,
+    signature: Slice<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `information`.
-        let information = unsafe { slice_bytes(&information) };
+        let information = unsafe { slice_bytes(information) };
         // SAFETY: and on `signature`.
-        let signature = unsafe { slice_bytes(&signature) };
+        let signature = unsafe { slice_bytes(signature) };
         let assembled = provision::operator::assemble(information, signature)
             .map_err(|refused| Refusal::Invalid(refused.message));
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
@@ -160,8 +160,8 @@ pub unsafe extern "C" fn xmip_operator_assemble_v1(
 #[cfg(feature = "node")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operator_sign_v1(
-    configuration: Str,
-    request: Str,
+    configuration: Str<'_>,
+    request: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -179,7 +179,6 @@ pub unsafe extern "C" fn xmip_operator_sign_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
 
     fn answered(call: impl Fn(*mut u8, usize, *mut usize) -> i32) -> (i32, String) {
         let (code, said) = bytes(call);
@@ -194,20 +193,19 @@ mod tests {
         (code, room)
     }
 
-    fn lent(bytes: &[u8]) -> Slice {
-        Slice {
-            ptr: bytes.as_ptr(),
-            len: bytes.len(),
-        }
-    }
-
     #[test]
     fn a_request_is_written_for_a_person_and_a_distinguished_name_is_refused() {
         let base = file::temporary::Folder::new("operate-ffi-request");
         let folder = base.join("phone").display().to_string();
         // SAFETY: every pointer is to live, writable storage of its size.
         let (code, text) = answered(|out, cap, len| unsafe {
-            xmip_operator_request_v1(borrow("alice@example.org"), borrow(&folder), out, cap, len)
+            xmip_operator_request_v1(
+                Str::new("alice@example.org"),
+                Str::new(&folder),
+                out,
+                cap,
+                len,
+            )
         });
         assert_eq!(code, status::OK, "{text}");
         let made: serde_json::Value =
@@ -228,14 +226,20 @@ mod tests {
 
         // SAFETY: as above.
         let (code, text) = answered(|out, cap, len| unsafe {
-            xmip_operator_request_v1(borrow("alice@example.org"), borrow(&folder), out, cap, len)
+            xmip_operator_request_v1(
+                Str::new("alice@example.org"),
+                Str::new(&folder),
+                out,
+                cap,
+                len,
+            )
         });
         assert_eq!(code, status::INVALID);
         assert!(text.contains("nothing is overwritten"), "{text}");
         let other = base.join("other").display().to_string();
         // SAFETY: as above.
         let (code, text) = answered(|out, cap, len| unsafe {
-            xmip_operator_request_v1(borrow("CN=alice"), borrow(&other), out, cap, len)
+            xmip_operator_request_v1(Str::new("CN=alice"), Str::new(&other), out, cap, len)
         });
         assert_eq!(code, status::INVALID);
         assert!(text.contains("person"), "{text}");
@@ -247,12 +251,12 @@ mod tests {
             .to_string();
         // SAFETY: as above.
         let (code, said) = answered(|out, cap, len| unsafe {
-            xmip_operator_keep_v1(borrow(&chain), borrow("first"), 0, out, cap, len)
+            xmip_operator_keep_v1(Str::new(&chain), Str::new("first"), 0, out, cap, len)
         });
         assert_eq!(code, status::OK, "{said}");
         // SAFETY: as above.
         let (code, said) = answered(|out, cap, len| unsafe {
-            xmip_operator_keep_v1(borrow(&chain), borrow("over"), 0, out, cap, len)
+            xmip_operator_keep_v1(Str::new(&chain), Str::new("over"), 0, out, cap, len)
         });
         assert_eq!(code, status::INVALID);
         assert!(said.contains("nothing is overwritten"), "{said}");
@@ -262,7 +266,7 @@ mod tests {
         );
         // SAFETY: as above.
         let (code, said) = answered(|out, cap, len| unsafe {
-            xmip_operator_keep_v1(borrow(&chain), borrow("second"), 1, out, cap, len)
+            xmip_operator_keep_v1(Str::new(&chain), Str::new("second"), 1, out, cap, len)
         });
         assert_eq!(code, status::OK, "{said}");
         assert_eq!(
@@ -277,7 +281,13 @@ mod tests {
         let point = keeper.point().to_vec();
         // SAFETY: every pointer is to live, writable storage of its size.
         let (code, information) = bytes(|out, cap, len| unsafe {
-            xmip_operator_information_v1(borrow("alice@example.org"), lent(&point), out, cap, len)
+            xmip_operator_information_v1(
+                Str::new("alice@example.org"),
+                Slice::new(&point),
+                out,
+                cap,
+                len,
+            )
         });
         assert_eq!(code, status::OK);
         let signature = keeper
@@ -285,20 +295,38 @@ mod tests {
             .expect("the keeper should sign the information");
         // SAFETY: as above.
         let (code, text) = answered(|out, cap, len| unsafe {
-            xmip_operator_assemble_v1(lent(&information), lent(&signature), out, cap, len)
+            xmip_operator_assemble_v1(
+                Slice::new(&information),
+                Slice::new(&signature),
+                out,
+                cap,
+                len,
+            )
         });
         assert_eq!(code, status::OK, "{text}");
         assert!(text.contains("CERTIFICATE REQUEST"), "{text}");
 
         // SAFETY: as above.
         let (code, text) = answered(|out, cap, len| unsafe {
-            xmip_operator_assemble_v1(lent(&information), lent(b"no signature"), out, cap, len)
+            xmip_operator_assemble_v1(
+                Slice::new(&information),
+                Slice::new(b"no signature"),
+                out,
+                cap,
+                len,
+            )
         });
         assert_eq!(code, status::INVALID);
         assert!(text.contains("keeper"), "{text}");
         // SAFETY: as above.
         let (code, said) = bytes(|out, cap, len| unsafe {
-            xmip_operator_information_v1(borrow("alice@example.org"), lent(b"no"), out, cap, len)
+            xmip_operator_information_v1(
+                Str::new("alice@example.org"),
+                Slice::new(b"no"),
+                out,
+                cap,
+                len,
+            )
         });
         assert_eq!(code, status::INVALID, "{}", String::from_utf8_lossy(&said));
     }
@@ -308,7 +336,7 @@ mod tests {
     fn a_sign_against_a_configuration_without_an_authority_is_refused_in_words() {
         // SAFETY: as above.
         let (code, text) = answered(|out, cap, len| unsafe {
-            xmip_operator_sign_v1(borrow("no-such-node.xmip"), borrow(""), out, cap, len)
+            xmip_operator_sign_v1(Str::new("no-such-node.xmip"), Str::empty(), out, cap, len)
         });
         assert_eq!(code, status::INVALID);
         // Its trust reads it first, and with no authority beside it trusts

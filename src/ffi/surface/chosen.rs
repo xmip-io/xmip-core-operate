@@ -67,8 +67,8 @@ struct DecidedAsked {
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_decided_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -124,8 +124,8 @@ struct NamedAsked {
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_named_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -203,8 +203,8 @@ struct UnlistedAsked {
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_unlisted_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -230,8 +230,8 @@ pub unsafe extern "C" fn xmip_surface_unlisted_v1(
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_port_at_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -252,8 +252,8 @@ pub unsafe extern "C" fn xmip_surface_port_at_v1(
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_remote_refusal_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -275,8 +275,8 @@ pub unsafe extern "C" fn xmip_surface_remote_refusal_v1(
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_local_refusal_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -297,8 +297,8 @@ pub unsafe extern "C" fn xmip_surface_local_refusal_v1(
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_not_acted_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -317,8 +317,8 @@ pub unsafe extern "C" fn xmip_surface_not_acted_v1(
 /// As section 10's exports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_unnamed_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,

@@ -26,8 +26,8 @@ use crate::surface::cluster_named::ClusterNamed;
 /// room for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_said_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,

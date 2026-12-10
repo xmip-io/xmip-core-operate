@@ -32,7 +32,8 @@ pub use asked::{
 pub use tree::{xmip_figures_sum_v1, xmip_scope_relative_v1};
 
 use crate::ffi::publication::Read;
-use crate::ffi::text::{borrow, items, scope_text, texts, with_held};
+use crate::ffi::rule::fill;
+use crate::ffi::text::{items, scope_text, texts, with_held};
 use crate::surface::scope_index::{Placed, ScopeIndex};
 use crate::wire::{from_wire_counted, from_wire_health, wire_health};
 
@@ -82,12 +83,12 @@ pub unsafe extern "C" fn xmip_scope_index_free_v1(index: *mut Handle) {
 /// likewise; `out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_scope_index_build_v1(
-    records: *const HealthEntry,
+    records: *const HealthEntry<'_>,
     records_len: usize,
-    counts: *const Measurement,
+    counts: *const Measurement<'_>,
     counts_len: usize,
     revision: u64,
-    source: Str,
+    source: Str<'_>,
     out: *mut *mut Handle,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
@@ -104,7 +105,7 @@ pub unsafe extern "C" fn xmip_scope_index_build_v1(
         let counts = unsafe { items(&counts, counts_len) };
         // SAFETY: every string handed over points at its stated length per
         // the contract.
-        let built = unsafe { read(records, counts, &source) };
+        let built = unsafe { read(records, counts, source) };
         let (records, counts, source) = match built {
             Ok(read) => read,
             Err(code) => return code,
@@ -123,16 +124,15 @@ pub unsafe extern "C" fn xmip_scope_index_build_v1(
 /// Every string of `records`, `counts` and `source` points at its stated
 /// length.
 unsafe fn read<'a>(
-    records: &[HealthEntry],
-    counts: &[Measurement],
-    source: &'a Str,
+    records: &[HealthEntry<'_>],
+    counts: &[Measurement<'_>],
+    source: Str<'a>,
 ) -> Result<(Vec<HealthRecord>, Vec<Count>, &'a str), i32> {
     let mut read = Vec::with_capacity(records.len());
 
     for entry in records {
-        let strings = [entry.scope, entry.evidence];
         // SAFETY: each entry's strings point at their stated lengths.
-        let Some([scope, evidence]) = (unsafe { texts(&strings) }) else {
+        let Some([scope, evidence]) = (unsafe { texts([entry.scope, entry.evidence]) }) else {
             return Err(status::MALFORMED);
         };
         let health = from_wire_health(entry.health).ok_or(status::INVALID)?;
@@ -149,7 +149,7 @@ unsafe fn read<'a>(
 
     for count in counts {
         // SAFETY: each count's scope points at its stated length.
-        let scope = unsafe { scope_text(&count.scope) }.ok_or(status::MALFORMED)?;
+        let scope = unsafe { scope_text(count.scope) }.ok_or(status::MALFORMED)?;
         counted.push(Count {
             scope: scope.to_string(),
             counted: from_wire_counted(count.counted).ok_or(status::INVALID)?,
@@ -175,7 +175,7 @@ unsafe fn read<'a>(
 pub unsafe extern "C" fn xmip_scope_index_of_publication_v1(
     publication: *const PublicationHandle,
     revision: u64,
-    source: Str,
+    source: Str<'_>,
     out: *mut *mut Handle,
 ) -> i32 {
     let indexed = |read: &Read| {
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn xmip_scope_index_of_publication_v1(
         }
         // SAFETY: `source` points at its stated length per the contract
         // above.
-        let Some(source) = (unsafe { scope_text(&source) }) else {
+        let Some(source) = (unsafe { scope_text(source) }) else {
             return status::MALFORMED;
         };
         let published = &read.publication;
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn xmip_scope_index_of_publication_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_scope_index_facts_v1(
     index: *const Handle,
-    out: *mut ScopeIndexFacts,
+    out: *mut ScopeIndexFacts<'_>,
 ) -> i32 {
     let told = |tree: &ScopeIndex| {
         if out.is_null() {
@@ -224,10 +224,12 @@ pub unsafe extern "C" fn xmip_scope_index_facts_v1(
             scopes: tree.scopes(),
             observed_unix_nanos: tree.observed.unwrap_or(0),
             observed: u8::from(tree.observed.is_some()),
-            source: borrow(&tree.source),
+            source: Str::new(&tree.source),
         };
-        // SAFETY: `out` is writable per the contract above.
-        unsafe { out.write(facts) };
+        // SAFETY: `out` is writable per the contract above; the source
+        // borrows the handle's index, lent until the handle is freed, so
+        // `out` is cast to that borrow.
+        unsafe { out.cast::<ScopeIndexFacts<'_>>().write(facts) };
         status::OK
     };
     // SAFETY: `index` is a live handle per the contract above.
@@ -242,8 +244,8 @@ pub unsafe extern "C" fn xmip_scope_index_facts_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_scope_index_placed_v1(
     index: *const Handle,
-    scope: Str,
-    out: *mut ScopePlaced,
+    scope: Str<'_>,
+    out: *mut ScopePlaced<'_>,
 ) -> i32 {
     let told = |tree: &ScopeIndex| {
         if out.is_null() {
@@ -251,13 +253,14 @@ pub unsafe extern "C" fn xmip_scope_index_placed_v1(
         }
         // SAFETY: `scope` points at its stated length per the contract
         // above.
-        let Some(scope) = (unsafe { scope_text(&scope) }) else {
+        let Some(scope) = (unsafe { scope_text(scope) }) else {
             return status::MALFORMED;
         };
         match tree.placed(scope) {
             Some(placed) => {
-                // SAFETY: `out` is writable per the contract above.
-                unsafe { out.write(wire(&placed)) };
+                // SAFETY: `out` is writable per the contract above; what it
+                // is lent borrows the handle's index, as for the facts.
+                unsafe { out.cast::<ScopePlaced<'_>>().write(wire(&placed)) };
                 status::OK
             }
             None => status::NOT_FOUND,
@@ -275,8 +278,8 @@ pub unsafe extern "C" fn xmip_scope_index_placed_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_scope_index_children_v1(
     index: *const Handle,
-    scope: Str,
-    out: *mut ScopePlaced,
+    scope: Str<'_>,
+    out: *mut ScopePlaced<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
@@ -286,20 +289,14 @@ pub unsafe extern "C" fn xmip_scope_index_children_v1(
         }
         // SAFETY: `scope` points at its stated length per the contract
         // above.
-        let Some(scope) = (unsafe { scope_text(&scope) }) else {
+        let Some(scope) = (unsafe { scope_text(scope) }) else {
             return status::MALFORMED;
         };
         let children = tree.children_placed(scope);
-        if !out.is_null() {
-            for (at, child) in children.iter().enumerate().take(cap) {
-                // SAFETY: `at < cap` and `out` has room for `cap` entries.
-                let slot = unsafe { out.add(at) };
-                // SAFETY: `slot` is one of those entries, writable.
-                unsafe { slot.write(wire(child)) };
-            }
-        }
-        // SAFETY: `out_len` is writable per the contract above.
-        unsafe { *out_len = children.len() };
+        // SAFETY: `out` has room for `cap` entries and `out_len` is writable
+        // per the contract above; each entry borrows the handle's index, as
+        // for the facts.
+        unsafe { fill(children.iter().map(wire), out.cast(), cap, out_len) };
         status::OK
     };
     // SAFETY: `index` is a live handle per the contract above.
@@ -318,13 +315,13 @@ fn six(values: [Option<u64>; 6]) -> ([u64; 6], u8) {
 }
 
 /// A placed scope as the header lays it out, borrowed from the index.
-fn wire(placed: &Placed<'_>) -> ScopePlaced {
+fn wire<'a>(placed: &Placed<'a>) -> ScopePlaced<'a> {
     let mood = |health: Option<observe::Health>| health.map_or(-1, wire_health);
     let ([streams, messages, journeys, bytes, retrying, failed], published) = six(placed.sums);
 
     ScopePlaced {
-        scope: borrow(placed.scope),
-        label: borrow(placed.label),
+        scope: Str::new(placed.scope),
+        label: Str::new(placed.label),
         leaves: placed.leaves.as_ptr(),
         leaves_len: placed.leaves.len(),
         own: placed.own.map_or(-1, i64::from),
@@ -334,7 +331,7 @@ fn wire(placed: &Placed<'_>) -> ScopePlaced {
         is_container: u8::from(placed.is_container),
         begins_stage: u8::from(placed.begins_stage),
         published,
-        stage: borrow(placed.stage),
+        stage: Str::new(placed.stage),
         streams,
         messages,
         journeys,

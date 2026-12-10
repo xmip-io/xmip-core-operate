@@ -32,7 +32,7 @@ use crate::ffi::text::{object, scope_text, tell};
 /// `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_database_upgrade_v1(
-    server: Str,
+    server: Str<'_>,
     from: u32,
     to: u32,
     out: *mut u8,
@@ -41,7 +41,7 @@ pub unsafe extern "C" fn xmip_database_upgrade_v1(
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `server`.
-        let Some(word) = (unsafe { scope_text(&server) }) else {
+        let Some(word) = (unsafe { scope_text(server) }) else {
             return status::MALFORMED;
         };
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
@@ -67,7 +67,6 @@ fn upgraded(word: &str, from: u32, to: u32) -> Result<String, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use persist::storage::schema;
 
     fn upgrade(server: &str, from: u32, to: u32) -> (i32, String) {
@@ -76,7 +75,7 @@ mod tests {
         // SAFETY: a buffer of its stated room and a writable length.
         let code = unsafe {
             xmip_database_upgrade_v1(
-                borrow(server),
+                Str::new(server),
                 from,
                 to,
                 buffer.as_mut_ptr(),

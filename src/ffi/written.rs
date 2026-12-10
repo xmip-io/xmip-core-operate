@@ -33,8 +33,8 @@ use crate::ffi::text::{answer, json_of};
 /// `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operator_sign_file_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -70,8 +70,8 @@ struct SignAsked {
 /// As [`xmip_operator_sign_file_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_database_write_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -121,8 +121,8 @@ struct ScriptGiven {
 /// As [`xmip_operator_sign_file_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_authority_name_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -138,10 +138,9 @@ pub unsafe extern "C" fn xmip_authority_name_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use abi::ffi::status;
 
-    type TextFn = unsafe extern "C" fn(Str, Str, *mut u8, usize, *mut usize) -> i32;
+    type TextFn = unsafe extern "C" fn(Str<'_>, Str<'_>, *mut u8, usize, *mut usize) -> i32;
 
     fn asked(export: TextFn, input: &str, argument: &str) -> (i32, String) {
         let mut out = vec![0u8; 4096];
@@ -149,8 +148,8 @@ mod tests {
         // SAFETY: both texts live for the call; `out` has room for its length.
         let code = unsafe {
             export(
-                borrow(input),
-                borrow(argument),
+                Str::new(input),
+                Str::new(argument),
                 out.as_mut_ptr(),
                 out.len(),
                 &raw mut len,

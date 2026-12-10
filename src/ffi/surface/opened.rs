@@ -32,13 +32,13 @@ use crate::surface::snapshot::SnapshotSurface;
 /// `path` points at its stated length of readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_snapshot_v1(
-    path: Str,
+    path: Str<'_>,
     _within: u32,
     out: *mut *mut Handle,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: per the contract above.
-        let Some(path) = (unsafe { scope_text(&path) }) else {
+        let Some(path) = (unsafe { scope_text(path) }) else {
             return status::MALFORMED;
         };
         let surface = Chosen::Snapshot(SnapshotSurface::new(PathBuf::from(path), hosted_clock()));
@@ -57,13 +57,13 @@ pub unsafe extern "C" fn xmip_surface_snapshot_v1(
 /// writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_local_v1(
-    endpoint: Str,
+    endpoint: Str<'_>,
     within: u32,
     out: *mut *mut Handle,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: per the contract above.
-        let Some(endpoint) = (unsafe { scope_text(&endpoint) }) else {
+        let Some(endpoint) = (unsafe { scope_text(endpoint) }) else {
             return status::MALFORMED;
         };
         let within = Duration::from_millis(u64::from(within));
@@ -84,16 +84,16 @@ pub unsafe extern "C" fn xmip_surface_local_v1(
 /// writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_remote_v1(
-    address: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
+    address: Str<'_>,
+    certificate: Str<'_>,
+    key: Str<'_>,
+    anchors: Str<'_>,
     out: *mut *mut Handle,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let strings = [address, certificate, key, anchors];
         // SAFETY: per the contract above.
-        let Some([address, certificate, key, anchors]) = (unsafe { texts(&strings) }) else {
+        let Some([address, certificate, key, anchors]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let named = Named {
@@ -120,10 +120,10 @@ pub unsafe extern "C" fn xmip_surface_remote_v1(
 /// the surface is freed; `out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_surface_remote_kept_v1(
-    address: Str,
-    certificate: Str,
-    anchors: Str,
-    keeper: Str,
+    address: Str<'_>,
+    certificate: Str<'_>,
+    anchors: Str<'_>,
+    keeper: Str<'_>,
     sign: SignFn,
     context: *mut core::ffi::c_void,
     out: *mut *mut Handle,
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn xmip_surface_remote_kept_v1(
     abi::guarded(status::PANIC, || {
         let strings = [address, certificate, anchors, keeper];
         // SAFETY: per the contract above.
-        let Some([address, certificate, anchors, keeper]) = (unsafe { texts(&strings) }) else {
+        let Some([address, certificate, anchors, keeper]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let named = Named {
@@ -161,8 +161,8 @@ pub unsafe extern "C" fn xmip_surface_remote_kept_v1(
 pub unsafe extern "C" fn xmip_surface_source_v1(
     surface: *const Handle,
     _caller: u64,
-    _input: Str,
-    _argument: Str,
+    _input: Str<'_>,
+    _argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,

@@ -41,10 +41,10 @@ use runtime::secure_listener::{Accepted, Protection, SecureListener, SecureSessi
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_host_issue_v1(
-    authority: Str,
-    name: Str,
-    host: Str,
-    folder: Str,
+    authority: Str<'_>,
+    name: Str<'_>,
+    host: Str<'_>,
+    folder: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn xmip_host_issue_v1(
     abi::guarded(status::PANIC, || {
         let strings = [authority, name, host, folder];
         // SAFETY: the caller upholds the header's contract on every string.
-        let Some([authority, name, host, folder]) = (unsafe { texts(&strings) }) else {
+        let Some([authority, name, host, folder]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let issued = issued(Path::new(authority), name, host, Path::new(folder));
@@ -85,10 +85,10 @@ fn issued(authority: &Path, name: &str, host: &str, folder: &Path) -> Result<Str
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_listener_open_v1(
     protection: i32,
-    listen: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
+    listen: Str<'_>,
+    certificate: Str<'_>,
+    key: Str<'_>,
+    anchors: Str<'_>,
     out: *mut *mut SecureListener,
     report: *mut u8,
     cap: usize,
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn xmip_listener_open_v1(
     abi::guarded(status::PANIC, || {
         let strings = [listen, certificate, key, anchors];
         // SAFETY: the caller upholds the header's contract on every string.
-        let Some([listen, certificate, key, anchors]) = (unsafe { texts(&strings) }) else {
+        let Some([listen, certificate, key, anchors]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let opened = match Protection::of(protection) {
@@ -224,7 +224,6 @@ mod tests {
     use abi::ffi::Slice;
 
     use super::*;
-    use crate::ffi::text::borrow;
 
     fn answer(call: impl FnOnce(*mut u8, usize, *mut usize) -> i32) -> (i32, String) {
         let mut room = vec![0u8; 8192];
@@ -244,10 +243,10 @@ mod tests {
         // SAFETY: every pointer is to live, writable storage of its size.
         let (code, text) = answer(|out, cap, len| unsafe {
             xmip_host_issue_v1(
-                borrow(&authority),
-                borrow("test authority"),
-                borrow("127.0.0.1"),
-                borrow(&folder),
+                Str::new(&authority),
+                Str::new("test authority"),
+                Str::new("127.0.0.1"),
+                Str::new(&folder),
                 out,
                 cap,
                 len,
@@ -269,10 +268,10 @@ mod tests {
         let (code, said) = answer(|report, cap, len| unsafe {
             xmip_listener_open_v1(
                 Protection::TLS,
-                borrow("127.0.0.1:0"),
-                borrow(&certificate),
-                borrow(&key),
-                borrow(&anchor),
+                Str::new("127.0.0.1:0"),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchor),
                 &raw mut listener,
                 report,
                 cap,
@@ -321,13 +320,9 @@ mod tests {
         // SAFETY: a live session, `asked` writable.
         let code = unsafe { xmip_session_read_v1(session, asked.as_mut_ptr(), 3, &raw mut length) };
         assert_eq!((code, &asked[..length]), (status::OK, &b"GET"[..]));
-        let ok = b"OK";
-        let lent = Slice {
-            ptr: ok.as_ptr(),
-            len: ok.len(),
-        };
-        // SAFETY: a live session, `lent` readable.
-        assert_eq!(unsafe { xmip_session_write_v1(session, lent) }, status::OK);
+        // SAFETY: a live session, the two bytes readable.
+        let written = unsafe { xmip_session_write_v1(session, Slice::new(b"OK")) };
+        assert_eq!(written, status::OK);
         assert_eq!(
             &browser.join().expect("the browser should not panic"),
             b"OK"
@@ -356,10 +351,10 @@ mod tests {
         let (code, said) = answer(|report, cap, len| unsafe {
             xmip_listener_open_v1(
                 7,
-                borrow("127.0.0.1:0"),
-                borrow(""),
-                borrow(""),
-                borrow(""),
+                Str::new("127.0.0.1:0"),
+                Str::empty(),
+                Str::empty(),
+                Str::empty(),
                 &raw mut listener,
                 report,
                 cap,

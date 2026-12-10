@@ -62,14 +62,14 @@ fn listed<'a>(subscriptions: impl Iterator<Item = &'a Subscription>) -> String {
 #[unsafe(no_mangle)]
 #[cfg(feature = "node")]
 pub unsafe extern "C" fn xmip_subscriptions_v1(
-    node: Str,
+    node: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `node`.
-        let Some(node) = (unsafe { scope_text(&node) }) else {
+        let Some(node) = (unsafe { scope_text(node) }) else {
             return status::MALFORMED;
         };
         let within = Scope::new(node);
@@ -118,7 +118,6 @@ mod tests {
 
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
-    use crate::ffi::text::borrow;
     use runtime::configured_subscription::ConfiguredSubscription;
     use runtime::fixture::{published, subscription};
 
@@ -149,7 +148,7 @@ mod tests {
         // SAFETY: every pointer is this test's own, alive for the call.
         let code = unsafe {
             xmip_subscriptions_v1(
-                borrow(&node),
+                Str::new(&node),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,
@@ -229,7 +228,7 @@ mod tests {
         // SAFETY: as above.
         let code = unsafe {
             xmip_subscriptions_v1(
-                borrow(&node),
+                Str::new(&node),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,
@@ -262,7 +261,7 @@ mod tests {
         // SAFETY: as above.
         let read = unsafe {
             xmip_publication_read_v1(
-                borrow(&text),
+                Str::new(&text),
                 &raw mut handle,
                 buffer.as_mut_ptr(),
                 buffer.len(),

@@ -26,8 +26,8 @@ use runtime::report::{self, Unanswered};
 /// `out` room for `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_report_v1(
-    act: Str,
-    arguments: Str,
+    act: Str<'_>,
+    arguments: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -39,11 +39,17 @@ pub unsafe extern "C" fn xmip_report_v1(
 }
 
 /// [`xmip_report_v1`] within its guard.
-unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
+unsafe fn acted(
+    act: Str<'_>,
+    arguments: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
     let strings = [act, arguments];
     // SAFETY: the caller upholds the header's contract on both strings:
     // their bytes are the caller's, alive for the call, and not freed here.
-    let Some([act, arguments]) = (unsafe { texts(&strings) }) else {
+    let Some([act, arguments]) = (unsafe { texts(strings) }) else {
         return status::MALFORMED;
     };
 
@@ -67,7 +73,6 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn the_export_has_the_shape_the_binding_declares() {
@@ -86,8 +91,8 @@ mod tests {
         // strings are borrowed for the call.
         let code = unsafe {
             xmip_report_v1(
-                borrow("list"),
-                borrow(arguments),
+                Str::new("list"),
+                Str::new(arguments),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -99,8 +104,8 @@ mod tests {
         // SAFETY: `buffer` has room for `needed` bytes.
         let code = unsafe {
             xmip_report_v1(
-                borrow("list"),
-                borrow(arguments),
+                Str::new("list"),
+                Str::new(arguments),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut needed,
@@ -140,8 +145,8 @@ mod tests {
         // SAFETY: both strings are borrowed for the call and the room is ours.
         let code = unsafe {
             xmip_report_v1(
-                borrow("probe"),
-                borrow(""),
+                Str::new("probe"),
+                Str::empty(),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -151,16 +156,12 @@ mod tests {
         let refused = String::from_utf8_lossy(&room[..length]).to_string();
         assert!(refused.starts_with("REFUSED: \"probe\""), "{refused}");
 
-        let broken = [0xffu8, 0xfe];
-        let act = Str {
-            ptr: broken.as_ptr(),
-            len: broken.len(),
-        };
+        let act = crate::ffi::text::unchecked(&[0xff, 0xfe]);
         // SAFETY: `act` points at its two bytes; the room is ours.
         let code = unsafe {
             xmip_report_v1(
                 act,
-                borrow(""),
+                Str::empty(),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -197,8 +198,8 @@ mod tests {
         // strings are borrowed for the call.
         let code = unsafe {
             xmip_report_v1(
-                borrow("open"),
-                borrow(&arguments),
+                Str::new("open"),
+                Str::new(&arguments),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -211,8 +212,8 @@ mod tests {
         // SAFETY: `buffer` has room for its length.
         let code = unsafe {
             xmip_report_v1(
-                borrow("open"),
-                borrow(&arguments),
+                Str::new("open"),
+                Str::new(&arguments),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut written,
@@ -249,8 +250,8 @@ mod tests {
             // ours.
             let code = unsafe {
                 xmip_report_v1(
-                    borrow("open"),
-                    borrow(&arguments),
+                    Str::new("open"),
+                    Str::new(&arguments),
                     room.as_mut_ptr(),
                     room.len(),
                     &raw mut length,

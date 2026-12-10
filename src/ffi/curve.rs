@@ -22,38 +22,9 @@ use abi::operate::publication::Curve as Handle;
 use observe::Curve;
 
 use crate::Refusal;
-use crate::ffi::rule::fill_copied;
-use crate::ffi::text::{borrow, scope_text, tell, with_held};
-use crate::wire::wire_counted;
-
-/// A read curve and its points laid out as the header's, each string borrowed
-/// from `curve`, whose buffers do not move while it lives.
-struct Read {
-    // Held for what `points` borrows; never read again.
-    _curve: Curve,
-    points: Vec<Measurement>,
-}
-
-impl Read {
-    fn of(curve: Curve) -> Self {
-        let points = curve
-            .points
-            .iter()
-            .map(|point| Measurement {
-                scope: borrow(&point.scope),
-                counted: wire_counted(point.counted),
-                value: point.value,
-                window_start_unix_nanos: point.window_start_unix_nanos,
-                window_end_unix_nanos: point.window_end_unix_nanos,
-                observed_unix_nanos: point.observed_unix_nanos,
-            })
-            .collect();
-        Self {
-            _curve: curve,
-            points,
-        }
-    }
-}
+use crate::ffi::publication::view::measurement;
+use crate::ffi::rule::fill;
+use crate::ffi::text::{scope_text, tell, with_held};
 
 /// `observe::Curve::read`, into a handle, or the reader's refusal.
 ///
@@ -62,7 +33,7 @@ impl Read {
 /// `out_len` are writable; `report` has room for `cap` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_curve_read_v1(
-    text: Str,
+    text: Str<'_>,
     out: *mut *mut Handle,
     report: *mut u8,
     cap: usize,
@@ -70,15 +41,15 @@ pub unsafe extern "C" fn xmip_curve_read_v1(
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `text`.
-        let Some(text) = (unsafe { scope_text(&text) }) else {
+        let Some(text) = (unsafe { scope_text(text) }) else {
             return status::MALFORMED;
         };
 
         match Curve::read(text) {
             Ok(curve) => {
-                let read = Box::into_raw(Box::new(Read::of(curve)));
+                let held = Box::into_raw(Box::new(curve));
                 // SAFETY: `out` is writable per the contract.
-                unsafe { *out = read.cast::<Handle>() };
+                unsafe { *out = held.cast::<Handle>() };
                 // SAFETY: `out_len` is writable per the contract.
                 unsafe { *out_len = 0 };
                 status::OK
@@ -102,14 +73,24 @@ pub unsafe extern "C" fn xmip_curve_read_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_curve_points_v1(
     curve: *const Handle,
-    out: *mut Measurement,
+    out: *mut Measurement<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let filled = |read: &Read| {
+    let filled = |curve: &Curve| {
         // SAFETY: `out` has room for `cap` entries and `out_len` is writable
-        // per the contract above.
-        unsafe { fill_copied(&read.points, out, cap, out_len) }
+        // per the contract above; each scope borrows the handle's curve,
+        // whose buffers do not move and which the header lends until the
+        // handle is freed, so `out` is cast to that borrow.
+        unsafe {
+            fill(
+                curve.points.iter().map(measurement),
+                out.cast(),
+                cap,
+                out_len,
+            );
+        }
+        status::OK
     };
     // SAFETY: `curve` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
@@ -128,7 +109,7 @@ pub unsafe extern "C" fn xmip_curve_free_v1(curve: *mut Handle) {
         if !curve.is_null() {
             // SAFETY: per the contract above, the box this handle was made
             // from, freed once.
-            drop(unsafe { Box::from_raw(curve.cast::<Read>()) });
+            drop(unsafe { Box::from_raw(curve.cast::<Curve>()) });
         }
     });
 }
@@ -145,7 +126,7 @@ mod tests {
         // SAFETY: `text` is live; every out is writable.
         let code = unsafe {
             xmip_curve_read_v1(
-                borrow(text),
+                Str::new(text),
                 &raw mut handle,
                 report.as_mut_ptr(),
                 report.len(),

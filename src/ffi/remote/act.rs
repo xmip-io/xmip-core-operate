@@ -52,9 +52,9 @@ struct Object {
 pub unsafe extern "C" fn xmip_remote_act_v1(
     remote: *const RemoteHandle,
     caller: u64,
-    node: Str,
+    node: Str<'_>,
     action: u32,
-    objects: Str,
+    objects: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -76,14 +76,14 @@ pub unsafe extern "C" fn xmip_remote_act_v1(
 unsafe fn remote_act(
     held: &Held,
     caller: u64,
-    (node, action, objects): (Str, u32, Str),
+    (node, action, objects): (Str<'_>, u32, Str<'_>),
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     let strings = [node, objects];
     // SAFETY: per the contract above.
-    let Some([node, objects]) = (unsafe { texts(&strings) }) else {
+    let Some([node, objects]) = (unsafe { texts(strings) }) else {
         return status::MALFORMED;
     };
     let acted = json_of::<Vec<Object>>(objects, "").and_then(|asked| {
@@ -134,10 +134,10 @@ const fn status_of(outcome: Outcome) -> i32 {
 pub unsafe extern "C" fn xmip_secret_v1(
     remote: *const RemoteHandle,
     caller: u64,
-    node: Str,
-    name: Str,
-    kind: Str,
-    value: Str,
+    node: Str<'_>,
+    name: Str<'_>,
+    kind: Str<'_>,
+    value: Str<'_>,
     said: *mut u8,
     cap: usize,
     said_len: *mut usize,
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn xmip_secret_v1(
         let strings = [node, name, kind, value];
         // SAFETY: the strings point at their stated lengths per the
         // contract above.
-        let Some([node, name, kind, value]) = (unsafe { texts(&strings) }) else {
+        let Some([node, name, kind, value]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let (code, sentence) = match held.remote.set_secret(caller, node, (name, kind, value)) {
@@ -175,14 +175,14 @@ pub unsafe extern "C" fn xmip_secret_v1(
 pub unsafe extern "C" fn xmip_secrets_v1(
     remote: *const RemoteHandle,
     caller: u64,
-    node: Str,
+    node: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     let listed = |held: &Held| {
         // SAFETY: `node` points at its stated length per the contract above.
-        let Some(node) = (unsafe { scope_text(&node) }) else {
+        let Some(node) = (unsafe { scope_text(node) }) else {
             return status::MALFORMED;
         };
         let (code, text) = match held.remote.secrets(caller, node) {

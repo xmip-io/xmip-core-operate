@@ -147,11 +147,14 @@ pub unsafe extern "C" fn xmip_session_read_v1(
 /// `session` is null or a live handle; `bytes` points at its stated length
 /// of readable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_session_write_v1(session: *const SecureSession, bytes: Slice) -> i32 {
+pub unsafe extern "C" fn xmip_session_write_v1(
+    session: *const SecureSession,
+    bytes: Slice<'_>,
+) -> i32 {
     let sent = |session: &SecureSession| {
         // SAFETY: `bytes` points at its stated length per the contract
         // above.
-        let bytes = unsafe { slice_bytes(&bytes) };
+        let bytes = unsafe { slice_bytes(bytes) };
         match session.write(bytes) {
             Ok(()) => status::OK,
             // As for a read: the status alone says it.

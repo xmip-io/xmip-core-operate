@@ -23,7 +23,7 @@ use crate::surface::scope_tree;
 /// `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_scope_relative_v1(
-    scope: Str,
+    scope: Str<'_>,
     which: u32,
     out: *mut u8,
     cap: usize,
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn xmip_scope_relative_v1(
             return status::INVALID;
         }
         // SAFETY: `scope` points at its stated length per the contract.
-        let Some(scope) = (unsafe { scope_text(&scope) }) else {
+        let Some(scope) = (unsafe { scope_text(scope) }) else {
             return status::MALFORMED;
         };
         let answer = match which {

@@ -1,9 +1,10 @@
-//! Text as it crosses the boundary, both ways: a `&str` lent to a surface
-//! as the header's `xmip_str`, and a surface's `xmip_str` read as `&str`.
-//! Every export of `xmip_operate.h` reads and lends text through these two,
-//! a node's and a remote surface's alike, several texts at once through
-//! [`texts`] and a list a surface lent through [`items`], what a handle
-//! holds through [`with_held`]; and the exports
+//! Text as it crosses the boundary from a surface: its `xmip_str` read as
+//! `&str` for as long as the view lends it, which is the call. A `&str` is
+//! lent the other way as abi's own `Str::new`, whose lifetime the compiler
+//! holds the answer to. Every export of `xmip_operate.h` reads text through
+//! [`scope_text`], a node's and a remote surface's alike, several texts at
+//! once through [`texts`], bytes through [`slice_bytes`], a list a surface
+//! lent through [`items`], what a handle holds through [`with_held`]; and the exports
 //! that take two texts and answer one (sections 10 and 27) answer through
 //! [`answer`], every export answering a refusal's status with its words
 //! through [`tell`], a shape a surface hands as JSON read through
@@ -25,40 +26,25 @@ use serde_json::Value;
 use crate::Refusal;
 use crate::ffi::rule::refuse;
 
-/// `text` lent as the header's string: valid while `text` is.
-pub(crate) fn borrow(text: &str) -> Str {
-    Str {
-        ptr: text.as_ptr(),
-        len: text.len(),
-    }
-}
-
-/// The text a surface passed, as `&str` borrowed no longer than `scope`
-/// itself, or `None` if it is not UTF-8 — which the header says to answer
+/// The text a surface passed, as `&str` borrowed for as long as `scope`
+/// lends it, or `None` if it is not UTF-8 — which the header says to answer
 /// with `XMIP_E_MALFORMED`.
 ///
 /// # Safety
-/// `scope` must point at `scope.len` readable bytes, alive while `scope` is,
-/// as the header requires.
-pub(crate) unsafe fn scope_text(scope: &Str) -> Option<&str> {
-    if scope.ptr.is_null() {
-        return Some("");
-    }
-
-    // SAFETY: the caller upholds the header's contract on `scope`, and the
-    // borrow ends with `scope`'s.
-    let bytes = unsafe { core::slice::from_raw_parts(scope.ptr, scope.len) };
-
-    str::from_utf8(bytes).ok()
+/// `scope` must point at `scope.len` readable bytes, alive for the borrow it
+/// lends, as the header requires of a view for the call it crosses in.
+pub(crate) unsafe fn scope_text(scope: Str<'_>) -> Option<&str> {
+    // SAFETY: the caller upholds the header's contract on `scope`.
+    str::from_utf8(unsafe { slice_bytes(scope.as_slice()) }).ok()
 }
 
-/// Each text of `strings`, as [`scope_text`] reads it, borrowed no longer
-/// than `strings` itself; `None` where one is not UTF-8.
+/// Each text of `strings`, as [`scope_text`] reads it, borrowed for as long
+/// as they lend it; `None` where one is not UTF-8.
 ///
 /// # Safety
-/// Each string must point at its stated length of readable bytes, alive
-/// while `strings` is, as the header requires.
-pub(crate) unsafe fn texts<const N: usize>(strings: &[Str; N]) -> Option<[&str; N]> {
+/// Each string must point at its stated length of readable bytes, alive for
+/// the borrow it lends, as the header requires.
+pub(crate) unsafe fn texts<const N: usize>(strings: [Str<'_>; N]) -> Option<[&str; N]> {
     let mut read = [""; N];
     for (place, string) in read.iter_mut().zip(strings) {
         // SAFETY: the caller upholds the header's contract on every string.
@@ -101,19 +87,20 @@ pub(crate) unsafe fn with_held<Handle, Held, T>(
     }
 }
 
-/// The bytes a surface lent as the header's `xmip_slice`, borrowed no longer
-/// than `bytes` itself; empty for null.
+/// The bytes a surface lent as the header's `xmip_slice`, borrowed for as
+/// long as `bytes` lends them; empty for `{ NULL, 0 }`. The crate's one
+/// reading of a view's pointer.
 ///
 /// # Safety
-/// `bytes` must point at `bytes.len` readable bytes, alive while `bytes` is,
-/// as the header requires.
-pub(crate) unsafe fn slice_bytes(bytes: &Slice) -> &[u8] {
-    if bytes.ptr.is_null() {
+/// `bytes` must point at `bytes.len` readable bytes, alive for the borrow
+/// it lends, as the header requires.
+pub(crate) unsafe fn slice_bytes(bytes: Slice<'_>) -> &[u8] {
+    if bytes.ptr.is_null() || bytes.len == 0 {
         return &[];
     }
 
-    // SAFETY: the caller upholds the header's contract on `bytes`, and the
-    // borrow ends with `bytes`'s.
+    // SAFETY: the caller upholds the header's contract on `bytes` for the
+    // borrow it lends.
     unsafe { core::slice::from_raw_parts(bytes.ptr, bytes.len) }
 }
 
@@ -126,8 +113,8 @@ pub(crate) unsafe fn slice_bytes(bytes: &Slice) -> &[u8] {
 /// `input` and `argument` point at their stated lengths of readable bytes;
 /// `out` has room for `cap` bytes; `out_len` is writable.
 pub(crate) unsafe fn answer(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -136,9 +123,7 @@ pub(crate) unsafe fn answer(
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on both texts:
         // their bytes are the caller's, alive for the call, and not freed.
-        let (Some(input), Some(argument)) = (unsafe { scope_text(&input) }, unsafe {
-            scope_text(&argument)
-        }) else {
+        let Some([input, argument]) = (unsafe { texts([input, argument]) }) else {
             return status::MALFORMED;
         };
 
@@ -148,16 +133,28 @@ pub(crate) unsafe fn answer(
     })
 }
 
+/// `bytes` lent as the header's string whatever they hold: how a test lends
+/// text that is not UTF-8, which only a producer breaking the header's
+/// promise would, to see it refused. `Str::new` takes a `&str`, so the view
+/// is built from the empty one, its lifetime tied to `bytes` all the same.
+#[cfg(test)]
+pub(crate) fn unchecked(bytes: &[u8]) -> Str<'_> {
+    let mut text = Str::empty();
+    text.ptr = bytes.as_ptr();
+    text.len = bytes.len();
+    text
+}
+
 /// What an export lent as the header's string, owned: how a test reads an
 /// answer; empty for null.
 ///
 /// # Panics
 /// Where the export lent text that is not UTF-8, a defect the test reports.
 #[cfg(test)]
-pub(crate) fn lent(value: Str) -> String {
+pub(crate) fn lent(value: Str<'_>) -> String {
     // SAFETY: an export lends `len` readable bytes, alive while its test
     // reads them.
-    unsafe { scope_text(&value) }
+    unsafe { scope_text(value) }
         .expect("an export should lend UTF-8")
         .to_string()
 }

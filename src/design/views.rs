@@ -32,11 +32,6 @@ use configure::section::{ApplicationSection, SECTIONS};
 
 /// What a cluster's file is, view by view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "`views` is the member the language server and the desktop read beside \
-              `written`, `references` and `keys`"
-)]
 pub struct Views {
     /// The cluster's name its file declares, its `[service] cluster_name`
     /// or else its short name (`configure::cluster::cluster_name`); empty

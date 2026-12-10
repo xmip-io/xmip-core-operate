@@ -17,14 +17,14 @@
 use std::ffi::c_void;
 use std::sync::Arc;
 
-use abi::ffi::status;
+use abi::ffi::{Str, status};
 use abi::operate::event::{Authorizer as Decide, decision};
 use authorize::{Attempt, Authorizer, Decision};
 use context::IdentityFacts;
 use xcluster::delivery::hub::Hub;
 use xcore::Layer;
 
-use crate::ffi::text::{Context, borrow};
+use crate::ffi::text::Context;
 
 /// The name a denial by the hosting program's policy carries.
 const NAME: &str = "hosting-program";
@@ -55,11 +55,11 @@ impl Authorizer for Hosted {
         let answer = unsafe {
             (self.decide)(
                 self.context.get(),
-                borrow(&party),
-                borrow(accountable.mechanism.name()),
-                borrow(&accountable.value),
-                borrow(&attempt.artifact),
-                borrow(contract),
+                Str::new(&party),
+                Str::new(accountable.mechanism.name()),
+                Str::new(&accountable.value),
+                Str::new(&attempt.artifact),
+                Str::new(contract),
             )
         };
         match answer {
@@ -108,7 +108,6 @@ pub(crate) mod allowed {
 
     use super::*;
     use crate::ffi::text::scope_text;
-    use abi::ffi::Str;
     use party::{Identity, Party};
     use runtime::parties::Parties;
     use xcore::PartyId;
@@ -120,9 +119,16 @@ pub(crate) mod allowed {
     /// Its name, as a node's `[[parties]]` declares it.
     pub(crate) const NAME: &str = "runtime-tests";
 
-    extern "C" fn decide(_: *mut c_void, party: Str, _: Str, _: Str, _: Str, _: Str) -> i32 {
+    extern "C" fn decide(
+        _: *mut c_void,
+        party: Str<'_>,
+        _: Str<'_>,
+        _: Str<'_>,
+        _: Str<'_>,
+        _: Str<'_>,
+    ) -> i32 {
         // SAFETY: the runtime hands a string it borrows for the call.
-        let party = unsafe { scope_text(&party) }.unwrap_or("");
+        let party = unsafe { scope_text(party) }.unwrap_or("");
         if party == PARTY {
             decision::ALLOW
         } else {

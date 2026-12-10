@@ -30,11 +30,11 @@ use crate::ffi::text::{tell, texts};
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_node_issue_v1(
-    authority: Str,
-    name: Str,
-    node: Str,
-    names: Str,
-    folder: Str,
+    authority: Str<'_>,
+    name: Str<'_>,
+    node: Str<'_>,
+    names: Str<'_>,
+    folder: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn xmip_node_issue_v1(
     abi::guarded(status::PANIC, || {
         let strings = [authority, name, node, names, folder];
         // SAFETY: the caller upholds the header's contract on every string.
-        let Some([authority, name, node, names, folder]) = (unsafe { texts(&strings) }) else {
+        let Some([authority, name, node, names, folder]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let issued = issued(Path::new(authority), name, node, names, Path::new(folder));
@@ -82,7 +82,6 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn a_node_is_issued_into_a_folder_and_one_unnamed_is_refused() {
@@ -94,11 +93,11 @@ mod tests {
         // SAFETY: every string is borrowed for the call and the room is ours.
         let code = unsafe {
             xmip_node_issue_v1(
-                borrow(&authority),
-                borrow("test authority"),
-                borrow("node"),
-                borrow("node.example, cluster.example"),
-                borrow(&folder),
+                Str::new(&authority),
+                Str::new("test authority"),
+                Str::new("node"),
+                Str::new("node.example, cluster.example"),
+                Str::new(&folder),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -118,11 +117,11 @@ mod tests {
         // SAFETY: as above.
         let refused = unsafe {
             xmip_node_issue_v1(
-                borrow(&authority),
-                borrow("test authority"),
-                borrow(" "),
-                borrow(""),
-                borrow(&folder),
+                Str::new(&authority),
+                Str::new("test authority"),
+                Str::new(" "),
+                Str::empty(),
+                Str::new(&folder),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,

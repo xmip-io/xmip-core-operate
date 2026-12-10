@@ -33,14 +33,14 @@ use crate::ffi::text::{scope_text, tell, with_held};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_from_to_v1(
     publication: *const Handle,
-    scope: Str,
+    scope: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     let told = |read: &Read| {
         // SAFETY: the caller upholds the header's contract on `scope`.
-        let Some(scope) = (unsafe { scope_text(&scope) }) else {
+        let Some(scope) = (unsafe { scope_text(scope) }) else {
             return status::MALFORMED;
         };
         let found = from_to(read.snapshot(), read.publication.topology.as_ref(), scope);
@@ -64,7 +64,6 @@ mod tests {
 
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
-    use crate::ffi::text::borrow;
 
     #[test]
     fn the_export_has_the_shape_the_binding_declares() {
@@ -96,7 +95,7 @@ mod tests {
         // SAFETY: every pointer is this test's own, alive for the call.
         let read = unsafe {
             xmip_publication_read_v1(
-                borrow(&text),
+                Str::new(&text),
                 &raw mut handle,
                 buffer.as_mut_ptr(),
                 buffer.len(),
@@ -114,7 +113,7 @@ mod tests {
         let code = unsafe {
             xmip_publication_from_to_v1(
                 handle,
-                borrow(&scope),
+                Str::new(&scope),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,

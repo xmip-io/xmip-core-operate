@@ -35,10 +35,10 @@ use runtime::declared;
 /// writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_process_declare_v1(
-    name: Str,
-    location: Str,
-    purpose: Str,
-    properties: *const Str,
+    name: Str<'_>,
+    location: Str<'_>,
+    purpose: Str<'_>,
+    properties: *const Str<'_>,
     properties_len: usize,
     out: *mut u8,
     cap: usize,
@@ -51,7 +51,7 @@ pub unsafe extern "C" fn xmip_process_declare_v1(
 
         let strings = [name, location, purpose];
         // SAFETY: the caller upholds the header's contract on every string.
-        let Some([name, location, purpose]) = (unsafe { texts(&strings) }) else {
+        let Some([name, location, purpose]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         // SAFETY: `properties` holds `properties_len` strings per the contract.
@@ -85,14 +85,14 @@ pub unsafe extern "C" fn xmip_process_declare_v1(
 /// for `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_process_declarations_v1(
-    directory: Str,
+    directory: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `directory`.
-        let Some(directory) = (unsafe { scope_text(&directory) }) else {
+        let Some(directory) = (unsafe { scope_text(directory) }) else {
             return status::MALFORMED;
         };
         let directory = if directory.is_empty() {
@@ -147,14 +147,14 @@ fn standing(directory: &Path) -> String {
 /// `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_process_undeclare_v1(
-    file: Str,
+    file: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `file`.
-        let Some(file) = (unsafe { scope_text(&file) }) else {
+        let Some(file) = (unsafe { scope_text(file) }) else {
             return status::MALFORMED;
         };
 
@@ -179,7 +179,6 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
@@ -198,7 +197,7 @@ mod tests {
     #[test]
     fn a_process_declares_itself_and_is_listed_with_what_it_said() {
         let directory = file::temporary::Folder::new("operate-process-declared");
-        let pairs = [borrow("stress"), borrow("calm")];
+        let pairs = [Str::new("stress"), Str::new("calm")];
         let mut buffer = vec![0u8; 4096];
         let mut length = 0usize;
         let scope = configure::fixture::test_cluster().scope();
@@ -207,9 +206,9 @@ mod tests {
         let (code, file) = answer(
             unsafe {
                 xmip_process_declare_v1(
-                    borrow("xmip-ffi-test"),
-                    borrow(&scope),
-                    borrow("test"),
+                    Str::new("xmip-ffi-test"),
+                    Str::new(&scope),
+                    Str::new("test"),
                     pairs.as_ptr(),
                     pairs.len(),
                     buffer.as_mut_ptr(),
@@ -233,7 +232,7 @@ mod tests {
         let (code, listed) = answer(
             unsafe {
                 xmip_process_declarations_v1(
-                    borrow(&place),
+                    Str::new(&place),
                     buffer.as_mut_ptr(),
                     buffer.len(),
                     &raw mut length,
@@ -255,7 +254,7 @@ mod tests {
         let (code, said) = answer(
             unsafe {
                 xmip_process_undeclare_v1(
-                    borrow(&held),
+                    Str::new(&held),
                     buffer.as_mut_ptr(),
                     buffer.len(),
                     &raw mut length,
@@ -285,7 +284,7 @@ mod tests {
         let (code, said) = answer(
             unsafe {
                 xmip_process_undeclare_v1(
-                    borrow(&named),
+                    Str::new(&named),
                     buffer.as_mut_ptr(),
                     buffer.len(),
                     &raw mut length,
@@ -313,9 +312,9 @@ mod tests {
         let (code, said) = answer(
             unsafe {
                 xmip_process_declare_v1(
-                    borrow("xmip-ffi-test"),
-                    borrow(""),
-                    borrow("production"),
+                    Str::new("xmip-ffi-test"),
+                    Str::empty(),
+                    Str::new("production"),
                     std::ptr::null(),
                     0,
                     buffer.as_mut_ptr(),

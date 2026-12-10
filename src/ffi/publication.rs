@@ -20,26 +20,26 @@
               values where it was told"
 )]
 
+pub(crate) mod view;
+
 use abi::ffi::{Str, status};
 use abi::operate::publication::{
     Publication as Handle, PublicationHead, TopologyLink as Link, TopologyNode as Node, run_list,
 };
 use abi::operate::{HealthEntry, Measurement};
+use observe::topology::{TopologyLink, TopologyNode};
 use observe::{Publication, RunList};
 
 use crate::Refusal;
-use crate::ffi::rule::{fill, fill_copied};
-use crate::ffi::text::{borrow, scope_text, tell, with_held};
-use crate::wire::{wire_counted, wire_health, wire_kind, wire_origin, wire_pattern, wire_relation};
+use crate::ffi::rule::fill;
+use crate::ffi::text::{scope_text, tell, with_held};
+use view::{link, measurement, node, record};
 
-/// A read publication and its values laid out as the header's, each string
-/// borrowed from `publication`, whose buffers do not move while it lives.
+/// A read publication, whose buffers do not move while it lives: each value
+/// is laid out as the header's when a surface asks for it, every string
+/// borrowed from `publication`, so the handle holds no view of itself.
 pub(crate) struct Read {
     pub(crate) publication: std::sync::Arc<Publication>,
-    records: Vec<HealthEntry>,
-    counts: Vec<Measurement>,
-    pub(crate) nodes: Vec<Node>,
-    links: Vec<Link>,
     /// Its records and tables as one snapshot, made once, on first asking
     /// (`ffi::from_to`).
     snapshot: std::sync::OnceLock<observe::Snapshot>,
@@ -58,79 +58,28 @@ impl Read {
     /// A publication a surface read and keeps, handed across as this
     /// section lends one (section 28.2): nothing is read again.
     pub(crate) fn shared(publication: std::sync::Arc<Publication>) -> Self {
-        let records = publication
-            .records
-            .iter()
-            .map(|record| HealthEntry {
-                scope: borrow(&record.scope),
-                health: wire_health(record.health),
-                severity: record.severity,
-                evidence: borrow(&record.evidence),
-                observed_unix_nanos: record.observed_unix_nanos,
-            })
-            .collect();
-        let counts = publication
-            .counts
-            .iter()
-            .map(|count| Measurement {
-                scope: borrow(&count.scope),
-                counted: wire_counted(count.counted),
-                value: count.value,
-                window_start_unix_nanos: count.window_start_unix_nanos,
-                window_end_unix_nanos: count.window_end_unix_nanos,
-                observed_unix_nanos: count.observed_unix_nanos,
-            })
-            .collect();
-        let (nodes, links) = publication.topology.as_ref().map_or_else(
-            || (Vec::new(), Vec::new()),
-            |topology| {
-                let nodes = topology.nodes.iter().map(|node| Node {
-                    id: borrow(&node.id),
-                    parent: borrow(&node.parent),
-                    label: borrow(&node.label),
-                    kind: wire_kind(node.kind),
-                    scope: borrow(&node.scope),
-                    health: wire_health(node.state),
-                    origin: wire_origin(node.origin),
-                    load: node.load,
-                    activity: node.activity,
-                    evidence: borrow(&node.evidence),
-                    roles: borrow(&node.roles),
-                    place: node
-                        .place
-                        .map_or(-1, |at| i32::try_from(at).unwrap_or(i32::MAX)),
-                    standing: node.standing.map_or(Str::empty(), |at| borrow(at.name())),
-                });
-                let links = topology.links.iter().map(|link| Link {
-                    id: borrow(&link.id),
-                    from: borrow(&link.from),
-                    to: borrow(&link.to),
-                    pattern: wire_pattern(link.pattern),
-                    origin: wire_origin(link.origin),
-                    relation: wire_relation(link.relation),
-                    protocol: borrow(&link.protocol),
-                    health: wire_health(link.state),
-                    volume: link.volume,
-                    rate: link.rate,
-                    latency_ms: link.latency_ms,
-                    progress: link.progress,
-                    attempts: link.attempts,
-                    evidence: borrow(&link.evidence),
-                });
-                (nodes.collect(), links.collect())
-            },
-        );
-
         Self {
             publication,
-            records,
-            counts,
-            nodes,
-            links,
             snapshot: std::sync::OnceLock::new(),
             drawn: std::sync::OnceLock::new(),
             laid: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The topology's nodes, none when it draws none.
+    pub(crate) fn nodes(&self) -> &[TopologyNode] {
+        self.publication
+            .topology
+            .as_ref()
+            .map_or(&[], |topology| topology.nodes.as_slice())
+    }
+
+    /// The topology's links, none when it draws none.
+    fn links(&self) -> &[TopologyLink] {
+        self.publication
+            .topology
+            .as_ref()
+            .map_or(&[], |topology| topology.links.as_slice())
     }
 
     /// The publication as one snapshot, made once.
@@ -138,46 +87,39 @@ impl Read {
         self.snapshot.get_or_init(|| self.publication.snapshot())
     }
 
-    fn head(&self) -> PublicationHead {
+    fn head(&self) -> PublicationHead<'_> {
         let publication = &self.publication;
         let run = publication.run.as_ref();
         let topology = publication.topology.as_ref();
         let naming = publication.naming.as_ref();
         PublicationHead {
-            source: borrow(&publication.source),
-            node: borrow(&publication.node),
+            source: Str::new(&publication.source),
+            node: Str::new(&publication.node),
             has_run: u8::from(run.is_some()),
-            cluster: run.map_or(Str::empty(), |run| borrow(&run.cluster)),
-            stress: run.map_or(Str::empty(), |run| borrow(&run.stress)),
+            cluster: run.map_or(Str::empty(), |run| Str::new(&run.cluster)),
+            stress: run.map_or(Str::empty(), |run| Str::new(&run.stress)),
             has_topology: u8::from(topology.is_some()),
-            topology_source: topology.map_or(Str::empty(), |drawn| borrow(&drawn.source)),
+            topology_source: topology.map_or(Str::empty(), |drawn| Str::new(&drawn.source)),
             topology_observed_unix_nanos: topology.map_or(0, |drawn| drawn.observed_unix_nanos),
-            short_name: naming.map_or(Str::empty(), |named| borrow(&named.short_name)),
-            cluster_file: naming.map_or(Str::empty(), |named| borrow(&named.file)),
+            short_name: naming.map_or(Str::empty(), |named| Str::new(&named.short_name)),
+            cluster_file: naming.map_or(Str::empty(), |named| Str::new(&named.file)),
         }
     }
 }
 
-/// One of a read publication's lists in the header's fill shape;
-/// `XMIP_E_INVALID` for a null handle. Records, counts, nodes and links are
-/// each this call over their own list.
+/// One of a read publication's lists in the header's fill shape, `filled`
+/// writing it; `XMIP_E_INVALID` for a null handle. Records, counts, nodes
+/// and links are each this call over their own list.
 ///
 /// # Safety
-/// `publication` is null or a live handle; `out` has room for `cap`
-/// entries; `out_len` is writable.
-unsafe fn fill_list<T: Copy>(
-    publication: *const Handle,
-    list: impl FnOnce(&Read) -> &[T],
-    out: *mut T,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    let filled = |read: &Read| {
-        // SAFETY: `out` and `out_len` per the contract above.
-        unsafe { fill_copied(list(read), out, cap, out_len) }
+/// `publication` is null or a live handle.
+unsafe fn fill_list(publication: *const Handle, filled: impl FnOnce(&Read)) -> i32 {
+    let listed = |read: &Read| {
+        filled(read);
+        status::OK
     };
     // SAFETY: `publication` is null or a live handle per the contract above.
-    unsafe { with_held(publication, status::INVALID, filled) }
+    unsafe { with_held(publication, status::INVALID, listed) }
 }
 
 /// `observe::Publication::read`, into a handle, or the reader's refusal.
@@ -187,7 +129,7 @@ unsafe fn fill_list<T: Copy>(
 /// `out_len` are writable; `report` has room for `cap` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_read_v1(
-    text: Str,
+    text: Str<'_>,
     out: *mut *mut Handle,
     report: *mut u8,
     cap: usize,
@@ -195,7 +137,7 @@ pub unsafe extern "C" fn xmip_publication_read_v1(
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `text`.
-        let Some(text) = (unsafe { scope_text(&text) }) else {
+        let Some(text) = (unsafe { scope_text(text) }) else {
             return status::MALFORMED;
         };
 
@@ -242,11 +184,13 @@ pub unsafe extern "C" fn xmip_publication_free_v1(publication: *mut Handle) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_head_v1(
     publication: *const Handle,
-    out: *mut PublicationHead,
+    out: *mut PublicationHead<'_>,
 ) -> i32 {
     let headed = |read: &Read| {
-        // SAFETY: `out` is writable per the contract above.
-        unsafe { out.write(read.head()) };
+        // SAFETY: `out` is writable per the contract above; its texts borrow
+        // the handle's publication, which the header lends until the handle
+        // is freed, so `out` is cast to that borrow.
+        unsafe { out.cast::<PublicationHead<'_>>().write(read.head()) };
         status::OK
     };
     // SAFETY: `publication` is a live handle per the contract above.
@@ -263,14 +207,18 @@ pub unsafe extern "C" fn xmip_publication_head_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_records_v1(
     publication: *const Handle,
-    out: *mut HealthEntry,
+    out: *mut HealthEntry<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        fill_list(publication, |read| &read.records, out, cap, out_len)
-    })
+    let filled = |read: &Read| {
+        let records = read.publication.records.iter().map(record);
+        // SAFETY: `out` and `out_len` per the contract above; each entry
+        // borrows the handle's publication, lent until the handle is freed.
+        unsafe { fill(records, out.cast(), cap, out_len) };
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe { fill_list(publication, filled) })
 }
 
 /// The counts, each at its scope.
@@ -280,14 +228,17 @@ pub unsafe extern "C" fn xmip_publication_records_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_counts_v1(
     publication: *const Handle,
-    out: *mut Measurement,
+    out: *mut Measurement<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        fill_list(publication, |read| &read.counts, out, cap, out_len)
-    })
+    let filled = |read: &Read| {
+        let counts = read.publication.counts.iter().map(measurement);
+        // SAFETY: as for the records.
+        unsafe { fill(counts, out.cast(), cap, out_len) };
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe { fill_list(publication, filled) })
 }
 
 /// The topology's nodes; none when it draws none.
@@ -297,14 +248,16 @@ pub unsafe extern "C" fn xmip_publication_counts_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_nodes_v1(
     publication: *const Handle,
-    out: *mut Node,
+    out: *mut Node<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        fill_list(publication, |read| &read.nodes, out, cap, out_len)
-    })
+    let filled = |read: &Read| {
+        // SAFETY: as for the records.
+        unsafe { fill(read.nodes().iter().map(node), out.cast(), cap, out_len) };
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe { fill_list(publication, filled) })
 }
 
 /// The topology's links; none when it draws none.
@@ -314,14 +267,16 @@ pub unsafe extern "C" fn xmip_publication_nodes_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_links_v1(
     publication: *const Handle,
-    out: *mut Link,
+    out: *mut Link<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        fill_list(publication, |read| &read.links, out, cap, out_len)
-    })
+    let filled = |read: &Read| {
+        // SAFETY: as for the records.
+        unsafe { fill(read.links().iter().map(link), out.cast(), cap, out_len) };
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe { fill_list(publication, filled) })
 }
 
 /// One of the run's lists: `XMIP_E_NOT_FOUND` when the publication says
@@ -333,7 +288,7 @@ pub unsafe extern "C" fn xmip_publication_links_v1(
 pub unsafe extern "C" fn xmip_publication_run_v1(
     publication: *const Handle,
     list: u32,
-    out: *mut Str,
+    out: *mut Str<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
@@ -354,7 +309,7 @@ pub unsafe extern "C" fn xmip_publication_run_v1(
 unsafe fn publication_run(
     read: &Read,
     list: u32,
-    out: *mut Str,
+    out: *mut Str<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
@@ -372,16 +327,11 @@ unsafe fn publication_run(
         return status::NOT_FOUND;
     };
 
+    let listed = run.list(which).iter().map(|text| Str::new(text));
     // SAFETY: `out` has room for `cap` strings and `out_len` is writable,
-    // per the contract.
-    unsafe {
-        fill(
-            run.list(which).iter().map(String::as_str),
-            out,
-            cap,
-            out_len,
-        );
-    }
+    // per the contract; each borrows the handle's publication, lent until
+    // the handle is freed, so `out` is cast to that borrow.
+    unsafe { fill(listed, out.cast(), cap, out_len) };
     status::OK
 }
 
@@ -477,7 +427,7 @@ attempts = 2
         // SAFETY: `source` is live; every out is writable.
         let code = unsafe {
             xmip_publication_read_v1(
-                borrow(source),
+                Str::new(source),
                 &raw mut handle,
                 report.as_mut_ptr(),
                 report.len(),

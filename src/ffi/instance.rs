@@ -89,8 +89,8 @@ pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) 
 #[unsafe(no_mangle)]
 #[cfg(feature = "node")]
 pub unsafe extern "C" fn xmip_instances_v1(
-    node: Str,
-    work_process: Str,
+    node: Str<'_>,
+    work_process: Str<'_>,
     most: u32,
     out: *mut u8,
     cap: usize,
@@ -99,7 +99,7 @@ pub unsafe extern "C" fn xmip_instances_v1(
     abi::guarded(status::PANIC, || {
         let strings = [node, work_process];
         // SAFETY: the caller upholds the header's contract on both strings.
-        let Some([node, work_process]) = (unsafe { texts(&strings) }) else {
+        let Some([node, work_process]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let said = instances(node, work_process, most).map(|lists| listed(lists.iter()));
@@ -163,7 +163,6 @@ pub unsafe extern "C" fn xmip_publication_instances_v1(
 #[cfg(all(test, feature = "node"))]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
@@ -182,8 +181,8 @@ mod tests {
         // SAFETY: every pointer is this test's own, alive for the call.
         let code = unsafe {
             xmip_instances_v1(
-                borrow(&node),
-                borrow(""),
+                Str::new(&node),
+                Str::empty(),
                 0,
                 buffer.as_mut_ptr(),
                 buffer.len(),

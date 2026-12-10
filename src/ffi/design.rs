@@ -22,8 +22,8 @@ use crate::ffi::text::answer;
 /// `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_views_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -42,8 +42,8 @@ pub unsafe extern "C" fn xmip_cluster_views_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_filter_structure_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -62,8 +62,8 @@ pub unsafe extern "C" fn xmip_filter_structure_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_filter_text_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -82,8 +82,8 @@ pub unsafe extern "C" fn xmip_filter_text_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_edit_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -98,8 +98,8 @@ pub unsafe extern "C" fn xmip_cluster_edit_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_slices_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -114,8 +114,8 @@ pub unsafe extern "C" fn xmip_cluster_slices_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_signed_slice_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -127,7 +127,6 @@ pub unsafe extern "C" fn xmip_cluster_signed_slice_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use abi::ffi::status;
 
     #[test]
@@ -150,8 +149,8 @@ mod tests {
         // SAFETY: a null buffer of capacity 0 asks for the length only.
         let code = unsafe {
             xmip_filter_structure_v1(
-                borrow(filter),
-                borrow(""),
+                Str::new(filter),
+                Str::empty(),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -163,8 +162,8 @@ mod tests {
         // SAFETY: `buffer` has room for `needed` bytes.
         let code = unsafe {
             xmip_filter_structure_v1(
-                borrow(filter),
-                borrow(""),
+                Str::new(filter),
+                Str::empty(),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut needed,
@@ -178,8 +177,8 @@ mod tests {
         // SAFETY: `refusal` has room for 256 bytes.
         let code = unsafe {
             xmip_filter_structure_v1(
-                borrow("not a filter"),
-                borrow(""),
+                Str::new("not a filter"),
+                Str::empty(),
                 refusal.as_mut_ptr(),
                 refusal.len(),
                 &raw mut needed,
@@ -192,8 +191,8 @@ mod tests {
     /// An export whose answering panics, as a defect in what it forwards
     /// would: shaped as every export of this file is.
     unsafe extern "C" fn panicking(
-        input: Str,
-        argument: Str,
+        input: Str<'_>,
+        argument: Str<'_>,
         out: *mut u8,
         cap: usize,
         out_len: *mut usize,
@@ -216,8 +215,8 @@ mod tests {
         // SAFETY: a null buffer of capacity 0, and a writable length.
         let code = unsafe {
             export(
-                borrow("x"),
-                borrow(""),
+                Str::new("x"),
+                Str::empty(),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,

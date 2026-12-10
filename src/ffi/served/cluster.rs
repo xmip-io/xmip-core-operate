@@ -28,13 +28,13 @@ use runtime::plane::{Board, Published};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operate_post_cluster_v1(
     served: *const ServedHandle,
-    publication: Str,
+    publication: Str<'_>,
 ) -> i32 {
     // SAFETY: the caller's contract is this export's, passed on whole.
     abi::guarded(status::PANIC, || unsafe {
         // The cluster's board, made and handed to the listener at the first
         // post.
-        posted(served, &publication, |serving: &Serving| {
+        posted(served, publication, |serving: &Serving| {
             serving.cluster.get_or_init(|| {
                 let board = Arc::new(Board::default());
                 serving
@@ -67,7 +67,6 @@ mod tests {
     use crate::ffi::served::xmip_operate_serve_v2;
     use crate::ffi::served::xmip_operate_served_address_v1;
     use crate::ffi::served::{xmip_operate_post_v1, xmip_operate_serve_stop_v1};
-    use crate::ffi::text::borrow as text;
     use runtime::fixture::Authority;
     use runtime::plane::served::GATHERS_NO_CLUSTER;
 
@@ -80,14 +79,14 @@ mod tests {
         // SAFETY: every pointer is to live storage of its stated size.
         let code = unsafe {
             xmip_operate_serve_v2(
-                text("127.0.0.1:0"),
-                text(&certificate),
-                text(&key),
-                text(&anchors),
-                text("CN=surface\n"),
-                text(""),
-                text(""),
-                text("plane-cluster-test"),
+                Str::new("127.0.0.1:0"),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchors),
+                Str::new("CN=surface\n"),
+                Str::empty(),
+                Str::empty(),
+                Str::new("plane-cluster-test"),
                 &raw mut served,
                 report.as_mut_ptr(),
                 report.len(),
@@ -118,10 +117,10 @@ mod tests {
         // SAFETY: as above.
         let code = unsafe {
             xmip_remote_open_v1(
-                text(&address),
-                text(&certificate),
-                text(&key),
-                text(&anchors),
+                Str::new(&address),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchors),
                 &raw mut remote,
                 report.as_mut_ptr(),
                 report.len(),
@@ -228,7 +227,7 @@ mod tests {
         let authority = Authority::new();
         let (served, remote) = served_and_opened(&authority);
         // SAFETY: `served` is live.
-        let code = unsafe { xmip_operate_post_cluster_v1(served, text("source = \"one\"\n")) };
+        let code = unsafe { xmip_operate_post_cluster_v1(served, Str::new("source = \"one\"\n")) };
         assert_eq!(code, status::OK);
         assert_eq!(
             cluster(remote),
@@ -239,7 +238,7 @@ mod tests {
         assert_eq!(reached, (status::OK, 1, 1, FOLLOWS_CLUSTER), "{}", said.why);
         let posted = Instant::now();
         // SAFETY: as above.
-        unsafe { xmip_operate_post_cluster_v1(served, text("source = \"two\"\n")) };
+        unsafe { xmip_operate_post_cluster_v1(served, Str::new("source = \"two\"\n")) };
         assert_eq!(waited(remote, FOLLOWS_CLUSTER, said.told).revision, 2);
         assert!(posted.elapsed() < Duration::from_secs(1));
         // The node's own publication is another's to follow.
@@ -259,7 +258,7 @@ mod tests {
         let authority = Authority::new();
         let (served, before) = served_and_opened(&authority);
         // SAFETY: `served` is live.
-        unsafe { xmip_operate_post_v1(served, text("source = \"own\"\n")) };
+        unsafe { xmip_operate_post_v1(served, Str::new("source = \"own\"\n")) };
         // Gathering none: its own, decided by the node's answer, at once.
         let own = waited(before, FOLLOWS_ANSWERED, 0);
         let decided = (own.code, own.reachable, own.follows, own.revision);
@@ -268,7 +267,7 @@ mod tests {
         assert_eq!(other.code, status::STATE, "{}", other.why);
         // Gathering: a handle opened then follows the cluster's.
         // SAFETY: as above.
-        unsafe { xmip_operate_post_cluster_v1(served, text("source = \"gathered\"\n")) };
+        unsafe { xmip_operate_post_cluster_v1(served, Str::new("source = \"gathered\"\n")) };
         let (_, after) = opened(&authority, served);
         let gathered = waited(after, FOLLOWS_ANSWERED, 0);
         let decided = (gathered.code, gathered.follows, gathered.revision);

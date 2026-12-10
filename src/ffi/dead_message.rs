@@ -57,14 +57,14 @@ fn listed<'a>(dead: impl Iterator<Item = &'a DeadMessage>) -> String {
 #[unsafe(no_mangle)]
 #[cfg(feature = "node")]
 pub unsafe extern "C" fn xmip_dead_messages_v1(
-    node: Str,
+    node: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `node`.
-        let Some(node) = (unsafe { scope_text(&node) }) else {
+        let Some(node) = (unsafe { scope_text(node) }) else {
             return status::MALFORMED;
         };
         let within = Scope::new(node);

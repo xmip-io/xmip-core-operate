@@ -26,8 +26,8 @@ use crate::ffi::text::{answer, json_of};
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_authority_v1(
-    act: Str,
-    arguments: Str,
+    act: Str<'_>,
+    arguments: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -55,7 +55,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::ffi::text::borrow;
 
     fn shown(path: &Path) -> String {
         path.display().to_string()
@@ -67,8 +66,8 @@ mod tests {
         // SAFETY: both strings are borrowed for the call and the room is ours.
         let code = unsafe {
             xmip_authority_v1(
-                borrow(act),
-                borrow(arguments),
+                Str::new(act),
+                Str::new(arguments),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,

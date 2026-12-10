@@ -14,7 +14,7 @@ use abi::ffi::{Str, status};
 
 use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{borrow, scope_text, tell, texts};
+use crate::ffi::text::{scope_text, tell, texts};
 use runtime::plane::held;
 use runtime::plane::role::{Role, act_admitted};
 
@@ -23,10 +23,10 @@ use runtime::plane::role::{Role, act_admitted};
 /// # Safety
 /// `word` points at its stated length of readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_security_role_named_v1(word: Str, out: *mut i32) -> i32 {
+pub unsafe extern "C" fn xmip_security_role_named_v1(word: Str<'_>, out: *mut i32) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `word`.
-        let Some(word) = (unsafe { scope_text(&word) }) else {
+        let Some(word) = (unsafe { scope_text(word) }) else {
             return status::MALFORMED;
         };
         // SAFETY: `out` is writable per the contract.
@@ -43,17 +43,17 @@ pub unsafe extern "C" fn xmip_security_role_named_v1(word: Str, out: *mut i32) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_security_role_words_v1(
     role: i32,
-    out_word: *mut Str,
-    out_description: *mut Str,
+    out_word: *mut Str<'_>,
+    out_description: *mut Str<'_>,
 ) -> i32 {
     abi::guarded(status::PANIC, || {
         let Some(role) = Role::from_wire(role) else {
             return status::INVALID;
         };
         // SAFETY: `out_word` is writable per the contract.
-        unsafe { *out_word = borrow(role.word()) };
+        unsafe { *out_word = Str::new(role.word()) };
         // SAFETY: `out_description` is writable per the contract.
-        unsafe { *out_description = borrow(role.describe()) };
+        unsafe { *out_description = Str::new(role.describe()) };
         status::OK
     })
 }
@@ -71,8 +71,8 @@ pub unsafe extern "C" fn xmip_security_role_words_v1(
 pub unsafe extern "C" fn xmip_act_admitted_v1(
     caller: u64,
     role: i32,
-    act: Str,
-    target: Str,
+    act: Str<'_>,
+    target: Str<'_>,
     said: *mut u8,
     cap: usize,
     said_len: *mut usize,
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn xmip_act_admitted_v1(
     abi::guarded(status::PANIC, || {
         let strings = [act, target];
         // SAFETY: the caller upholds the header's contract on every string.
-        let Some([act, target]) = (unsafe { texts(&strings) }) else {
+        let Some([act, target]) = (unsafe { texts(strings) }) else {
             return status::MALFORMED;
         };
         let Some(role) = Role::from_wire(role) else {
@@ -188,7 +188,6 @@ pub unsafe extern "C" fn xmip_caller_process_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow as text;
 
     fn asked(caller: u64, role: i32) -> (i32, String) {
         let mut said = vec![0u8; 512];
@@ -198,8 +197,8 @@ mod tests {
             xmip_act_admitted_v1(
                 caller,
                 role,
-                text("pause"),
-                text("x"),
+                Str::new("pause"),
+                Str::new("x"),
                 said.as_mut_ptr(),
                 said.len(),
                 &raw mut length,
@@ -280,10 +279,10 @@ mod tests {
     fn a_word_names_its_role_and_a_role_its_words() {
         let mut role = -1;
         // SAFETY: `role` is writable.
-        let named = unsafe { xmip_security_role_named_v1(text("Operator"), &raw mut role) };
+        let named = unsafe { xmip_security_role_named_v1(Str::new("Operator"), &raw mut role) };
         assert_eq!(named, status::OK);
         assert_eq!(role, 1);
-        let (mut word, mut described) = (text(""), text(""));
+        let (mut word, mut described) = (Str::empty(), Str::empty());
         // SAFETY: both are writable.
         let code = unsafe { xmip_security_role_words_v1(2, &raw mut word, &raw mut described) };
         assert_eq!(code, status::OK);

@@ -27,10 +27,10 @@ use runtime::start::validate;
 /// # Safety
 /// `path` must point at `path.len` readable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_start_v1(path: Str) -> i32 {
+pub unsafe extern "C" fn xmip_start_v1(path: Str<'_>) -> i32 {
     abi::guarded(status::PANIC, || {
         // SAFETY: `path` points at its stated length, per the contract.
-        let Some(text) = (unsafe { scope_text(&path) }) else {
+        let Some(text) = (unsafe { scope_text(path) }) else {
             return status::MALFORMED;
         };
 
@@ -55,7 +55,7 @@ pub unsafe extern "C" fn xmip_start_v1(path: Str) -> i32 {
 /// has room for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_validate_v1(
-    configuration: Str,
+    configuration: Str<'_>,
     report: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn xmip_validate_v1(
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on
         // `configuration`: its bytes are the caller's, alive for the call.
-        let Some(text) = (unsafe { scope_text(&configuration) }) else {
+        let Some(text) = (unsafe { scope_text(configuration) }) else {
             return status::MALFORMED;
         };
 
@@ -84,7 +84,6 @@ pub unsafe extern "C" fn xmip_validate_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn both_exports_have_the_shape_the_binding_declares() {
@@ -104,7 +103,7 @@ mod tests {
              [send_locations.settings]\nnamed = \"{{message}}.edi\"\n",
             cluster.name
         );
-        let given = borrow(&configuration);
+        let given = Str::new(&configuration);
         let mut report = vec![0u8; 4096];
         let mut needed = 0usize;
 

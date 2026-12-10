@@ -48,22 +48,22 @@ fn built() -> *mut Handle {
     let (received, sent) = (received(), sent());
     let records = [
         HealthEntry {
-            scope: borrow(&received),
+            scope: Str::new(&received),
             health: health::FINE,
             severity: 0,
-            evidence: borrow(""),
+            evidence: Str::empty(),
             observed_unix_nanos: 5,
         },
         HealthEntry {
-            scope: borrow(&sent),
+            scope: Str::new(&sent),
             health: health::HOLDING,
             severity: 70,
-            evidence: borrow("disk full"),
+            evidence: Str::new("disk full"),
             observed_unix_nanos: 6,
         },
     ];
     let counts = [Measurement {
-        scope: borrow(&received),
+        scope: Str::new(&received),
         counted: counted::MESSAGES,
         value: 3,
         window_start_unix_nanos: 1,
@@ -79,7 +79,7 @@ fn built() -> *mut Handle {
             counts.as_ptr(),
             1,
             4,
-            borrow("t"),
+            Str::new("t"),
             &raw mut index,
         )
     };
@@ -91,10 +91,11 @@ fn built() -> *mut Handle {
 fn a_built_index_answers_a_scope_by_its_records_places() {
     let index = built();
     let at = node();
-    let mut node = core::mem::MaybeUninit::<ScopePlaced>::uninit();
+    let mut node = core::mem::MaybeUninit::<ScopePlaced<'_>>::uninit();
     // SAFETY: a live handle; `node` is writable.
-    let code =
-        unsafe { xmip_scope_index_placed_v1(index, borrow(&format!("{at}/")), node.as_mut_ptr()) };
+    let code = unsafe {
+        xmip_scope_index_placed_v1(index, Str::new(&format!("{at}/")), node.as_mut_ptr())
+    };
     assert_eq!(code, status::OK);
     // SAFETY: OK wrote it.
     let node = unsafe { node.assume_init() };
@@ -114,13 +115,13 @@ fn a_built_index_answers_a_scope_by_its_records_places() {
         (header::figure::MESSAGES, 3)
     );
 
-    let mut children = [core::mem::MaybeUninit::<ScopePlaced>::uninit(); 4];
+    let mut children = [core::mem::MaybeUninit::<ScopePlaced<'_>>::uninit(); 4];
     let mut count = 0;
     // SAFETY: a live handle; room for four entries.
     let code = unsafe {
         xmip_scope_index_children_v1(
             index,
-            borrow(&at),
+            Str::new(&at),
             children[0].as_mut_ptr(),
             4,
             &raw mut count,
@@ -135,13 +136,13 @@ fn a_built_index_answers_a_scope_by_its_records_places() {
 
     let test = configure::fixture::test_cluster();
     let absent = format!("{}/node/{}", test.scope(), test.absent());
-    let mut unplaced = core::mem::MaybeUninit::<ScopePlaced>::uninit();
+    let mut unplaced = core::mem::MaybeUninit::<ScopePlaced<'_>>::uninit();
     // SAFETY: as above.
     let missing =
-        unsafe { xmip_scope_index_placed_v1(index, borrow(&absent), unplaced.as_mut_ptr()) };
+        unsafe { xmip_scope_index_placed_v1(index, Str::new(&absent), unplaced.as_mut_ptr()) };
     assert_eq!(missing, status::NOT_FOUND);
 
-    let mut facts = core::mem::MaybeUninit::<ScopeIndexFacts>::uninit();
+    let mut facts = core::mem::MaybeUninit::<ScopeIndexFacts<'_>>::uninit();
     // SAFETY: a live handle; `facts` is writable.
     let told = unsafe { xmip_scope_index_facts_v1(index, facts.as_mut_ptr()) };
     assert_eq!(told, status::OK);
@@ -174,7 +175,7 @@ fn an_index_lists_labels_measures_and_selects() {
         xmip_scope_index_list_v1(
             index,
             list::STAGE_SCOPES,
-            borrow("send"),
+            Str::new("send"),
             listed.as_mut_ptr(),
             4,
             &raw mut count,
@@ -188,7 +189,7 @@ fn an_index_lists_labels_measures_and_selects() {
         xmip_scope_index_list_v1(
             index,
             list::MATCHING,
-            borrow(&pattern),
+            Str::new(&pattern),
             listed.as_mut_ptr(),
             4,
             &raw mut count,
@@ -199,24 +200,24 @@ fn an_index_lists_labels_measures_and_selects() {
     let stage = format!("{at}/send");
     let mut label = Str::empty();
     // SAFETY: a live handle; `label` is writable.
-    let labelled = unsafe { xmip_scope_index_label_v1(index, borrow(&stage), &raw mut label) };
+    let labelled = unsafe { xmip_scope_index_label_v1(index, Str::new(&stage), &raw mut label) };
     assert_eq!(labelled, status::OK);
     assert_eq!(text(label), "Send");
 
     let mut place = 0;
     // SAFETY: as above.
     let worst =
-        unsafe { xmip_scope_index_worst_at_stage_v1(index, borrow("send"), &raw mut place) };
+        unsafe { xmip_scope_index_worst_at_stage_v1(index, Str::new("send"), &raw mut place) };
     assert_eq!(worst, status::OK);
     assert_eq!(place, 1);
 
     let received = received();
-    let mut measured = core::mem::MaybeUninit::<Measurement>::uninit();
+    let mut measured = core::mem::MaybeUninit::<Measurement<'_>>::uninit();
     // SAFETY: as above.
     let code = unsafe {
         xmip_scope_index_measure_v1(
             index,
-            borrow(&received),
+            Str::new(&received),
             counted::MESSAGES,
             100,
             measured.as_mut_ptr(),
@@ -234,8 +235,8 @@ fn an_index_lists_labels_measures_and_selects() {
     let refused = unsafe {
         xmip_scope_index_select_v1(
             index,
-            borrow(&nothing),
-            borrow("SRC"),
+            Str::new(&nothing),
+            Str::new("SRC"),
             out.as_mut_ptr(),
             out.len(),
             &raw mut len,
@@ -277,7 +278,7 @@ fn an_index_of_a_publication_keeps_the_order_its_records_are_handed_out() {
     // SAFETY: the text is borrowed for the call; `read` and `len` writable.
     let code = unsafe {
         xmip_publication_read_v1(
-            borrow(&published),
+            Str::new(&published),
             &raw mut read,
             core::ptr::null_mut(),
             0,
@@ -287,7 +288,7 @@ fn an_index_of_a_publication_keeps_the_order_its_records_are_handed_out() {
     assert_eq!(code, status::OK);
     // SAFETY: a live publication; `index` is writable.
     let indexed =
-        unsafe { xmip_scope_index_of_publication_v1(read, 2, borrow("p"), &raw mut index) };
+        unsafe { xmip_scope_index_of_publication_v1(read, 2, Str::new("p"), &raw mut index) };
     assert_eq!(indexed, status::OK);
     // SAFETY: freed once; the index holds what it needs.
     unsafe { xmip_publication_free_v1(read) };
@@ -314,7 +315,7 @@ fn a_scope_s_relatives_and_figures_summed_are_the_tree_s() {
         // SAFETY: room for 256 bytes.
         let code = unsafe {
             xmip_scope_relative_v1(
-                borrow(scope),
+                Str::new(scope),
                 which,
                 out.as_mut_ptr(),
                 out.len(),

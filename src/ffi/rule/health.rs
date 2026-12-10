@@ -14,7 +14,7 @@ use abi::ffi::{Str, status};
 use abi::operate::HealthEntry;
 use observe::{Counted, Health, Standing};
 
-use crate::ffi::text::{borrow, items, scope_text};
+use crate::ffi::text::{items, scope_text};
 use crate::surface::english;
 use crate::wire::{from_wire_counted, from_wire_health, wire_counted, wire_health};
 
@@ -23,14 +23,14 @@ use crate::wire::{from_wire_counted, from_wire_health, wire_counted, wire_health
 ///
 /// # Safety
 /// `out` is writable.
-unsafe fn health_text(value: i32, text: fn(Health) -> &'static str, out: *mut Str) -> i32 {
+unsafe fn health_text(value: i32, text: fn(Health) -> &'static str, out: *mut Str<'static>) -> i32 {
     abi::guarded(status::PANIC, || {
         let Some(health) = from_wire_health(value) else {
             return status::INVALID;
         };
 
         // SAFETY: `out` is writable per the contract.
-        unsafe { out.write(borrow(text(health))) };
+        unsafe { out.write(Str::new(text(health))) };
         status::OK
     })
 }
@@ -40,7 +40,7 @@ unsafe fn health_text(value: i32, text: fn(Health) -> &'static str, out: *mut St
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_health_word_v1(health: i32, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_health_word_v1(health: i32, out: *mut Str<'static>) -> i32 {
     // SAFETY: per the contract above.
     unsafe { health_text(health, Health::word, out) }
 }
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn xmip_health_word_v1(health: i32, out: *mut Str) -> i32 
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_health_color_v1(health: i32, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_health_color_v1(health: i32, out: *mut Str<'static>) -> i32 {
     // SAFETY: per the contract above.
     unsafe { health_text(health, Health::color, out) }
 }
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn xmip_health_color_v1(health: i32, out: *mut Str) -> i32
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_health_meaning_v1(health: i32, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_health_meaning_v1(health: i32, out: *mut Str<'static>) -> i32 {
     // SAFETY: per the contract above.
     unsafe { health_text(health, Health::meaning, out) }
 }
@@ -71,15 +71,15 @@ pub unsafe extern "C" fn xmip_health_meaning_v1(health: i32, out: *mut Str) -> i
 /// # Safety
 /// `word` points at its stated length of readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_health_named_v1(word: Str, out: *mut i32) -> i32 {
+pub unsafe extern "C" fn xmip_health_named_v1(word: Str<'_>, out: *mut i32) -> i32 {
     // SAFETY: the caller's contract is this export's, passed on whole.
     abi::guarded(status::PANIC, || unsafe { health_named(word, out) })
 }
 
 /// [`xmip_health_named_v1`] within its guard.
-unsafe fn health_named(word: Str, out: *mut i32) -> i32 {
+unsafe fn health_named(word: Str<'_>, out: *mut i32) -> i32 {
     // SAFETY: the caller upholds the header's contract on `word`.
-    let Some(word) = (unsafe { scope_text(&word) }) else {
+    let Some(word) = (unsafe { scope_text(word) }) else {
         return status::MALFORMED;
     };
     let Some(health) = Health::named(word) else {
@@ -113,14 +113,18 @@ pub unsafe extern "C" fn xmip_health_rolled_v1(health: i32, out: *mut i32) -> i3
 ///
 /// # Safety
 /// `out` is writable.
-unsafe fn counted_text(value: i32, text: fn(Counted) -> &'static str, out: *mut Str) -> i32 {
+unsafe fn counted_text(
+    value: i32,
+    text: fn(Counted) -> &'static str,
+    out: *mut Str<'static>,
+) -> i32 {
     abi::guarded(status::PANIC, || {
         let Some(counted) = from_wire_counted(value) else {
             return status::INVALID;
         };
 
         // SAFETY: `out` is writable per the contract.
-        unsafe { out.write(borrow(text(counted))) };
+        unsafe { out.write(Str::new(text(counted))) };
         status::OK
     })
 }
@@ -130,7 +134,7 @@ unsafe fn counted_text(value: i32, text: fn(Counted) -> &'static str, out: *mut 
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_counted_word_v1(counted: i32, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_counted_word_v1(counted: i32, out: *mut Str<'static>) -> i32 {
     // SAFETY: per the contract above.
     unsafe { counted_text(counted, Counted::word, out) }
 }
@@ -142,7 +146,7 @@ pub unsafe extern "C" fn xmip_counted_word_v1(counted: i32, out: *mut Str) -> i3
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_counted_meaning_v1(counted: i32, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_counted_meaning_v1(counted: i32, out: *mut Str<'static>) -> i32 {
     // SAFETY: per the contract above.
     unsafe { counted_text(counted, english::meaning, out) }
 }
@@ -152,15 +156,15 @@ pub unsafe extern "C" fn xmip_counted_meaning_v1(counted: i32, out: *mut Str) ->
 /// # Safety
 /// `stage` points at its stated length of readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_stage_counted_v1(stage: Str, out: *mut i32) -> i32 {
+pub unsafe extern "C" fn xmip_stage_counted_v1(stage: Str<'_>, out: *mut i32) -> i32 {
     // SAFETY: the caller's contract is this export's, passed on whole.
     abi::guarded(status::PANIC, || unsafe { stage_counted(stage, out) })
 }
 
 /// [`xmip_stage_counted_v1`] within its guard.
-unsafe fn stage_counted(stage: Str, out: *mut i32) -> i32 {
+unsafe fn stage_counted(stage: Str<'_>, out: *mut i32) -> i32 {
     // SAFETY: the caller upholds the header's contract on `stage`.
-    let Some(word) = (unsafe { scope_text(&stage) }) else {
+    let Some(word) = (unsafe { scope_text(stage) }) else {
         return status::MALFORMED;
     };
     let Some(stage) = ::node::Stage::named(word) else {
@@ -180,7 +184,7 @@ unsafe fn stage_counted(stage: Str, out: *mut i32) -> i32 {
 /// length of readable bytes; `out_order` has room for `len` indices.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_health_order_v1(
-    entries: *const HealthEntry,
+    entries: *const HealthEntry<'_>,
     len: usize,
     out_order: *mut usize,
 ) -> i32 {
@@ -191,7 +195,7 @@ pub unsafe extern "C" fn xmip_health_order_v1(
 }
 
 /// [`xmip_health_order_v1`] within its guard.
-unsafe fn health_order(entries: *const HealthEntry, len: usize, out_order: *mut usize) -> i32 {
+unsafe fn health_order(entries: *const HealthEntry<'_>, len: usize, out_order: *mut usize) -> i32 {
     if len == 0 {
         return status::OK;
     }
@@ -208,7 +212,7 @@ unsafe fn health_order(entries: *const HealthEntry, len: usize, out_order: *mut 
             return status::INVALID;
         };
         // SAFETY: the caller upholds the header's contract on each scope.
-        let Some(scope) = (unsafe { scope_text(&entry.scope) }) else {
+        let Some(scope) = (unsafe { scope_text(entry.scope) }) else {
             return status::MALFORMED;
         };
 
@@ -233,9 +237,9 @@ mod tests {
 
     use crate::ffi::text::lent as text;
 
-    fn entry(health: i32, severity: u8, scope: &str) -> HealthEntry {
+    fn entry(health: i32, severity: u8, scope: &str) -> HealthEntry<'_> {
         HealthEntry {
-            scope: borrow(scope),
+            scope: Str::new(scope),
             health,
             severity,
             evidence: Str::empty(),
@@ -305,14 +309,14 @@ mod tests {
         for stage in ::node::Stage::ALL {
             let mut out = -1;
             // SAFETY: the word is static; `out` is writable.
-            let code = unsafe { xmip_stage_counted_v1(borrow(stage.name()), &raw mut out) };
+            let code = unsafe { xmip_stage_counted_v1(Str::new(stage.name()), &raw mut out) };
 
             assert_eq!(code, status::OK);
             assert_eq!(out, wire_counted(Counted::at(stage)));
         }
         let mut out = -1;
         // SAFETY: as above.
-        let unknown = unsafe { xmip_stage_counted_v1(borrow("capability"), &raw mut out) };
+        let unknown = unsafe { xmip_stage_counted_v1(Str::new("capability"), &raw mut out) };
         assert_eq!(unknown, status::NOT_FOUND);
     }
 
@@ -375,7 +379,7 @@ mod tests {
         let meant = unsafe { xmip_health_meaning_v1(7, &raw mut out) };
         assert_eq!([worded, colored, meant], [status::INVALID; 3]);
         // SAFETY: the word is static; `back` is writable.
-        let named = unsafe { xmip_health_named_v1(borrow("Fine"), &raw mut back) };
+        let named = unsafe { xmip_health_named_v1(Str::new("Fine"), &raw mut back) };
         assert_eq!(named, status::NOT_FOUND);
     }
 }

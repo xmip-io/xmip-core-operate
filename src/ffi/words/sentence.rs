@@ -25,13 +25,13 @@ use crate::surface::pressure_figures::PressureFigures;
 ///
 /// # Safety
 /// `strings` is null with `len` zero, or points at `len` readable strings.
-unsafe fn texts(strings: *const Str, len: usize) -> Option<Vec<String>> {
+unsafe fn texts(strings: *const Str<'_>, len: usize) -> Option<Vec<String>> {
     // SAFETY: per the contract above.
     let strings = unsafe { items(&strings, len) };
     strings
         .iter()
         // SAFETY: each string points at its stated length of readable bytes.
-        .map(|text| unsafe { scope_text(text) }.map(str::to_string))
+        .map(|text| unsafe { scope_text(*text) }.map(str::to_string))
         .collect()
 }
 
@@ -54,8 +54,8 @@ unsafe fn written(said: &str, out: *mut u8, cap: usize, out_len: *mut usize) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_sentence_v1(
     which: i32,
-    scope: Str,
-    source: Str,
+    scope: Str<'_>,
+    source: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn xmip_sentence_v1(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_act_said_v1(
     which: i32,
-    result: Str,
+    result: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -231,7 +231,7 @@ unsafe fn given(has: *const u8, values: *const u64, figures: &mut [Option<u64>])
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_text_v1(
     which: i32,
-    value: Str,
+    value: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -263,8 +263,8 @@ pub unsafe extern "C" fn xmip_text_v1(
 /// room for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_who_v1(
-    stated: Str,
-    user: Str,
+    stated: Str<'_>,
+    user: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -286,9 +286,9 @@ pub unsafe extern "C" fn xmip_who_v1(
 /// `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_validated_v1(
-    path: Str,
+    path: Str<'_>,
     code: i32,
-    problems: *const Str,
+    problems: *const Str<'_>,
     problems_len: usize,
     out: *mut u8,
     cap: usize,
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn xmip_validated_v1(
             return status::INVALID;
         }
         // SAFETY: the caller upholds the header's contract on `path`.
-        let path = unsafe { scope_text(&path) };
+        let path = unsafe { scope_text(path) };
         // SAFETY: and on every string `problems` holds.
         let problems = unsafe { texts(problems, problems_len) };
         let (Some(path), Some(problems)) = (path, problems) else {

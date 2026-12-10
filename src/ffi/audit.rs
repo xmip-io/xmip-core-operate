@@ -75,13 +75,13 @@ pub(crate) fn program(program: &str, stated: Option<&Path>) -> ProgramAudit {
 /// `said` has room for `said_cap` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_audit_v1(
-    program: Str,
-    directory: Str,
-    action: Str,
+    program: Str<'_>,
+    directory: Str<'_>,
+    action: Str<'_>,
     phase: i32,
     severity: i32,
-    message: Str,
-    properties: *const Str,
+    message: Str<'_>,
+    properties: *const Str<'_>,
     properties_len: usize,
     out_kept: *mut i32,
     said: *mut u8,
@@ -110,13 +110,13 @@ pub unsafe extern "C" fn xmip_audit_v1(
 /// [`xmip_audit_v1`] within its guard.
 #[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
 unsafe fn audited(
-    program: Str,
-    directory: Str,
-    action: Str,
+    program: Str<'_>,
+    directory: Str<'_>,
+    action: Str<'_>,
     phase: i32,
     severity: i32,
-    message: Str,
-    properties: *const Str,
+    message: Str<'_>,
+    properties: *const Str<'_>,
     properties_len: usize,
     out_kept: *mut i32,
     said: *mut u8,
@@ -137,7 +137,7 @@ unsafe fn audited(
 
     let strings = [program, directory, action, message];
     // SAFETY: the caller upholds the header's contract on every string.
-    let Some([program, directory, action, message]) = (unsafe { texts(&strings) }) else {
+    let Some([program, directory, action, message]) = (unsafe { texts(strings) }) else {
         return status::MALFORMED;
     };
 
@@ -186,8 +186,8 @@ unsafe fn audited(
 /// writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_audit_read_v1(
-    directory: Str,
-    query: *const Str,
+    directory: Str<'_>,
+    query: *const Str<'_>,
     query_len: usize,
     out: *mut u8,
     cap: usize,
@@ -201,8 +201,8 @@ pub unsafe extern "C" fn xmip_audit_read_v1(
 
 /// [`xmip_audit_read_v1`] within its guard.
 unsafe fn audit_read(
-    directory: Str,
-    query: *const Str,
+    directory: Str<'_>,
+    query: *const Str<'_>,
     query_len: usize,
     out: *mut u8,
     cap: usize,
@@ -214,7 +214,7 @@ unsafe fn audit_read(
         ))
     } else {
         // SAFETY: the caller upholds the header's contract on `directory`.
-        let directory = unsafe { scope_text(&directory) };
+        let directory = unsafe { scope_text(directory) };
         // SAFETY: the caller upholds the header's contract on every string
         // of `query`.
         let query = unsafe { pairs::<Vec<(String, String)>>(query, query_len) };
@@ -308,7 +308,7 @@ fn group(group: &AuditGroup) -> Value {
 /// # Safety
 /// `properties` holds `len` readable strings, or `len` is 0.
 pub(crate) unsafe fn pairs<Kept: FromIterator<(String, String)>>(
-    properties: *const Str,
+    properties: *const Str<'_>,
     len: usize,
 ) -> Option<Kept> {
     // SAFETY: per the contract above.
@@ -320,7 +320,7 @@ pub(crate) unsafe fn pairs<Kept: FromIterator<(String, String)>>(
         .iter()
         .map(|pair| {
             // SAFETY: each string points at its stated length of readable bytes.
-            let [key, value] = unsafe { texts(pair) }?;
+            let [key, value] = unsafe { texts(*pair) }?;
             Some((key.to_string(), value.to_string()))
         })
         .collect()
@@ -329,11 +329,10 @@ pub(crate) unsafe fn pairs<Kept: FromIterator<(String, String)>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use abi::operate::audit::{phase, severity};
     use std::fs;
 
-    fn call(directory: &str, phase: i32, properties: &[Str]) -> (i32, i32, String) {
+    fn call(directory: &str, phase: i32, properties: &[Str<'_>]) -> (i32, i32, String) {
         let mut kept = -1;
         let mut said = [0u8; 1024];
         let mut said_len = 0usize;
@@ -341,12 +340,12 @@ mod tests {
         // SAFETY: every pointer is to a live local of the stated size.
         let code = unsafe {
             xmip_audit_v1(
-                borrow("xmip-core-runtime tests"),
-                borrow(directory),
-                borrow("probe"),
+                Str::new("xmip-core-runtime tests"),
+                Str::new(directory),
+                Str::new("probe"),
                 phase,
                 severity::INFORMATION,
-                borrow("written by the runtime's own test"),
+                Str::new("written by the runtime's own test"),
                 properties.as_ptr(),
                 properties.len(),
                 &raw mut kept,
@@ -367,14 +366,14 @@ mod tests {
     }
 
     fn read(directory: &str, query: &[&str]) -> (i32, String) {
-        let query: Vec<Str> = query.iter().map(|text| borrow(text)).collect();
+        let query: Vec<Str<'_>> = query.iter().map(|text| Str::new(text)).collect();
         let mut out = vec![0u8; 64 * 1024];
         let mut length = 0usize;
 
         // SAFETY: every string is alive for the call; the buffer has room.
         let code = unsafe {
             xmip_audit_read_v1(
-                borrow(directory),
+                Str::new(directory),
                 query.as_ptr(),
                 query.len(),
                 out.as_mut_ptr(),
@@ -389,7 +388,7 @@ mod tests {
     fn a_record_written_across_the_boundary_is_read_back_across_it() {
         let directory = file::temporary::Folder::new("operate-audit-read");
         let place = directory.to_string_lossy().into_owned();
-        let pair = [borrow("url"), borrow("http://127.0.0.1:5087")];
+        let pair = [Str::new("url"), Str::new("http://127.0.0.1:5087")];
         assert_eq!(call(&place, phase::FAILURE, &pair).0, status::OK);
 
         let (code, text) = read(&place, &["severity", "Information", "sort", "program"]);
@@ -458,7 +457,7 @@ mod tests {
     #[test]
     fn a_record_reaches_the_directory_the_caller_was_told() {
         let directory = file::temporary::Folder::new("operate-audit");
-        let pair = [borrow("url"), borrow("http://127.0.0.1:5087")];
+        let pair = [Str::new("url"), Str::new("http://127.0.0.1:5087")];
 
         let (code, kept_as, said) = call(&directory.to_string_lossy(), phase::BEGIN, &pair);
 
@@ -480,6 +479,9 @@ mod tests {
     #[test]
     fn a_phase_the_header_does_not_define_or_an_odd_list_is_invalid() {
         assert_eq!(call("", 9, &[]).0, status::INVALID);
-        assert_eq!(call("", phase::BEGIN, &[borrow("key")]).0, status::INVALID);
+        assert_eq!(
+            call("", phase::BEGIN, &[Str::new("key")]).0,
+            status::INVALID
+        );
     }
 }

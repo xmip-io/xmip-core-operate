@@ -28,7 +28,7 @@ use runtime::catalogue;
 /// for `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_technology_catalogue_v1(
-    technology: Str,
+    technology: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -36,7 +36,7 @@ pub unsafe extern "C" fn xmip_technology_catalogue_v1(
     abi::guarded(status::PANIC, || {
         // SAFETY: the caller upholds the header's contract on `technology`:
         // its bytes are the caller's, alive for the call, and not freed here.
-        let Some(technology) = (unsafe { scope_text(&technology) }) else {
+        let Some(technology) = (unsafe { scope_text(technology) }) else {
             return status::MALFORMED;
         };
 
@@ -51,7 +51,6 @@ pub unsafe extern "C" fn xmip_technology_catalogue_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn the_export_has_the_shape_the_binding_declares() {
@@ -71,7 +70,7 @@ mod tests {
         // SAFETY: `refusal` has room for 256 bytes.
         let code = unsafe {
             xmip_technology_catalogue_v1(
-                borrow(name),
+                Str::new(name),
                 refusal.as_mut_ptr(),
                 refusal.len(),
                 &raw mut needed,
@@ -83,10 +82,7 @@ mod tests {
 
     /// The whole catalogue as a surface asks it: its length, then itself.
     fn whole() -> Vec<u8> {
-        let every = Str {
-            ptr: std::ptr::null(),
-            len: 0,
-        };
+        let every = Str::empty();
         let mut needed = 0usize;
         // SAFETY: a null buffer of capacity 0 asks for the length only.
         let code = unsafe {

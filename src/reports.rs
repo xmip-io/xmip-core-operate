@@ -71,30 +71,27 @@ const QUICK: [Listed; 6] = [
 ];
 
 /// Xmip's own Reports a Quest probes for after the Regulation and the
-/// Firewall & Proxy Reports, in the order the list shows them: none built
-/// yet.
-/// Security takes in each identity context and the isolation rules
-/// evaluated on it (ADR-0022 clause 5); Resilience what Redundancy and Fail
-/// Over were named for; the Dependency Quest every gap per integration
-/// (ADR-0072, amendment 2026-11-11), what Sanity was named for.
+/// Firewall & Proxy Reports, in the order the list shows them: the three
+/// reading a cluster's file whole (ADR-0072, amendment 2026-12-09),
+/// Security, taking in each identity context and the isolation rules
+/// evaluated on it (ADR-0022 clause 5), Resilience, what Redundancy and
+/// Fail Over were named for, and Dependency, every gap per integration
+/// (amendment 2026-11-11), what Sanity was named for.
 const QUESTS: [Listed; 3] = [
     Listed {
-        name: "Security",
-        covers: "Every identity context, its class and where it runs, and every isolation \
-                 rule evaluated on it with its result.",
-        data: Data::Quest(None),
+        name: report_security::NAME,
+        covers: report_security::COVERS,
+        data: Data::Quest(Some(&report_security::REPORT)),
     },
     Listed {
-        name: "Resilience",
-        covers: "Every single point of failure, each standby's lag behind its primary, and \
-                 what a failover would lose.",
-        data: Data::Quest(None),
+        name: report_resilience::NAME,
+        covers: report_resilience::COVERS,
+        data: Data::Quest(Some(&report_resilience::REPORT)),
     },
     Listed {
-        name: "Dependency",
-        covers: "How each integration is connected within Xmip, and every gap in it with the \
-                 action that closes it.",
-        data: Data::Quest(None),
+        name: report_application_dependency::NAME,
+        covers: report_application_dependency::COVERS,
+        data: Data::Quest(Some(&report_application_dependency::REPORT)),
     },
 ];
 

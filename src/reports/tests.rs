@@ -32,7 +32,7 @@ fn xmips_own_list_holds_every_report_quick_first() {
 }
 
 #[test]
-fn every_quest_but_the_regulation_and_the_firewall_and_proxy_is_not_yet_available() {
+fn every_report_is_available() {
     let own = own();
     let named = |name: &str| {
         own.iter()
@@ -44,7 +44,7 @@ fn every_quest_but_the_regulation_and_the_firewall_and_proxy_is_not_yet_availabl
         .filter(|held| !held.data().available())
         .map(|held| held.name())
         .collect();
-    assert_eq!(unavailable, ["Security", "Resilience", "Dependency"]);
+    assert!(unavailable.is_empty(), "{unavailable:?} are not available");
     for (name, reader) in [
         ("Audit", audit::AUDIT_READ_ENTRYPOINT),
         (
@@ -68,7 +68,15 @@ fn every_quest_but_the_regulation_and_the_firewall_and_proxy_is_not_yet_availabl
             "{read} is read by section 25 itself"
         );
     }
-    for probed in ["Regulation", "Firewall & Proxy"] {
+    // The Security, Resilience and Dependency Reports read a cluster's file
+    // whole, each a module of its own (ADR-0072, amendment 2026-12-09).
+    for probed in [
+        "Regulation",
+        "Firewall & Proxy",
+        "Security",
+        "Resilience",
+        "Dependency",
+    ] {
         assert!(
             matches!(named(probed).data(), Data::Quest(Some(_))),
             "{probed} is probed by its Quest"

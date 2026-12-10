@@ -91,6 +91,8 @@ pub fn read(directory: Option<&Path>, query: &[(String, String)]) -> Result<Audi
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
@@ -105,6 +107,6 @@ mod tests {
         assert!(!read.columns.is_empty() && !read.severities.is_empty());
 
         let refused = super::read(Some(&nowhere), &[("color".to_string(), "red".to_string())]);
-        assert!(matches!(refused, Err(Unread::Refused(said)) if said.starts_with("REFUSED")));
+        assert_matches!(refused, Err(Unread::Refused(said)) if said.starts_with("REFUSED"));
     }
 }

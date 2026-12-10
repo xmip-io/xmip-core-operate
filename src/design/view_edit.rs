@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
+use crate::Refusal;
 use crate::design::edit::{ApplicationEdit, apply_to};
 use crate::design::field::NAMED_BY;
 use crate::design::reference_edit;
@@ -107,10 +108,10 @@ pub struct Given {
 /// A sentence: the file does not read, the edit names what is not there or
 /// adds what is, a value is not TOML, or the result would not read where
 /// the file did.
-pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, String> {
+pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, Refusal> {
     let mut text = source
         .parse::<DocumentMut>()
-        .map_err(|error| format!("{}: {error}", configure::PARSE_FAILED))?;
+        .map_err(|error| Refusal::Malformed(format!("{}: {error}", configure::PARSE_FAILED)))?;
     let root = text.as_table_mut();
 
     match edit {
@@ -122,9 +123,9 @@ pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, String> {
         ClusterEdit::Remove { section, key } => {
             let (last, path) = key.split_last().ok_or("a value is named by its key")?;
             let table = walk(walk(root, section, false)?, path, false)?;
-            table
-                .remove(last)
-                .ok_or_else(|| format!("there is no {} to remove", key.join(".")))?;
+            table.remove(last).ok_or_else(|| {
+                Refusal::NotFound(format!("there is no {} to remove", key.join(".")))
+            })?;
         }
         ClusterEdit::AddEntry {
             section,
@@ -173,12 +174,12 @@ pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, String> {
         }
         ClusterEdit::AddNode { name } => {
             if name.trim().is_empty() {
-                return Err("a node requires a name".to_string());
+                return Err("a node requires a name".into());
             }
             let nodes = walk(root, &[NODES.to_string()], true)?;
             nodes.set_implicit(true);
             if nodes.contains_key(name) {
-                return Err(format!("the cluster already declares [nodes.{name}]"));
+                return Err(format!("the cluster already declares [nodes.{name}]").into());
             }
             nodes.insert(name, Item::Table(Table::new()));
         }
@@ -186,10 +187,14 @@ pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, String> {
             let document = sections(source)
                 .into_iter()
                 .find(|held| held.name() == application)
-                .ok_or_else(|| format!("[[{SECTIONS}]] has no entry '{application}'"))?
+                .ok_or_else(|| {
+                    Refusal::NotFound(format!("[[{SECTIONS}]] has no entry '{application}'"))
+                })?
                 .application()
                 .map_err(|error| {
-                    format!("the Application must read before it is edited: {error}")
+                    Refusal::Malformed(format!(
+                        "the Application must read before it is edited: {error}"
+                    ))
                 })?;
             let entry = walk(root, &[SECTIONS.to_string(), application.clone()], false)?;
             apply_to(entry, &document, edit)?;
@@ -208,7 +213,7 @@ pub(crate) fn walk<'t>(
     mut table: &'t mut Table,
     section: &[String],
     create: bool,
-) -> Result<&'t mut Table, String> {
+) -> Result<&'t mut Table, Refusal> {
     let mut steps = section.iter();
     while let Some(key) = steps.next() {
         if create && !table.contains_key(key) {
@@ -216,7 +221,7 @@ pub(crate) fn walk<'t>(
         }
         let item = table
             .get_mut(key)
-            .ok_or_else(|| format!("there is no [{}]", section.join(".")))?;
+            .ok_or_else(|| Refusal::NotFound(format!("there is no [{}]", section.join("."))))?;
         table = match item {
             Item::Table(inner) => inner,
             Item::ArrayOfTables(entries) => {
@@ -226,12 +231,12 @@ pub(crate) fn walk<'t>(
                 entries
                     .iter_mut()
                     .find(|entry| named(entry) == *name)
-                    .ok_or_else(|| format!("[[{key}]] has no entry '{name}'"))?
+                    .ok_or_else(|| Refusal::NotFound(format!("[[{key}]] has no entry '{name}'")))?
             }
             _ => {
-                return Err(format!(
-                    "{key} is written inline; the designer edits it as a [table]"
-                ));
+                return Err(
+                    format!("{key} is written inline; the designer edits it as a [table]").into(),
+                );
             }
         };
     }
@@ -239,22 +244,18 @@ pub(crate) fn walk<'t>(
 }
 
 /// Write the TOML `text` at `key` in `table`, keeping the line's comment.
-fn put(table: &mut Table, key: &[String], text: &str) -> Result<(), String> {
+fn put(table: &mut Table, key: &[String], text: &str) -> Result<(), Refusal> {
     let (last, path) = key.split_last().ok_or("a value is named by its key")?;
     let mut given = text
         .parse::<toml_edit::Value>()
-        .map_err(|error| format!("{text} is not a TOML value: {error}"))?;
+        .map_err(|error| Refusal::Malformed(format!("{text} is not a TOML value: {error}")))?;
     let table = walk(table, path, true)?;
-    match table.get_mut(last).and_then(Item::as_value_mut) {
-        Some(held) => {
-            let decor = held.decor().clone();
-            *given.decor_mut() = decor;
-            *held = given;
-        }
-        None => {
-            given.decor_mut().clear();
-            table.insert(last, value(given));
-        }
+    if let Some(held) = table.get_mut(last).and_then(Item::as_value_mut) {
+        *given.decor_mut() = std::mem::take(held.decor_mut());
+        *held = given;
+    } else {
+        given.decor_mut().clear();
+        table.insert(last, value(given));
     }
     Ok(())
 }
@@ -275,7 +276,8 @@ fn starts_unless_told(source: &str, section: &[String], values: &[Given]) -> boo
         .ok()
         .and_then(|found| found.into_iter().find(|table| table.section == holder))
         .map_or_else(|| holder.to_vec(), |table| table.table);
-    let table = [held, vec![list.clone()]].concat();
+    let mut table = held;
+    table.push(list.clone());
     let reads_start = crate::design::keys::of_table(&table)
         .iter()
         .any(|key| key.key == START && key.kind == "boolean" && !key.required);
@@ -286,10 +288,10 @@ fn add_entry<'t>(
     root: &'t mut Table,
     section: &[String],
     name: &str,
-) -> Result<&'t mut Table, String> {
+) -> Result<&'t mut Table, Refusal> {
     let (list, path) = section.split_last().ok_or("an entry is added to a list")?;
     if name.trim().is_empty() {
-        return Err("an entry requires a name".to_string());
+        return Err("an entry requires a name".into());
     }
     let entries = walk(root, path, true)?
         .entry(list)
@@ -297,7 +299,7 @@ fn add_entry<'t>(
         .as_array_of_tables_mut()
         .ok_or_else(|| format!("{list} is not a list of tables"))?;
     if entries.iter().any(|entry| named(entry) == name) {
-        return Err(format!("[[{list}]] already has an entry '{name}'"));
+        return Err(format!("[[{list}]] already has an entry '{name}'").into());
     }
     let mut table = Table::new();
     table.decor_mut().set_prefix("\n");
@@ -312,10 +314,10 @@ fn add_entry<'t>(
     let added = entries.len() - 1;
     entries
         .get_mut(added)
-        .ok_or_else(|| format!("{list} lost what was added"))
+        .ok_or_else(|| Refusal::Internal(format!("{list} lost what was added")))
 }
 
-pub(crate) fn remove_entry(root: &mut Table, section: &[String]) -> Result<(), String> {
+pub(crate) fn remove_entry(root: &mut Table, section: &[String]) -> Result<(), Refusal> {
     let (last, path) = section.split_last().ok_or("name what to remove")?;
     if let Some((list, parent)) = path.split_last()
         && let Ok(holder) = walk(root, parent, false)
@@ -324,7 +326,7 @@ pub(crate) fn remove_entry(root: &mut Table, section: &[String]) -> Result<(), S
         let index = entries
             .iter()
             .position(|entry| named(entry) == *last)
-            .ok_or_else(|| format!("[[{list}]] has no entry '{last}'"))?;
+            .ok_or_else(|| Refusal::NotFound(format!("[[{list}]] has no entry '{last}'")))?;
         entries.remove(index);
         if entries.is_empty() {
             holder.remove(list);
@@ -334,7 +336,7 @@ pub(crate) fn remove_entry(root: &mut Table, section: &[String]) -> Result<(), S
     walk(root, path, false)?
         .remove(last)
         .map(|_| ())
-        .ok_or_else(|| format!("there is no [{}]", section.join(".")))
+        .ok_or_else(|| Refusal::NotFound(format!("there is no [{}]", section.join("."))))
 }
 
 fn named(entry: &Table) -> &str {
@@ -346,7 +348,7 @@ fn named(entry: &Table) -> &str {
 
 /// Every node that sliced and read before and is still declared still
 /// does, and every section that read as an Application.
-fn still_reads(before: &str, after: &str) -> Result<(), String> {
+fn still_reads(before: &str, after: &str) -> Result<(), Refusal> {
     let reads = |text: &str, node: &str| {
         cluster::slice(text, node).and_then(|slice| configure::parse_toml(&slice).map(|_| ()))
     };
@@ -374,18 +376,20 @@ fn still_reads(before: &str, after: &str) -> Result<(), String> {
 fn sections(text: &str) -> Vec<ApplicationSection> {
     text.parse::<toml::Table>()
         .ok()
-        .and_then(|table| table.get(SECTIONS).cloned())
+        .and_then(|mut table| table.remove(SECTIONS))
         .and_then(|sections| sections.try_into().ok())
         .unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::design::views::tests::written;
 
     fn path(steps: &[&str]) -> Vec<String> {
-        steps.iter().map(ToString::to_string).collect()
+        crate::design::field::beneath(&[], steps)
     }
 
     fn node(text: &str, name: &str) -> configure::XmipConfigurationDocument {
@@ -450,7 +454,9 @@ mod tests {
             value: value.to_string(),
         };
 
-        let refused = apply(&text, &add(Vec::new())).expect_err("an address is required");
+        let refused = apply(&text, &add(Vec::new()))
+            .expect_err("an address is required")
+            .to_string();
         assert!(
             refused.contains("would not read") && refused.contains("address"),
             "{refused}"
@@ -478,7 +484,7 @@ mod tests {
         )
         .expect("removes");
         assert_eq!(node(&removed, &first).receive_locations.len(), 1);
-        assert!(apply(&text, &add(Vec::new())).is_err());
+        assert_matches!(apply(&text, &add(Vec::new())), Err(_));
     }
 
     /// The designer writes `start = true` when it creates a Receive
@@ -545,13 +551,16 @@ mod tests {
         assert!(
             apply(&added, &ClusterEdit::AddNode { name: absent })
                 .expect_err("twice")
+                .to_string()
                 .contains("already")
         );
         let remove = |references| ClusterEdit::RemoveEntry {
             section: path(&["nodes", &first]),
             references,
         };
-        let refused = apply(&text, &remove(false)).expect_err("a binding names it");
+        let refused = apply(&text, &remove(false))
+            .expect_err("a binding names it")
+            .to_string();
         assert!(
             refused.contains("applications.Orders.receive_locations.OrdersIn node"),
             "{refused}"
@@ -686,6 +695,7 @@ mod tests {
                 })
             )
             .expect_err("declared")
+            .to_string()
             .contains("already declares")
         );
     }
@@ -693,7 +703,7 @@ mod tests {
     #[test]
     fn what_is_not_there_and_what_is_not_toml_are_refused() {
         let (text, _, _) = written();
-        let refused = |edit: ClusterEdit| apply(&text, &edit).expect_err("refused");
+        let refused = |edit: ClusterEdit| apply(&text, &edit).expect_err("refused").to_string();
 
         assert!(
             refused(ClusterEdit::Set {
@@ -735,7 +745,7 @@ mod tests {
             &text,
             &ClusterEdit::AddEntry {
                 section: path(&[party::PARTIES]),
-                name: "partner".to_string(),
+                name: "example".to_string(),
                 values: vec![Given {
                     key: path(&["identities"]),
                     value: identities.to_string(),
@@ -747,7 +757,7 @@ mod tests {
         let read = party::parties(&edited).expect("reads");
         let added = read
             .iter()
-            .find(|one| one.name == "partner")
+            .find(|one| one.name == "example")
             .expect("added");
         assert!(added.id.is_some_and(party::is_uuid_v7), "{edited}");
         assert!(
@@ -764,7 +774,7 @@ mod tests {
             &text,
             &ClusterEdit::AddEntry {
                 section: path(&[party::PARTIES]),
-                name: "partner".to_string(),
+                name: "example".to_string(),
                 values: vec![Given {
                     key: path(&["identities"]),
                     value: "[]".to_string(),
@@ -779,12 +789,12 @@ mod tests {
         let edited = apply(
             &added,
             &ClusterEdit::AddElement {
-                section: path(&[party::PARTIES, "partner"]),
+                section: path(&[party::PARTIES, "example"]),
                 key: path(&["identities"]),
                 values: vec![
                     given("mechanism", "\"mutual-tls\""),
                     given("purpose", "\"receive\""),
-                    given("value", "\"CN=partner\""),
+                    given("value", "\"CN=example\""),
                 ],
             },
         )
@@ -794,7 +804,7 @@ mod tests {
         let identity = &read[0].identities[0];
         assert_eq!(
             (identity.mechanism.as_str(), identity.value.as_str()),
-            ("mutual-tls", "CN=partner")
+            ("mutual-tls", "CN=example")
         );
     }
 }

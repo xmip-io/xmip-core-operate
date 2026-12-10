@@ -10,15 +10,23 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over `out` and `out_len`
 //! and the header promises they are written.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each entry reads the operator behind the table's context and the text a surface \
+              hands over, and writes where it was told"
+)]
+
+use std::ffi::c_void;
+use std::time::Duration;
 
 use abi::ffi::{Str, status};
 use abi::operate::{HealthEntry, Measurement, Operate};
-use std::time::Duration;
 
-use crate::ffi::text::{borrow, scope_text};
+use crate::ffi::publication::view::record;
+use crate::ffi::rule::fill;
+use crate::ffi::text::{scope_text, texts};
 use crate::operator::{CHANGED, Operator};
-use crate::wire::{from_wire_counted, wire_health};
+use crate::wire::from_wire_counted;
 
 impl Operator {
     /// The C table over this operator. The surface holds the table and calls
@@ -37,61 +45,49 @@ impl Operator {
     }
 }
 
+/// The operator a table's `ctx` points at, as [`Operator::table`] boxed it:
+/// the header carries it as `void *`.
+fn operator_at(ctx: *mut c_void) -> *mut Operator {
+    ctx.cast()
+}
+
 /// `health` in the table. Fill up to `cap`, report the true count.
 ///
 /// # Safety
 /// `ctx` came from [`Operator::table`]; `out` has room for `cap` entries;
 /// `out_len` is writable.
 unsafe extern "C" fn health_entry(
-    ctx: *mut u8,
-    scope: Str,
-    out: *mut HealthEntry,
+    ctx: *mut c_void,
+    scope: Str<'_>,
+    out: *mut HealthEntry<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this entry's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        health(ctx, scope, out, cap, out_len)
-    })
-}
-
-/// [`health_entry`] within its guard.
-unsafe fn health(
-    ctx: *mut u8,
-    scope: Str,
-    out: *mut HealthEntry,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let operator = unsafe { &mut *ctx.cast::<Operator>() };
-    let Some(text) = (unsafe { scope_text(scope) }) else {
-        return status::MALFORMED;
-    };
-
-    operator.held_health = operator.snapshot().health(text);
-
-    // SAFETY: `out_len` is writable per the contract.
-    unsafe { *out_len = operator.held_health.len() };
-
-    if operator.held_health.is_empty() {
-        return status::NOT_FOUND;
-    }
-
-    for (index, record) in operator.held_health.iter().take(cap).enumerate() {
-        let entry = HealthEntry {
-            scope: borrow(&record.scope),
-            health: wire_health(record.health),
-            severity: record.severity,
-            evidence: borrow(&record.evidence),
-            observed_unix_nanos: record.observed_unix_nanos,
+    abi::guarded(status::PANIC, || {
+        // SAFETY: `ctx` came from `Operator::table` per the contract; what a
+        // call lends is valid only until the next call on the table (section
+        // 5), so a surface makes one call on it at a time.
+        let operator = unsafe { &mut *operator_at(ctx) };
+        // SAFETY: `scope` points at its stated length per the contract.
+        let Some(text) = (unsafe { scope_text(scope) }) else {
+            return status::MALFORMED;
         };
 
-        // SAFETY: `index < cap` and `out` has room for `cap` entries.
-        unsafe { out.add(index).write(entry) };
-    }
+        operator.held_health = operator.snapshot().health(text);
+        let held = &operator.held_health;
 
-    status::OK
+        // SAFETY: `out` has room for `cap` entries and `out_len` is writable
+        // per the contract; each entry borrows what the operator holds,
+        // lent until the next call on the table, so `out` is cast to that
+        // borrow.
+        unsafe { fill(held.iter().map(record), out.cast(), cap, out_len) };
+
+        if held.is_empty() {
+            status::NOT_FOUND
+        } else {
+            status::OK
+        }
+    })
 }
 
 /// `measure` in the table. One entry: the sum over the scope.
@@ -99,66 +95,58 @@ unsafe fn health(
 /// # Safety
 /// As for [`health_entry`].
 unsafe extern "C" fn measure_entry(
-    ctx: *mut u8,
-    scope: Str,
+    ctx: *mut c_void,
+    scope: Str<'_>,
     what: i32,
-    out: *mut Measurement,
+    out: *mut Measurement<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this entry's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        measure(ctx, scope, what, out, cap, out_len)
-    })
-}
+    abi::guarded(status::PANIC, || {
+        // SAFETY: `ctx` came from `Operator::table` per the contract; what a
+        // call lends is valid only until the next call on the table (section
+        // 5), so a surface makes one call on it at a time.
+        let operator = unsafe { &mut *operator_at(ctx) };
+        // SAFETY: `scope` points at its stated length per the contract.
+        let Some(text) = (unsafe { scope_text(scope) }) else {
+            return status::MALFORMED;
+        };
+        let Some(kind) = from_wire_counted(what) else {
+            return status::INVALID;
+        };
 
-/// [`measure_entry`] within its guard.
-unsafe fn measure(
-    ctx: *mut u8,
-    scope: Str,
-    what: i32,
-    out: *mut Measurement,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let operator = unsafe { &mut *ctx.cast::<Operator>() };
-    let Some(text) = (unsafe { scope_text(scope) }) else {
-        return status::MALFORMED;
-    };
-    let Some(kind) = from_wire_counted(what) else {
-        return status::INVALID;
-    };
+        operator.held_count = operator.snapshot().measure(text, kind);
 
-    operator.held_count = operator.snapshot().measure(text, kind);
+        let Some(count) = &operator.held_count else {
+            // SAFETY: `out_len` is writable per the contract.
+            unsafe { *out_len = 0 };
 
-    let Some(count) = &operator.held_count else {
+            return status::NOT_FOUND;
+        };
+
         // SAFETY: `out_len` is writable per the contract.
-        unsafe { *out_len = 0 };
+        unsafe { *out_len = 1 };
 
-        return status::NOT_FOUND;
-    };
+        if cap == 0 {
+            return status::OK;
+        }
 
-    // SAFETY: `out_len` is writable per the contract.
-    unsafe { *out_len = 1 };
+        let entry = Measurement {
+            scope: Str::new(&count.scope),
+            counted: what,
+            value: count.value,
+            window_start_unix_nanos: count.window_start_unix_nanos,
+            window_end_unix_nanos: count.window_end_unix_nanos,
+            observed_unix_nanos: count.observed_unix_nanos,
+        };
 
-    if cap == 0 {
-        return status::OK;
-    }
+        // SAFETY: `cap >= 1`, so `out` has room for one entry; its scope
+        // borrows what the operator holds, lent until the next call on the
+        // table, so `out` is cast to that borrow.
+        unsafe { out.cast::<Measurement<'_>>().write(entry) };
 
-    let entry = Measurement {
-        scope: borrow(&count.scope),
-        counted: what,
-        value: count.value,
-        window_start_unix_nanos: count.window_start_unix_nanos,
-        window_end_unix_nanos: count.window_end_unix_nanos,
-        observed_unix_nanos: count.observed_unix_nanos,
-    };
-
-    // SAFETY: `cap >= 1`, so `out` has room for one entry.
-    unsafe { out.write(entry) };
-
-    status::OK
+        status::OK
+    })
 }
 
 /// `pause` in the table. Pause everything at and beneath the scope, by `who`.
@@ -170,67 +158,68 @@ unsafe fn measure(
 /// # Safety
 /// `ctx` came from [`Operator::table`]; `scope` and `who` each point at their
 /// stated length of readable bytes.
-unsafe extern "C" fn pause_entry(ctx: *mut u8, scope: Str, who: Str) -> i32 {
-    // SAFETY: the caller's contract is this entry's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe { pause(ctx, scope, who) })
-}
+unsafe extern "C" fn pause_entry(ctx: *mut c_void, scope: Str<'_>, who: Str<'_>) -> i32 {
+    abi::guarded(status::PANIC, || {
+        // SAFETY: `ctx` came from `Operator::table` per the contract; what a
+        // call lends is valid only until the next call on the table (section
+        // 5), so a surface makes one call on it at a time.
+        let operator = unsafe { &mut *operator_at(ctx) };
+        let strings = [scope, who];
+        // SAFETY: both point at their stated lengths per the contract.
+        let Some([text, who]) = (unsafe { texts(strings) }) else {
+            return status::MALFORMED;
+        };
 
-/// [`pause_entry`] within its guard.
-unsafe fn pause(ctx: *mut u8, scope: Str, who: Str) -> i32 {
-    // SAFETY: per the contract above.
-    let operator = unsafe { &mut *ctx.cast::<Operator>() };
-    let (Some(text), Some(who)) = (unsafe { scope_text(scope) }, unsafe { scope_text(who) }) else {
-        return status::MALFORMED;
-    };
+        let now = observe::now_unix_nanos();
+        let paused = operator
+            .source
+            .mutate(|snapshot| snapshot.pause(text, who, now));
 
-    let now = observe::now_unix_nanos();
-    let paused = operator
-        .source
-        .mutate(|snapshot| snapshot.pause(text, who, now));
-
-    if paused == 0 {
-        status::NOT_FOUND
-    } else {
-        CHANGED.raise();
-        status::OK
-    }
+        if paused == 0 {
+            status::NOT_FOUND
+        } else {
+            CHANGED.raise();
+            status::OK
+        }
+    })
 }
 
 /// `resume` in the table. Resume everything at and beneath the scope.
 ///
 /// # Safety
 /// As for [`pause_entry`], without `who`.
-unsafe extern "C" fn resume_entry(ctx: *mut u8, scope: Str) -> i32 {
-    // SAFETY: the caller's contract is this entry's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe { resume(ctx, scope) })
-}
+unsafe extern "C" fn resume_entry(ctx: *mut c_void, scope: Str<'_>) -> i32 {
+    abi::guarded(status::PANIC, || {
+        // SAFETY: `ctx` came from `Operator::table` per the contract; what a
+        // call lends is valid only until the next call on the table (section
+        // 5), so a surface makes one call on it at a time.
+        let operator = unsafe { &mut *operator_at(ctx) };
+        // SAFETY: `scope` points at its stated length per the contract.
+        let Some(text) = (unsafe { scope_text(scope) }) else {
+            return status::MALFORMED;
+        };
 
-/// [`resume_entry`] within its guard.
-unsafe fn resume(ctx: *mut u8, scope: Str) -> i32 {
-    // SAFETY: per the contract above.
-    let operator = unsafe { &mut *ctx.cast::<Operator>() };
-    let Some(text) = (unsafe { scope_text(scope) }) else {
-        return status::MALFORMED;
-    };
+        let resumed = operator.source.mutate(|snapshot| snapshot.resume(text));
 
-    let resumed = operator.source.mutate(|snapshot| snapshot.resume(text));
-
-    if resumed == 0 {
-        status::NOT_FOUND
-    } else {
-        CHANGED.raise();
-        status::OK
-    }
+        if resumed == 0 {
+            status::NOT_FOUND
+        } else {
+            CHANGED.raise();
+            status::OK
+        }
+    })
 }
 
 /// `destroy` in the table. After this nothing borrowed from it is valid.
 ///
 /// # Safety
 /// `ctx` came from [`Operator::table`] and is not used again.
-unsafe extern "C" fn destroy_entry(ctx: *mut u8) {
-    // SAFETY: `ctx` was produced by `Box::into_raw` in `table`.
-    let operator = unsafe { Box::from_raw(ctx.cast::<Operator>()) };
-    abi::guarded((), || drop(operator));
+unsafe extern "C" fn destroy_entry(ctx: *mut c_void) {
+    abi::guarded((), || {
+        // SAFETY: `ctx` was produced by `Box::into_raw` in `table`, and is
+        // freed once.
+        drop(unsafe { Box::from_raw(operator_at(ctx)) });
+    });
 }
 
 /// Wait for the immutable operator snapshot to advance.
@@ -241,7 +230,7 @@ unsafe extern "C" fn destroy_entry(ctx: *mut u8) {
 /// a change.
 ///
 /// # Safety
-/// out_revision must be writable.
+/// `out_revision` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_wait_change_v1(
     after_revision: u64,
@@ -288,6 +277,7 @@ pub unsafe extern "C" fn xmip_operate_v1(version: u32, out: *mut Operate) -> i32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi::text::lent as text;
     use crate::operator::publish;
     use abi::operate::{counted, health};
     use observe::{Count, HealthRecord, Snapshot};
@@ -335,18 +325,6 @@ mod tests {
         snapshot
     }
 
-    /// Read a `Str` the table handed back, as a surface would.
-    fn text(value: Str) -> String {
-        if value.ptr.is_null() {
-            return String::new();
-        }
-
-        // SAFETY: the table promises `len` readable bytes until the next call.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
-    }
-
     #[test]
     fn a_surface_reads_health_worst_first_through_the_table() {
         let table = Box::new(Operator::new(snapshot())).table();
@@ -361,12 +339,12 @@ mod tests {
 
         // SAFETY: the table came from `Operator::table`; `out` has 4 entries.
         let code = unsafe {
-            (table.health.expect("health"))(
+            (table.health.expect("the table should carry health"))(
                 table.ctx,
-                borrow(&node()),
+                Str::new(&node()),
                 out.as_mut_ptr(),
                 out.len(),
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -376,7 +354,7 @@ mod tests {
         assert_eq!(text(out[0].evidence), "refused by party-x");
 
         // SAFETY: not used after this.
-        unsafe { (table.destroy.expect("destroy"))(table.ctx) };
+        unsafe { (table.destroy.expect("the table should carry destroy"))(table.ctx) };
     }
 
     #[test]
@@ -386,12 +364,12 @@ mod tests {
 
         // SAFETY: `cap` is 0, so `out` is never written.
         let code = unsafe {
-            (table.health.expect("health"))(
+            (table.health.expect("the table should carry health"))(
                 table.ctx,
-                borrow(&node()),
+                Str::new(&node()),
                 core::ptr::null_mut(),
                 0,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -399,7 +377,7 @@ mod tests {
         assert_eq!(len, 2, "the surface asks again with a bigger buffer");
 
         // SAFETY: not used after this.
-        unsafe { (table.destroy.expect("destroy"))(table.ctx) };
+        unsafe { (table.destroy.expect("the table should carry destroy"))(table.ctx) };
     }
 
     #[test]
@@ -417,13 +395,13 @@ mod tests {
 
         // SAFETY: per the table's contract; `out` has room for one.
         let code = unsafe {
-            (table.measure.expect("measure"))(
+            (table.measure.expect("the table should carry measure"))(
                 table.ctx,
-                borrow(&node()),
+                Str::new(&node()),
                 counted::STREAMS,
-                &mut out,
+                &raw mut out,
                 1,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -433,13 +411,13 @@ mod tests {
         let nowhere = format!("xmip:///{}", configure::fixture::test_cluster().other());
         // SAFETY: as above.
         let missing = unsafe {
-            (table.measure.expect("measure"))(
+            (table.measure.expect("the table should carry measure"))(
                 table.ctx,
-                borrow(&nowhere),
+                Str::new(&nowhere),
                 counted::STREAMS,
-                &mut out,
+                &raw mut out,
                 1,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -447,7 +425,13 @@ mod tests {
         assert_eq!(len, 0);
 
         // SAFETY: not used after this.
-        unsafe { (table.destroy.expect("destroy"))(table.ctx) };
+        unsafe { (table.destroy.expect("the table should carry destroy"))(table.ctx) };
+    }
+
+    #[test]
+    fn the_exports_have_the_shapes_the_binding_declares() {
+        let _: abi::operate::WaitChangeFn = xmip_wait_change_v1;
+        let _: abi::operate::OperateFn = xmip_operate_v1;
     }
 
     #[test]
@@ -494,12 +478,12 @@ mod tests {
 
         // SAFETY: `cap` is 0, so nothing is written but `len`.
         let found = unsafe {
-            (table.health.expect("health"))(
+            (table.health.expect("the table should carry health"))(
                 table.ctx,
-                borrow(&node()),
+                Str::new(&node()),
                 core::ptr::null_mut(),
                 0,
-                &mut len,
+                &raw mut len,
             )
         };
 
@@ -507,7 +491,7 @@ mod tests {
         assert_eq!(len, 2);
 
         // SAFETY: not used after this.
-        unsafe { (table.destroy.expect("destroy"))(table.ctx) };
+        unsafe { (table.destroy.expect("the table should carry destroy"))(table.ctx) };
     }
 
     #[test]
@@ -517,19 +501,19 @@ mod tests {
 
         // SAFETY: `cap` is 0, so `out` is never written.
         let code = unsafe {
-            (table.measure.expect("measure"))(
+            (table.measure.expect("the table should carry measure"))(
                 table.ctx,
-                borrow(&node()),
+                Str::new(&node()),
                 99,
                 core::ptr::null_mut(),
                 0,
-                &mut len,
+                &raw mut len,
             )
         };
 
         assert_eq!(code, status::INVALID);
 
         // SAFETY: not used after this.
-        unsafe { (table.destroy.expect("destroy"))(table.ctx) };
+        unsafe { (table.destroy.expect("the table should carry destroy"))(table.ctx) };
     }
 }

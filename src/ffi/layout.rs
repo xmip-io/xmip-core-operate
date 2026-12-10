@@ -10,7 +10,11 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a surface hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads a publication handle and the ids a surface lent, and writes the \
+              places where it was told"
+)]
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -18,8 +22,9 @@ use abi::ffi::{Str, status};
 use abi::operate::publication::{Publication as Handle, TopologyPlace};
 use observe::topology::layout::{Place, every_focus, layout};
 
-use crate::ffi::publication::{Read, fill_copied, held};
-use crate::ffi::text::scope_text;
+use crate::ffi::publication::Read;
+use crate::ffi::rule::fill;
+use crate::ffi::text::{items, scope_text, with_held};
 use crate::wire::{wire_band, wire_column};
 
 /// Where each thing beneath `focus` stands — or only the `shown_len` ids
@@ -32,47 +37,56 @@ use crate::wire::{wire_band, wire_column};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_publication_layout_v1(
     publication: *const Handle,
-    focus: Str,
-    shown: *const Str,
+    focus: Str<'_>,
+    shown: *const Str<'_>,
     shown_len: usize,
-    out: *mut TopologyPlace,
+    out: *mut TopologyPlace<'_>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let laid_out = |read: &Read| {
+        // SAFETY: the caller's contract is this export's, passed on whole;
+        // each id borrows the handle's publication, lent until the handle is
+        // freed, so `out` is cast to that borrow.
+        unsafe { publication_layout(read, focus, (shown, shown_len), out.cast(), cap, out_len) }
+    };
+    // SAFETY: `publication` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        publication_layout(publication, focus, (shown, shown_len), out, cap, out_len)
+        with_held(publication, status::INVALID, laid_out)
     })
 }
 
-/// [`xmip_publication_layout_v1`] within its guard.
-unsafe fn publication_layout(
-    publication: *const Handle,
-    focus: Str,
-    (shown, shown_len): (*const Str, usize),
-    out: *mut TopologyPlace,
+/// [`xmip_publication_layout_v1`] over the publication held, within its
+/// guard.
+///
+/// # Safety
+/// As [`xmip_publication_layout_v1`].
+unsafe fn publication_layout<'r>(
+    read: &'r Read,
+    focus: Str<'_>,
+    (shown, shown_len): (*const Str<'_>, usize),
+    out: *mut TopologyPlace<'r>,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
-    };
     // SAFETY: the caller upholds the header's contract on `focus`.
     let Some(focus) = (unsafe { scope_text(focus) }) else {
         return status::MALFORMED;
     };
-    let mut named = Vec::with_capacity(shown_len);
-    for at in 0..shown_len {
-        // SAFETY: `shown` has `shown_len` strings, each its stated length.
-        let Some(id) = (unsafe { scope_text(shown.add(at).read()) }) else {
+    // SAFETY: `shown` has `shown_len` strings per the contract.
+    let shown = unsafe { items(&shown, shown_len) };
+    let mut named = Vec::with_capacity(shown.len());
+    for id in shown {
+        // SAFETY: each string points at its stated length.
+        let Some(id) = (unsafe { scope_text(*id) }) else {
             return status::MALFORMED;
         };
         named.push(id);
     }
     let Some(topology) = read.publication.topology.as_ref() else {
         // SAFETY: `out_len` is writable; nothing is drawn.
-        return unsafe { fill_copied::<TopologyPlace>(&[], out, cap, out_len) };
+        unsafe { fill(core::iter::empty(), out, cap, out_len) };
+        return status::OK;
     };
     if named.is_empty() {
         // Every focus laid out once per publication, the first time any is
@@ -80,28 +94,42 @@ unsafe fn publication_layout(
         let laid = read.laid.get_or_init(|| {
             every_focus(topology)
                 .into_iter()
-                .map(|(focus, places)| (focus, crossing(read, places)))
+                .map(|(focus, places)| (focus, placed(read, places)))
                 .collect()
         });
         let places = laid.get(focus).map_or(&[][..], Vec::as_slice);
         // SAFETY: `out` has room for `cap` entries; `out_len` is writable.
-        return unsafe { fill_copied(places, out, cap, out_len) };
+        unsafe { fill(crossing(read, places), out, cap, out_len) };
+        return status::OK;
     }
-    let places = crossing(read, layout(topology, focus, &named));
+    let places = placed(read, layout(topology, focus, &named));
     // SAFETY: `out` has room for `cap` entries; `out_len` is writable.
-    unsafe { fill_copied(&places, out, cap, out_len) }
+    unsafe { fill(crossing(read, &places), out, cap, out_len) };
+    status::OK
 }
 
-/// Where everything stands beneath every focus of a read publication, as
-/// the header lays it out, made once.
-pub(crate) type Laid = BTreeMap<String, Vec<TopologyPlace>>;
+/// Where one drawn thing stands as the header lays it out, but for its id:
+/// `at` is its place among the publication's nodes, whose id the entry
+/// borrows as it is written, so what a handle keeps holds no view of it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Placed {
+    at: usize,
+    x: f64,
+    y: f64,
+    band: i32,
+    column: i32,
+}
 
-/// `places` as the header lays them out, each id borrowed from the read
-/// publication's own, found by an index made once.
-fn crossing(read: &Read, places: Vec<Place>) -> Vec<TopologyPlace> {
+/// Where everything stands beneath every focus of a read publication, made
+/// once.
+pub(crate) type Laid = BTreeMap<String, Vec<Placed>>;
+
+/// `places` as the header lays them out, each found among the read
+/// publication's nodes by an index made once; one it does not draw is left
+/// out.
+fn placed(read: &Read, places: Vec<Place>) -> Vec<Placed> {
     let drawn = read.drawn.get_or_init(|| {
-        let topology = read.publication.topology.as_ref();
-        let nodes = topology.map_or(&[][..], |topology| topology.nodes.as_slice());
+        let nodes = read.nodes();
         let mut drawn = HashMap::with_capacity(nodes.len());
         for (at, node) in nodes.iter().enumerate() {
             drawn.entry(node.id.clone()).or_insert(at);
@@ -111,9 +139,8 @@ fn crossing(read: &Read, places: Vec<Place>) -> Vec<TopologyPlace> {
     places
         .into_iter()
         .filter_map(|place| {
-            let node = read.nodes.get(*drawn.get(&place.id)?)?;
-            Some(TopologyPlace {
-                id: node.id,
+            Some(Placed {
+                at: *drawn.get(&place.id)?,
                 x: place.x,
                 y: place.y,
                 band: wire_band(place.band),
@@ -123,22 +150,31 @@ fn crossing(read: &Read, places: Vec<Place>) -> Vec<TopologyPlace> {
         .collect()
 }
 
+/// Each of `placed` as the header's place, its id borrowed from the read
+/// publication's node.
+fn crossing<'r>(read: &'r Read, placed: &[Placed]) -> impl Iterator<Item = TopologyPlace<'r>> {
+    let nodes = read.nodes();
+    placed.iter().filter_map(move |place| {
+        Some(TopologyPlace {
+            id: Str::new(&nodes.get(place.at)?.id),
+            x: place.x,
+            y: place.y,
+            band: place.band,
+            column: place.column,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
-    use crate::ffi::text::borrow;
+    use crate::ffi::text::lent as text;
     use abi::operate::publication::{LayoutFn, band, column};
 
     #[test]
     fn the_export_has_the_shape_the_binding_declares() {
         let _: LayoutFn = xmip_publication_layout_v1;
-    }
-
-    fn text(value: Str) -> String {
-        // SAFETY: the export promises `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(value.ptr, value.len) };
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
     }
 
     /// A Storage node and a receiving node read through the export stand as
@@ -165,7 +201,7 @@ mod tests {
         // SAFETY: every pointer is this test's own, alive for the call.
         let read = unsafe {
             xmip_publication_read_v1(
-                borrow(&text_of),
+                Str::new(&text_of),
                 &raw mut handle,
                 report.as_mut_ptr(),
                 report.len(),
@@ -191,7 +227,7 @@ mod tests {
         let code = unsafe {
             xmip_publication_layout_v1(
                 handle,
-                borrow("cluster"),
+                Str::new("cluster"),
                 core::ptr::null(),
                 0,
                 places.as_mut_ptr(),
@@ -219,12 +255,12 @@ mod tests {
         assert!(take.y < store.y, "Xmip Storage beneath the path");
 
         let shown = format!("node/{receiving}");
-        let only = [borrow(&shown)];
+        let only = [Str::new(&shown)];
         // SAFETY: as above, one id shown.
         let code = unsafe {
             xmip_publication_layout_v1(
                 handle,
-                borrow("cluster"),
+                Str::new("cluster"),
                 only.as_ptr(),
                 only.len(),
                 places.as_mut_ptr(),

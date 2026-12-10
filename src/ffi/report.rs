@@ -9,12 +9,16 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the act and the arguments a
 //! surface handed over and writes its answer where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads the act and the arguments a surface hands over and writes its \
+              answer where it was told"
+)]
 
 use abi::ffi::{Str, status};
 
-use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::Refusal;
+use crate::ffi::text::{tell, texts};
 use runtime::report::{self, Unanswered};
 
 /// `xmip_report_v1`: [`report::act`].
@@ -24,8 +28,8 @@ use runtime::report::{self, Unanswered};
 /// `out` room for `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_report_v1(
-    act: Str,
-    arguments: Str,
+    act: Str<'_>,
+    arguments: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -37,11 +41,17 @@ pub unsafe extern "C" fn xmip_report_v1(
 }
 
 /// [`xmip_report_v1`] within its guard.
-unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
+unsafe fn acted(
+    act: Str<'_>,
+    arguments: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    let strings = [act, arguments];
     // SAFETY: the caller upholds the header's contract on both strings:
     // their bytes are the caller's, alive for the call, and not freed here.
-    let read = [act, arguments].map(|text| unsafe { scope_text(text) });
-    let [Some(act), Some(arguments)] = read else {
+    let Some([act, arguments]) = (unsafe { texts(strings) }) else {
         return status::MALFORMED;
     };
 
@@ -49,23 +59,22 @@ unsafe fn acted(act: Str, arguments: Str, out: *mut u8, cap: usize, out_len: *mu
     // audited; the call that has room for it is (section 25).
     let room = if out.is_null() { 0 } else { cap };
     crate::reports::carried();
-
-    let (code, text) = match report::act(act, arguments, room, &crate::ffi::audit::program) {
-        Ok(answer) => (status::OK, answer),
-        Err(Unanswered::Refused(refusal)) => (status::INVALID, refusal),
-        Err(Unanswered::Failed(failure)) => (status::IO, failure),
-    };
+    let answered =
+        report::act(act, arguments, room, &crate::ffi::audit::program).map_err(|unanswered| {
+            match unanswered {
+                Unanswered::Refused(refusal) => Refusal::Invalid(refusal),
+                Unanswered::Failed(failure) => Refusal::io_said(failure),
+            }
+        });
 
     // SAFETY: `out` has room for `cap` bytes and `out_len` is writable, per
     // the contract; the text shape a refusal takes is the answer's too.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
+    unsafe { tell(answered, out, cap, out_len) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn the_export_has_the_shape_the_binding_declares() {
@@ -84,8 +93,8 @@ mod tests {
         // strings are borrowed for the call.
         let code = unsafe {
             xmip_report_v1(
-                borrow("list"),
-                borrow(arguments),
+                Str::new("list"),
+                Str::new(arguments),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -97,17 +106,17 @@ mod tests {
         // SAFETY: `buffer` has room for `needed` bytes.
         let code = unsafe {
             xmip_report_v1(
-                borrow("list"),
-                borrow(arguments),
+                Str::new("list"),
+                Str::new(arguments),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut needed,
             )
         };
         assert_eq!((code, needed), (status::OK, buffer.len()));
-        let said = String::from_utf8(buffer).expect("UTF-8");
+        let said = String::from_utf8(buffer).expect("the list should be UTF-8");
         assert!(said.starts_with("{\"kinds\":["), "{said}");
-        let list: serde_json::Value = serde_json::from_str(&said).expect("JSON");
+        let list: serde_json::Value = serde_json::from_str(&said).expect("the list should be JSON");
         let named = |name: &str| {
             list["reports"]
                 .as_array()
@@ -116,13 +125,14 @@ mod tests {
                 .find(|entry| entry["name"] == name)
                 .cloned()
         };
-        let regulation = named("Regulation").expect("the Regulation Report listed");
+        let regulation = named("Regulation").expect("the Regulation Report should be listed");
         assert_eq!(
             regulation["parameter"]["choices"],
             serde_json::json!(REGULATIONS),
             "every regulation a surface offers, each a module's, once"
         );
-        let crossing = named(::report::firewall::NAME).expect("the Firewall & Proxy Report");
+        let crossing =
+            named(::report::firewall::NAME).expect("the Firewall & Proxy Report should be listed");
         assert!(crossing["parameter"].is_null(), "{said}");
         assert_eq!(crossing["available"], true, "{said}");
     }
@@ -162,8 +172,8 @@ mod tests {
         // SAFETY: both strings are borrowed for the call and the room is ours.
         let code = unsafe {
             xmip_report_v1(
-                borrow("probe"),
-                borrow(""),
+                Str::new("probe"),
+                Str::empty(),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -173,16 +183,12 @@ mod tests {
         let refused = String::from_utf8_lossy(&room[..length]).to_string();
         assert!(refused.starts_with("REFUSED: \"probe\""), "{refused}");
 
-        let broken = [0xffu8, 0xfe];
-        let act = Str {
-            ptr: broken.as_ptr(),
-            len: broken.len(),
-        };
+        let act = crate::ffi::text::unchecked(&[0xff, 0xfe]);
         // SAFETY: `act` points at its two bytes; the room is ours.
         let code = unsafe {
             xmip_report_v1(
                 act,
-                borrow(""),
+                Str::empty(),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -207,7 +213,7 @@ mod tests {
                 cluster.name
             ),
         )
-        .expect("written");
+        .expect("the node's configuration should be written");
         let arguments = serde_json::json!({
             "report": "Regulation", "parameter": "GDPR",
             "configuration": configuration.display().to_string(), "program": "xmip",
@@ -219,8 +225,8 @@ mod tests {
         // strings are borrowed for the call.
         let code = unsafe {
             xmip_report_v1(
-                borrow("open"),
-                borrow(&arguments),
+                Str::new("open"),
+                Str::new(&arguments),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -233,18 +239,19 @@ mod tests {
         // SAFETY: `buffer` has room for its length.
         let code = unsafe {
             xmip_report_v1(
-                borrow("open"),
-                borrow(&arguments),
+                Str::new("open"),
+                Str::new(&arguments),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut written,
             )
         };
         assert_eq!(code, status::OK);
-        let file = xaudit::audit_store::stated(Some(&*folder)).expect("a file");
+        let file = xaudit::audit_store::stated(Some(&*folder))
+            .expect("the audit folder should state its file");
         let query = xaudit::audit_query::AuditQuery::from_pairs([("action", report::PROBED)])
-            .expect("a query");
-        let page = xaudit::audit_store::ask(&file, &query).expect("read");
+            .expect("the probe query should read");
+        let page = xaudit::audit_store::ask(&file, &query).expect("the audit should be asked");
         assert_eq!(
             page.matched, 1,
             "the length asked for is not a probe recorded"
@@ -270,8 +277,8 @@ mod tests {
             // ours.
             let code = unsafe {
                 xmip_report_v1(
-                    borrow("open"),
-                    borrow(&arguments),
+                    Str::new("open"),
+                    Str::new(&arguments),
                     room.as_mut_ptr(),
                     room.len(),
                     &raw mut length,
@@ -298,8 +305,8 @@ mod tests {
         // SAFETY: both strings are borrowed for the call and the room is ours.
         let code = unsafe {
             xmip_report_v1(
-                borrow("list"),
-                borrow(arguments),
+                Str::new("list"),
+                Str::new(arguments),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -333,8 +340,8 @@ mod tests {
             // ours.
             let code = unsafe {
                 xmip_report_v1(
-                    borrow("open"),
-                    borrow(&arguments),
+                    Str::new("open"),
+                    Str::new(&arguments),
                     room.as_mut_ptr(),
                     room.len(),
                     &raw mut length,

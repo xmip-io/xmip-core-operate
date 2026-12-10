@@ -3,9 +3,12 @@
 //! The exports only: what each does is `crate::design`'s.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
-//! (ADR-0050, amendment 2026-11-16): each reads the text a surface handed over
-//! and writes its answer where it was told.
-#![allow(unsafe_code)]
+//! (ADR-0050, amendment 2026-11-16).
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::Str;
 
@@ -19,8 +22,8 @@ use crate::ffi::text::answer;
 /// `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_views_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -39,8 +42,8 @@ pub unsafe extern "C" fn xmip_cluster_views_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_filter_structure_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -59,8 +62,8 @@ pub unsafe extern "C" fn xmip_filter_structure_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_filter_text_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -79,8 +82,8 @@ pub unsafe extern "C" fn xmip_filter_text_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_edit_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -95,8 +98,8 @@ pub unsafe extern "C" fn xmip_cluster_edit_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_slices_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -111,8 +114,8 @@ pub unsafe extern "C" fn xmip_cluster_slices_v1(
 /// As [`xmip_cluster_views_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_cluster_signed_slice_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -120,6 +123,7 @@ pub unsafe extern "C" fn xmip_cluster_signed_slice_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe { answer(input, argument, out, cap, out_len, design::signed_slice) }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,13 +141,6 @@ mod tests {
         let _: abi::operate::design::DesignFn = xmip_cluster_signed_slice_v1;
     }
 
-    fn text(value: &str) -> Str {
-        Str {
-            ptr: value.as_ptr(),
-            len: value.len(),
-        }
-    }
-
     #[test]
     fn an_answer_is_written_whole_and_a_refusal_says_why() {
         let filter = "exists Urgent";
@@ -152,8 +149,8 @@ mod tests {
         // SAFETY: a null buffer of capacity 0 asks for the length only.
         let code = unsafe {
             xmip_filter_structure_v1(
-                text(filter),
-                text(""),
+                Str::new(filter),
+                Str::empty(),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,
@@ -165,37 +162,37 @@ mod tests {
         // SAFETY: `buffer` has room for `needed` bytes.
         let code = unsafe {
             xmip_filter_structure_v1(
-                text(filter),
-                text(""),
+                Str::new(filter),
+                Str::empty(),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut needed,
             )
         };
         assert_eq!(code, status::OK);
-        let said = String::from_utf8(buffer).expect("UTF-8");
+        let said = String::from_utf8(buffer).expect("the answer should be UTF-8");
         assert!(said.contains("\"operator\":\"exists\""), "{said}");
 
         let mut refusal = vec![0u8; 256];
         // SAFETY: `refusal` has room for 256 bytes.
         let code = unsafe {
             xmip_filter_structure_v1(
-                text("not a filter"),
-                text(""),
+                Str::new("not a filter"),
+                Str::empty(),
                 refusal.as_mut_ptr(),
                 refusal.len(),
                 &raw mut needed,
             )
         };
-        assert_eq!(code, status::INVALID);
+        assert_eq!(code, status::MALFORMED);
         assert!(needed > 0);
     }
 
     /// An export whose answering panics, as a defect in what it forwards
     /// would: shaped as every export of this file is.
     unsafe extern "C" fn panicking(
-        input: Str,
-        argument: Str,
+        input: Str<'_>,
+        argument: Str<'_>,
         out: *mut u8,
         cap: usize,
         out_len: *mut usize,
@@ -218,8 +215,8 @@ mod tests {
         // SAFETY: a null buffer of capacity 0, and a writable length.
         let code = unsafe {
             export(
-                text("x"),
-                text(""),
+                Str::new("x"),
+                Str::empty(),
                 std::ptr::null_mut(),
                 0,
                 &raw mut needed,

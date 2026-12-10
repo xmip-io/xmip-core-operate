@@ -13,14 +13,15 @@
 pub mod named;
 pub mod table;
 
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use xcore::Clock;
 
-use crate::surface::OperatorSurface;
 use crate::surface::listener::{ListenerSurface, remote_refusal};
 use crate::surface::snapshot::SnapshotSurface;
+use crate::surface::{OperatorSurface, given};
 use named::Named;
 use table::{ENDPOINT, LOCAL, SURFACE, TABLE};
 
@@ -51,8 +52,7 @@ impl Document {
     pub fn read(path: &Path) -> Self {
         let base = resolve(path, Path::new("."))
             .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
+            .map_or_default(Path::to_path_buf);
         let whole = std::fs::read_to_string(path)
             .ok()
             .and_then(|text| configure::document::read(&text).ok())
@@ -98,9 +98,7 @@ impl Document {
     /// the document's folder; `None` where neither names one.
     #[must_use]
     pub fn named(&self, key: &str, variable: &str) -> Option<PathBuf> {
-        let named = self
-            .value(key)
-            .filter(|named| !named.trim().is_empty())
+        let named = given(self.value(key))
             .map(str::to_string)
             .or_else(|| match &self.environment {
                 Some(handed) => handed.get(variable).cloned(),
@@ -127,16 +125,12 @@ impl Document {
         )
     }
 
-    fn clusters(&self) -> Vec<toml::Table> {
+    fn clusters(&self) -> impl Iterator<Item = &toml::Table> {
         found(&self.table, "Clusters")
             .and_then(toml::Value::as_array)
-            .map(|clusters| {
-                clusters
-                    .iter()
-                    .filter_map(|one| one.as_table().cloned())
-                    .collect()
-            })
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_table)
     }
 }
 
@@ -176,7 +170,7 @@ pub fn decided(asked: &Asked, document: &Document, keeps: bool) -> Result<Choice
     match asked {
         Asked::Stated(line) => stated_choice(line, document, keeps),
         Asked::Host => table_choice(&document.table, TABLE, document, keeps),
-        Asked::Cluster(at) => document.clusters().get(*at).map_or_else(
+        Asked::Cluster(at) => document.clusters().nth(*at).map_or_else(
             || Err(format!("{TABLE}:Clusters names no cluster at {at}")),
             |cluster| table_choice(cluster, &format!("{TABLE}:Clusters:{at}"), document, keeps),
         ),
@@ -184,27 +178,26 @@ pub fn decided(asked: &Asked, document: &Document, keeps: bool) -> Result<Choice
 }
 
 fn stated_choice(line: &SurfaceLine, document: &Document, keeps: bool) -> Result<Choice, String> {
-    let given = |value: &Option<String>| value.clone().filter(|value| !value.trim().is_empty());
-
-    if let Some(address) = given(&line.remote) {
+    if let Some(address) = given(line.remote.as_deref()) {
         let named = document.identity_named(keeps)?;
-        return Ok(Choice::Remote { address, named });
+        return Ok(Choice::Remote {
+            address: address.to_string(),
+            named,
+        });
     }
-    if let Some(local) = given(&line.local) {
-        return Ok(Choice::Local(Some(local)));
+    if let Some(local) = given(line.local.as_deref()) {
+        return Ok(Choice::Local(Some(local.to_string())));
     }
-    if let Some(snapshot) = given(&line.snapshot) {
+    if let Some(snapshot) = given(line.snapshot.as_deref()) {
         return Ok(Choice::Snapshot(resolve(
-            Path::new(&snapshot),
+            Path::new(snapshot),
             &document.base,
         )));
     }
 
-    let surface = document
-        .value(SURFACE)
-        .filter(|chosen| !chosen.trim().is_empty());
+    let surface = given(document.value(SURFACE));
 
-    match (document.clusters().first(), surface) {
+    match (document.clusters().next(), surface) {
         (Some(first), _) => table_choice(first, &format!("{TABLE}:Clusters:0"), document, keeps),
         (None, Some(_)) => table_choice(&document.table, TABLE, document, keeps),
         (None, None) => Ok(Choice::Local(None)),
@@ -218,22 +211,16 @@ fn table_choice(
     document: &Document,
     keeps: bool,
 ) -> Result<Choice, String> {
-    let text = |key: &str| {
-        found(table, key)
-            .and_then(toml::Value::as_str)
-            .map(str::to_string)
-    };
-    let chosen = text(SURFACE)
-        .map(|chosen| chosen.trim().to_string())
-        .unwrap_or_default();
+    let text = |key| found(table, key).and_then(toml::Value::as_str);
+    let chosen = text(SURFACE).map_or("", str::trim);
     let key = format!("{at}:{SURFACE}");
 
     if chosen.eq_ignore_ascii_case(LOCAL) {
-        return Ok(Choice::Local(text(ENDPOINT)));
+        return Ok(Choice::Local(text(ENDPOINT).map(str::to_string)));
     }
     if chosen.eq_ignore_ascii_case("snapshot") {
-        return match text("Snapshot").filter(|path| !path.trim().is_empty()) {
-            Some(path) => Ok(Choice::Snapshot(resolve(Path::new(&path), &document.base))),
+        return match given(text("Snapshot")) {
+            Some(path) => Ok(Choice::Snapshot(resolve(Path::new(path), &document.base))),
             None => Err(format!(
                 "{key} is \"snapshot\" and {at}:Snapshot names no file"
             )),
@@ -241,9 +228,9 @@ fn table_choice(
     }
     if chosen.eq_ignore_ascii_case("remote") {
         let address = text("Address");
-        return match remote_refusal(address.as_deref()) {
+        return match remote_refusal(address) {
             None => Ok(Choice::Remote {
-                address: address.unwrap_or_default(),
+                address: address.unwrap_or_default().to_string(),
                 named: document.identity_named(keeps)?,
             }),
             Some(_) => Err(format!(
@@ -288,7 +275,7 @@ pub fn stated(
     document: &Document,
     clock: &Arc<dyn Clock>,
 ) -> Result<Chosen, String> {
-    decided(&Asked::Stated(line.clone()), document, false).map(|choice| open(choice, clock))
+    stated_choice(line, document, false).map(|choice| open(choice, clock))
 }
 
 /// The surface `line` states over the document at `path`, where it
@@ -304,9 +291,7 @@ pub fn answering(
     clock: &Arc<dyn Clock>,
 ) -> Result<Chosen, String> {
     let document = Document::read(path);
-    let named = path
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into());
+    let named = path.file_name().map_or_default(OsStr::to_string_lossy);
     let chosen = stated(line, &document, clock).map_err(|refused| format!("{named}: {refused}"))?;
 
     if chosen.answers() {
@@ -317,6 +302,7 @@ pub fn answering(
 }
 
 /// The surface a line and a document chose.
+#[derive(Debug)]
 pub enum Chosen {
     Snapshot(SnapshotSurface),
     Listener(ListenerSurface),
@@ -416,9 +402,7 @@ mod tests {
         );
         let clock: Arc<dyn Clock> = Arc::new(xcore::SystemClock);
 
-        let refused = stated(&SurfaceLine::default(), &document, &clock)
-            .err()
-            .expect("refused");
+        let refused = stated(&SurfaceLine::default(), &document, &clock).expect_err("refused");
 
         assert_eq!(
             refused,

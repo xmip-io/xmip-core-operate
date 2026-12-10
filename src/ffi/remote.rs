@@ -6,7 +6,11 @@
 //! follow, its recovery loop and every word are the plane's; this lays
 //! them out as the header's values and decides nothing. An act asked
 //! through a handle, on a noun or on the node's secrets, is [`act`]'s.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "a remote crosses as a handle the caller frees, and each export writes what it \
+              read where it was told"
+)]
 
 mod act;
 mod cluster;
@@ -21,8 +25,9 @@ use abi::operate::remote::Remote as RemoteHandle;
 pub use act::{xmip_remote_act_v1, xmip_secret_v1, xmip_secrets_v1};
 pub use cluster::xmip_remote_cluster_v1;
 
+use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{scope_text, tell, texts, with_held};
 use runtime::plane::Remote;
 use runtime::plane::remote::Follows;
 
@@ -37,37 +42,32 @@ struct Held {
 /// A text read whole and its revision — `read` asked only where nothing
 /// is `pending` — written into `out`, its true length into `out_len`; one
 /// that did not fit kept in `pending` and handed whole at the next call
-/// without asking the node again. Where `read` fails, its status and its
-/// words in `out`.
+/// without asking the node again. Where `read` is refused, the refusal's
+/// status and its words in `out`.
 ///
 /// # Safety
 /// `out` has room for `cap` bytes; `out_len` and `out_revision` are
 /// writable.
 unsafe fn handed_text(
     pending: &Mutex<Option<(u64, String)>>,
-    read: impl FnOnce() -> Result<(u64, String), (i32, String)>,
+    read: impl FnOnce() -> Result<(u64, String), Refusal>,
     (out, cap, out_len): (*mut u8, usize, *mut usize),
     out_revision: *mut u64,
 ) -> i32 {
-    let mut pending = pending.locked();
-    let (revision, text) = match pending.take() {
-        Some(kept) => kept,
-        None => match read() {
-            Ok(read) => read,
-            Err((failed, said)) => {
-                // SAFETY: `out` and `out_len` per the contract.
-                unsafe { refuse(&said, out, cap, out_len) };
-                return failed;
-            }
-        },
+    // The lock is let go before the node is asked: no guard lives across a
+    // call out.
+    let kept = pending.locked().take();
+    let (revision, text) = match kept.map_or_else(read, Ok) {
+        Ok(read) => read,
+        // SAFETY: `out` and `out_len` per the contract.
+        Err(refused) => return unsafe { tell(Err(refused), out, cap, out_len) },
     };
-    // SAFETY: `out`, `out_len` and `out_revision` per the contract.
-    unsafe {
-        refuse(&text, out, cap, out_len);
-        *out_revision = revision;
-    }
+    // SAFETY: `out` and `out_len` per the contract.
+    unsafe { refuse(&text, out, cap, out_len) };
+    // SAFETY: `out_revision` is writable per the contract.
+    unsafe { *out_revision = revision };
     if text.len() > cap {
-        *pending = Some((revision, text));
+        *pending.locked() = Some((revision, text));
         return status::TRUNCATED;
     }
     status::OK
@@ -85,22 +85,8 @@ pub(crate) fn identity(
     certificate: &str,
     key: &str,
     anchors: &str,
-) -> Result<tls::Identity, String> {
+) -> Result<tls::Identity, tls::TlsError> {
     tls::Identity::from_pem(certificate.as_bytes(), key.as_bytes(), anchors.as_bytes())
-        .map_err(|failed| failed.message)
-}
-
-/// Strings, each as `&str`, or `None` where one is not UTF-8.
-///
-/// # Safety
-/// Each points at its stated length of readable bytes.
-pub(crate) unsafe fn texts<'a, const N: usize>(strings: [Str; N]) -> Option<[&'a str; N]> {
-    // SAFETY: the caller upholds the header's contract on every string.
-    let read = strings.map(|text| unsafe { scope_text(text) });
-    if read.iter().any(Option::is_none) {
-        return None;
-    }
-    Some(read.map(Option::unwrap_or_default))
 }
 
 /// `runtime::plane::Remote::open` over the node at `address`, presenting
@@ -111,52 +97,28 @@ pub(crate) unsafe fn texts<'a, const N: usize>(strings: [Str; N]) -> Option<[&'a
 /// has room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_open_v1(
-    address: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
+    address: Str<'_>,
+    certificate: Str<'_>,
+    key: Str<'_>,
+    anchors: Str<'_>,
     out: *mut *mut RemoteHandle,
     report: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        remote_open(
-            address,
-            certificate,
-            key,
-            anchors,
-            out,
-            report,
-            cap,
-            out_len,
-        )
+    abi::guarded(status::PANIC, || {
+        let strings = [address, certificate, key, anchors];
+        // SAFETY: the strings point at their stated lengths per the
+        // contract above.
+        let Some([address, certificate, key, anchors]) = (unsafe { texts(strings) }) else {
+            return status::MALFORMED;
+        };
+        let opened = identity(certificate, key, anchors)
+            .map_err(|failed| failed.message)
+            .and_then(|identity| Remote::open(address, &identity, hosted_clock()));
+        // SAFETY: per the contract above.
+        unsafe { handed(opened.map_err(Refusal::Invalid), out, report, cap, out_len) }
     })
-}
-
-/// [`xmip_remote_open_v1`] within its guard.
-#[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
-unsafe fn remote_open(
-    address: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
-    out: *mut *mut RemoteHandle,
-    report: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some([address, certificate, key, anchors]) =
-        (unsafe { texts([address, certificate, key, anchors]) })
-    else {
-        return status::MALFORMED;
-    };
-    let opened = identity(certificate, key, anchors)
-        .and_then(|identity| Remote::open(address, &identity, hosted_clock()));
-    // SAFETY: per the contract above.
-    unsafe { handed(opened, out, report, cap, out_len) }
 }
 
 /// `runtime::plane::Remote::local` over the node on this machine whose local
@@ -170,45 +132,34 @@ unsafe fn remote_open(
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_open_local_v1(
-    endpoint: Str,
+    endpoint: Str<'_>,
     within_ms: u32,
     out: *mut *mut RemoteHandle,
     report: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        remote_open_local(endpoint, within_ms, out, report, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: `endpoint` points at its stated length per the contract
+        // above.
+        let Some(endpoint) = (unsafe { scope_text(endpoint) }) else {
+            return status::MALFORMED;
+        };
+        let within = Duration::from_millis(u64::from(within_ms));
+        let opened = Remote::local(endpoint, within, hosted_clock()).map_err(Refusal::Invalid);
+        // SAFETY: per the contract above.
+        unsafe { handed(opened, out, report, cap, out_len) }
     })
 }
 
-/// [`xmip_remote_open_local_v1`] within its guard.
-unsafe fn remote_open_local(
-    endpoint: Str,
-    within_ms: u32,
-    out: *mut *mut RemoteHandle,
-    report: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(endpoint) = (unsafe { scope_text(endpoint) }) else {
-        return status::MALFORMED;
-    };
-    let within = std::time::Duration::from_millis(u64::from(within_ms));
-    let opened = Remote::local(endpoint, within, hosted_clock());
-    // SAFETY: per the contract above.
-    unsafe { handed(opened, out, report, cap, out_len) }
-}
-
-/// A remote opened, as a handle in `out`, or why not in `report`.
+/// A remote opened, as a handle in `out`, or why not in `report` with its
+/// refusal's status.
 ///
 /// # Safety
 /// `out` is writable; `report` has room for `cap` bytes; `out_len` is
 /// writable.
 pub(crate) unsafe fn handed(
-    opened: Result<Remote, String>,
+    opened: Result<Remote, Refusal>,
     out: *mut *mut RemoteHandle,
     report: *mut u8,
     cap: usize,
@@ -221,32 +172,20 @@ pub(crate) unsafe fn handed(
                 pending: Mutex::new(None),
                 clustered: Mutex::new(None),
             });
-            // SAFETY: `out` and `out_len` are writable per the contract.
-            unsafe {
-                *out = Box::into_raw(held).cast::<RemoteHandle>();
-                *out_len = 0;
-            }
+            // SAFETY: `out` is writable per the contract.
+            unsafe { *out = Box::into_raw(held).cast::<RemoteHandle>() };
+            // SAFETY: `out_len` is writable per the contract.
+            unsafe { *out_len = 0 };
             status::OK
         }
-        Err(said) => {
-            // SAFETY: per the contract above.
-            unsafe {
-                *out = core::ptr::null_mut();
-                refuse(&said, report, cap, out_len);
-            }
-            status::INVALID
+        Err(refused) => {
+            // SAFETY: `out` is writable per the contract.
+            unsafe { *out = core::ptr::null_mut() };
+            // SAFETY: `report` has room for `cap` bytes and `out_len` is
+            // writable per the contract.
+            unsafe { tell(Err(refused), report, cap, out_len) }
         }
     }
-}
-
-/// The remote behind a handle.
-///
-/// # Safety
-/// `remote` is null or a live handle `xmip_remote_open_v1` or
-/// `xmip_remote_open_local_v1` returned.
-unsafe fn held<'a>(remote: *const RemoteHandle) -> Option<&'a Held> {
-    // SAFETY: per the contract above.
-    unsafe { remote.cast::<Held>().as_ref() }
 }
 
 /// The node's publication as the text its file holds, and its revision. A
@@ -263,31 +202,15 @@ pub unsafe extern "C" fn xmip_remote_publication_v1(
     out_len: *mut usize,
     out_revision: *mut u64,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let told = |held: &Held| {
+        let read = || held.remote.publication().map_err(Refusal::Unavailable);
+        // SAFETY: per the contract above.
+        unsafe { handed_text(&held.pending, read, (out, cap, out_len), out_revision) }
+    };
+    // SAFETY: `remote` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        remote_publication(remote, out, cap, out_len, out_revision)
+        with_held(remote, status::INVALID, told)
     })
-}
-
-/// [`xmip_remote_publication_v1`] within its guard.
-unsafe fn remote_publication(
-    remote: *const RemoteHandle,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-    out_revision: *mut u64,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(held) = (unsafe { held(remote) }) else {
-        return status::INVALID;
-    };
-    let read = || {
-        held.remote
-            .publication()
-            .map_err(|said| (status::UNAVAILABLE, said))
-    };
-    // SAFETY: per the contract above.
-    unsafe { handed_text(&held.pending, read, (out, cap, out_len), out_revision) }
 }
 
 /// Wait until a follower has been told more than `seen` times, or for
@@ -315,49 +238,53 @@ pub unsafe extern "C" fn xmip_remote_wait_v1(
     cap: usize,
     reason_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let waited = |held: &Held| {
+        // SAFETY: the caller's contract is this export's, passed on whole.
+        unsafe {
+            remote_wait(
+                held,
+                (follows, seen, timeout_ms),
+                (out_told, out_revision, out_reachable, out_follows),
+                (reason, cap, reason_len),
+            )
+        }
+    };
+    // SAFETY: `remote` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        remote_wait(
-            remote,
-            (follows, seen, timeout_ms),
-            (out_told, out_revision, out_reachable, out_follows),
-            reason,
-            cap,
-            reason_len,
-        )
+        with_held(remote, status::INVALID, waited)
     })
 }
 
-/// [`xmip_remote_wait_v1`] within its guard.
+/// [`xmip_remote_wait_v1`] over the remote held, within its guard.
+///
+/// # Safety
+/// As [`xmip_remote_wait_v1`].
 unsafe fn remote_wait(
-    remote: *const RemoteHandle,
+    held: &Held,
     (follows, seen, timeout_ms): (u32, u64, u32),
     (out_told, out_revision, out_reachable, out_follows): (*mut u64, *mut u64, *mut u8, *mut u32),
-    reason: *mut u8,
-    cap: usize,
-    reason_len: *mut usize,
+    (reason, cap, reason_len): (*mut u8, usize, *mut usize),
 ) -> i32 {
-    // SAFETY: per the contract above.
-    let (Some(held), Some(follows)) = (unsafe { held(remote) }, Follows::from_wire(follows)) else {
+    let Some(follows) = Follows::from_wire(follows) else {
         return status::INVALID;
     };
     let within = Duration::from_millis(u64::from(timeout_ms));
     let state = match held.remote.follow(follows, seen, within) {
         Ok(state) => state,
-        Err(said) => {
-            // SAFETY: per the contract above.
-            unsafe { refuse(&said, reason, cap, reason_len) };
-            return status::STATE;
-        }
+        // SAFETY: per the contract above.
+        Err(said) => return unsafe { tell(Err(Refusal::State(said)), reason, cap, reason_len) },
     };
-    // SAFETY: per the contract above.
-    unsafe {
-        *out_told = state.told;
-        *out_revision = state.revision;
-        *out_reachable = u8::from(state.reachable);
-        *out_follows = state.follows as u32;
-        refuse(&state.reason, reason, cap, reason_len);
-    }
+    // SAFETY: `out_told` is writable per the contract above.
+    unsafe { *out_told = state.told };
+    // SAFETY: `out_revision` is writable per the contract above.
+    unsafe { *out_revision = state.revision };
+    // SAFETY: `out_reachable` is writable per the contract above.
+    unsafe { *out_reachable = u8::from(state.reachable) };
+    // SAFETY: `out_follows` is writable per the contract above.
+    unsafe { *out_follows = state.follows as u32 };
+    // SAFETY: `reason` has room for `cap` bytes and `reason_len` is
+    // writable per the contract above.
+    unsafe { refuse(&state.reason, reason, cap, reason_len) };
     status::OK
 }
 
@@ -369,11 +296,9 @@ unsafe fn remote_wait(
 /// `remote` is null or a live handle.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_end_v1(remote: *const RemoteHandle) {
-    abi::guarded((), || {
-        // SAFETY: per the contract above.
-        if let Some(held) = unsafe { held(remote) } {
-            held.remote.end();
-        }
+    // SAFETY: per the contract above.
+    abi::guarded((), || unsafe {
+        with_held(remote, (), |held: &Held| held.remote.end());
     });
 }
 
@@ -385,9 +310,11 @@ pub unsafe extern "C" fn xmip_remote_end_v1(remote: *const RemoteHandle) {
 /// `xmip_remote_open_local_v1` returned and nobody freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_free_v1(remote: *mut RemoteHandle) {
-    if !remote.is_null() {
-        // SAFETY: per the contract above, the box this handle was made from.
-        let held = unsafe { Box::from_raw(remote.cast::<Held>()) };
-        abi::guarded((), || drop(held));
-    }
+    abi::guarded((), || {
+        if !remote.is_null() {
+            // SAFETY: per the contract above, the box this handle was made
+            // from, freed once.
+            drop(unsafe { Box::from_raw(remote.cast::<Held>()) });
+        }
+    });
 }

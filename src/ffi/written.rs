@@ -7,17 +7,21 @@
 //! `crate::database`; until 2026-11-17 each .NET surface wrote it again.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
-//! (ADR-0050, amendment 2026-11-16): each reads the text a surface handed
-//! over and writes its answer where it was told.
-#![allow(unsafe_code)]
+//! (ADR-0050, amendment 2026-11-16).
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use std::path::Path;
 
 use abi::ffi::Str;
-use serde_json::{Value, json};
+use serde::Deserialize;
+use serde_json::json;
 
 use crate::database::{self, Upgrade};
-use crate::ffi::text::answer;
+use crate::ffi::text::{answer, json_of};
 
 /// `xmip_operator_sign_file_v1`: [`crate::certificate::sign_request`] — the
 /// request at the path `input` signed by the authority the node
@@ -29,8 +33,8 @@ use crate::ffi::text::answer;
 /// `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_operator_sign_file_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -38,15 +42,23 @@ pub unsafe extern "C" fn xmip_operator_sign_file_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |request, asked| {
-            let asked: Value =
-                serde_json::from_str(asked).map_err(|unread| format!("not JSON: {unread}"))?;
-            let configuration = asked["configuration"]
-                .as_str()
-                .ok_or("an argument names its configuration")?;
-            let chain = asked["chain"].as_str().map(Path::new);
-            crate::certificate::sign_request(Path::new(request), Path::new(configuration), chain)
+            let asked: SignAsked = json_of(asked, "not JSON: ")?;
+            crate::certificate::sign_request(
+                Path::new(request),
+                Path::new(&asked.configuration),
+                asked.chain.as_deref().map(Path::new),
+            )
         })
     }
+}
+
+/// What a signing asks of files: the node configuration naming the
+/// authority, and where its chain is kept whole, null where nowhere.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignAsked {
+    configuration: String,
+    chain: Option<String>,
 }
 
 /// `xmip_database_write_v1`: [`database::write`] — the scripts of the
@@ -58,8 +70,8 @@ pub unsafe extern "C" fn xmip_operator_sign_file_v1(
 /// As [`xmip_operator_sign_file_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_database_write_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -67,22 +79,16 @@ pub unsafe extern "C" fn xmip_database_write_v1(
     // SAFETY: the caller upholds the header's contract, passed on whole.
     unsafe {
         answer(input, argument, out, cap, out_len, |upgrade, folder| {
-            let read: Value =
-                serde_json::from_str(upgrade).map_err(|unread| format!("not JSON: {unread}"))?;
-            let scripts = read["scripts"]
-                .as_array()
-                .ok_or("an upgrade carries its scripts")?
-                .iter()
-                .map(|script| {
-                    let text = |name: &str| script[name].as_str().unwrap_or_default().to_string();
-                    (text("name"), text("text"))
-                })
-                .collect();
-            let version = read["version"]
-                .as_u64()
-                .and_then(|version| u32::try_from(version).ok())
-                .unwrap_or(0);
-            let written = database::write(&Upgrade { version, scripts }, Path::new(folder))?;
+            let given: UpgradeGiven = json_of(upgrade, "not JSON: ")?;
+            let upgrade = Upgrade {
+                version: given.version,
+                scripts: given
+                    .scripts
+                    .into_iter()
+                    .map(|script| (script.name, script.text))
+                    .collect(),
+            };
+            let written = database::write(&upgrade, Path::new(folder))?;
             let paths: Vec<String> = written
                 .iter()
                 .map(|path| path.display().to_string())
@@ -92,6 +98,22 @@ pub unsafe extern "C" fn xmip_database_write_v1(
     }
 }
 
+/// An upgrade as `xmip_database_upgrade_v1` answers it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpgradeGiven {
+    version: u32,
+    scripts: Vec<ScriptGiven>,
+}
+
+/// One script of an upgrade: its file's name and its text.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScriptGiven {
+    name: String,
+    text: String,
+}
+
 /// `xmip_authority_name_v1`: [`crate::certificate::authority_name`] — the
 /// name the cluster `input` names makes its own authority under.
 ///
@@ -99,8 +121,8 @@ pub unsafe extern "C" fn xmip_database_write_v1(
 /// As [`xmip_operator_sign_file_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_authority_name_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -116,10 +138,9 @@ pub unsafe extern "C" fn xmip_authority_name_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use abi::ffi::status;
 
-    type TextFn = unsafe extern "C" fn(Str, Str, *mut u8, usize, *mut usize) -> i32;
+    type TextFn = unsafe extern "C" fn(Str<'_>, Str<'_>, *mut u8, usize, *mut usize) -> i32;
 
     fn asked(export: TextFn, input: &str, argument: &str) -> (i32, String) {
         let mut out = vec![0u8; 4096];
@@ -127,15 +148,18 @@ mod tests {
         // SAFETY: both texts live for the call; `out` has room for its length.
         let code = unsafe {
             export(
-                borrow(input),
-                borrow(argument),
+                Str::new(input),
+                Str::new(argument),
                 out.as_mut_ptr(),
                 out.len(),
                 &raw mut len,
             )
         };
         out.truncate(len.min(out.len()));
-        (code, String::from_utf8(out).expect("UTF-8"))
+        (
+            code,
+            String::from_utf8(out).expect("the answer should be UTF-8"),
+        )
     }
 
     #[test]
@@ -153,7 +177,7 @@ mod tests {
         );
         assert_eq!(
             (code, said),
-            (status::INVALID, format!("No file at {request}."))
+            (status::NOT_FOUND, format!("No file at {request}."))
         );
     }
 
@@ -169,5 +193,18 @@ mod tests {
         let (again, refused) = asked(xmip_database_write_v1, upgrade, &into);
         assert_eq!(again, status::INVALID);
         assert!(refused.starts_with("REFUSED: "), "{refused}");
+    }
+
+    #[test]
+    fn an_upgrade_or_a_signing_left_short_is_refused_naming_what_is_missing() {
+        let place = file::temporary::Folder::new("operate-written-short");
+        let into = place.join("upgrade").display().to_string();
+        let (code, said) = asked(xmip_database_write_v1, r#"{"scripts":[]}"#, &into);
+        assert_eq!(code, status::MALFORMED, "{said}");
+        assert!(said.contains("version"), "{said}");
+
+        let (code, said) = asked(xmip_operator_sign_file_v1, "a.csr", r#"{"chain":null}"#);
+        assert_eq!(code, status::MALFORMED, "{said}");
+        assert!(said.contains("configuration"), "{said}");
     }
 }

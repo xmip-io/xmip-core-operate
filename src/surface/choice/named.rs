@@ -149,7 +149,7 @@ mod tests {
                 .as_deref(),
             Some("Xmip:Certificate and Xmip:PrivateKey are named together or not at all")
         );
-        assert!(Named::checked(Some(here.clone()), None, None, true).is_ok_and(|n| n.kept));
+        assert!(Named::checked(Some(here), None, None, true).is_ok_and(|n| n.kept));
         assert_eq!(
             Named::checked(None, None, Some(gone.clone()), false).err(),
             Some(format!("{} is not there", gone.display()))
@@ -159,6 +159,5 @@ mod tests {
                 .identity()
                 .is_err_and(|said| said.contains("presents"))
         );
-        let _ = std::fs::remove_file(here);
     }
 }

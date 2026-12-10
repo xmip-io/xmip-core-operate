@@ -213,7 +213,7 @@ mod tests {
         let (cluster, node) = (test.scope(), test.node(0).name.clone());
         let at = test.node_scope(0);
 
-        assert!(parts(ROOT).is_empty());
+        assert_eq!(parts(ROOT), [] as [&str; 0]);
         assert_eq!(
             parts(&format!("{at}/ReceivePort")),
             [test.name.as_str(), "node", node.as_str(), "ReceivePort"]

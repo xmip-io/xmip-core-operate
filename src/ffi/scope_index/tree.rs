@@ -1,12 +1,17 @@
 //! The scope tree's composed rules a surface asks rather than keeps: a
 //! scope's parent, its node's own scope and its name, and six figures
 //! summed (section 28.1). Pure.
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface hands over and writes its answer where it was \
+              told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::scope_index::{Figures as Wire, relative};
 
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{items, scope_text};
 use crate::surface::figures::Figures;
 use crate::surface::scope_tree;
 
@@ -18,7 +23,7 @@ use crate::surface::scope_tree;
 /// `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_scope_relative_v1(
-    scope: Str,
+    scope: Str<'_>,
     which: u32,
     out: *mut u8,
     cap: usize,
@@ -60,8 +65,8 @@ pub unsafe extern "C" fn xmip_figures_sum_v1(
         if out.is_null() || (parts.is_null() && len > 0) {
             return status::INVALID;
         }
-        // SAFETY: per the contract above.
-        let parts = unsafe { super::entries(parts, len) };
+        // SAFETY: `parts` points at `len` figures per the contract above.
+        let parts = unsafe { items(&parts, len) };
         let read: Vec<Figures> = parts.iter().map(figures).collect();
         let sum = Figures::sum("", &read);
         // SAFETY: `out` is writable per the contract.
@@ -90,14 +95,8 @@ fn figures(wire: &Wire) -> Figures {
 }
 
 fn wire(figures: &Figures) -> Wire {
-    let [streams, messages, journeys, bytes, retrying, failed] =
-        figures.values.map(|value| value.unwrap_or(0));
-    let published = figures
-        .values
-        .iter()
-        .enumerate()
-        .filter(|(_, value)| value.is_some())
-        .fold(0u8, |bits, (kind, _)| bits | (1 << kind));
+    let ([streams, messages, journeys, bytes, retrying, failed], published) =
+        super::six(figures.values);
 
     Wire {
         streams,

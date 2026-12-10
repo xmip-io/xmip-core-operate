@@ -15,11 +15,11 @@ path = "src/lib.rs"
 # This is it.
 crate-type = ["rlib", "cdylib"]
 
-# The workspace's lints, whose unsafe_code is deny. The C boundary is one
-# folder, src/ffi/ (ADR-0050, amendment 2026-11-16): the operator's table and
-# the exports of xmip_operate.h (ADR-0027). Each file there lowers it at its
-# top with its reason; nothing outside the folder may, and
-# test/Unsafe.Test.ps1 holds it.
+# The workspace's lints, unsafe_code at deny among them. The C boundary is
+# one folder, src/ffi/ (ADR-0050, amendment 2026-11-16): the operator's
+# table and the exports of xmip_operate.h (ADR-0027). Each file there lowers
+# the lint at its top with `#![expect(unsafe_code, reason = "...")]`; nothing
+# outside the folder may, and test/Unsafe.Test.ps1 holds it.
 [lints]
 workspace = true
 
@@ -81,8 +81,10 @@ xcluster = { workspace = true, default-features = false, optional = true }
 # reader (ADR-0031, amendment 2026-11-17), so a remote build links it too.
 configure = { workspace = true }
 # Section 10 hands the designer's views and edits to its language server as
-# JSON, in memory only (ADR-0031 clause 2, ADR-0064).
-serde = { version = "1", features = ["derive"], optional = true }
+# JSON, in memory only (ADR-0031 clause 2, ADR-0064); and every export, a
+# remote build's too, reads the JSON a surface hands over into a struct
+# that refuses a field it does not know and names one left out.
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # A document's tables as section 27 hands them across, and the designer's
 # edits, which change the lines of the cluster's file they touch and leave
@@ -211,7 +213,6 @@ node = [
     "dep:report-security",
     "dep:report-resilience",
     "dep:report-application-dependency",
-    "dep:serde",
     "dep:xevent",
     "xcluster/delivery",
     "dep:toml_edit",

@@ -1,8 +1,9 @@
 //! Section 28.2's surface exports: their shapes, a snapshot read and asked,
-//! its publication answered, a local surface naming no node, and the table's
-//! words; a snapshot's follow, in `follow`.
+//! its publication answered and a local surface naming no node; the
+//! table's words, in `said`, and a snapshot's follow, in `follow`.
 
 mod follow;
+mod said;
 
 use std::path::{Path, PathBuf};
 
@@ -26,7 +27,7 @@ use super::read::{xmip_surface_published_v1, xmip_surface_read_v1};
 use super::{xmip_surface_free_v1, xmip_surface_wait_v1};
 use crate::ffi::publication::xmip_publication_free_v1;
 use crate::ffi::scope_index::xmip_scope_index_free_v1;
-use crate::ffi::text::borrow;
+use abi::ffi::Str;
 use file::temporary::Folder;
 
 #[test]
@@ -85,27 +86,11 @@ fn published(folder: &Path, name: &str, evidence: &str) -> PathBuf {
         observed_unix_nanos: 1,
     });
     let path = folder.join(format!("{name}.xmip"));
-    let text = Publication::whole("a test", &cluster(), &snapshot).to_toml();
-    std::fs::write(&path, text).expect("published");
+    let text = Publication::whole("a test", &cluster(), &snapshot)
+        .to_toml()
+        .expect("the publication should be said");
+    std::fs::write(&path, text).expect("the publication should be written");
     path
-}
-
-fn said(export: declared::SaidFn, input: &str, argument: &str) -> (i32, String) {
-    let mut out = vec![0_u8; 4096];
-    let mut len = 0_usize;
-    // SAFETY: two borrowed strings, a buffer of its stated room and a
-    // writable length.
-    let code = unsafe {
-        export(
-            borrow(input),
-            borrow(argument),
-            out.as_mut_ptr(),
-            out.len(),
-            &raw mut len,
-        )
-    };
-    out.truncate(len);
-    (code, String::from_utf8(out).expect("UTF-8"))
 }
 
 fn asked(
@@ -122,25 +107,26 @@ fn asked(
         export(
             surface,
             0,
-            borrow(input),
-            borrow(argument),
+            Str::new(input),
+            Str::new(argument),
             out.as_mut_ptr(),
             out.len(),
             &raw mut len,
         )
     };
     out.truncate(len);
-    (code, String::from_utf8(out).expect("UTF-8"))
+    (
+        code,
+        String::from_utf8(out).expect("the answer should be UTF-8"),
+    )
 }
 
-fn snapshot_over(path: &std::path::Path) -> *mut declared::Surface {
+fn snapshot_over(path: &Path) -> *mut declared::Surface {
     let text = path.display().to_string();
     let mut surface = core::ptr::null_mut();
     // SAFETY: a borrowed path and a writable handle.
-    assert_eq!(
-        unsafe { xmip_surface_snapshot_v1(borrow(&text), 0, &raw mut surface) },
-        status::OK
-    );
+    let opened = unsafe { xmip_surface_snapshot_v1(Str::new(&text), 0, &raw mut surface) };
+    assert_eq!(opened, status::OK);
     surface
 }
 
@@ -151,10 +137,8 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     let surface = snapshot_over(&path);
     let mut answers = 0_u8;
     // SAFETY: a live surface and a writable answer.
-    assert_eq!(
-        unsafe { xmip_surface_answers_v1(surface, &raw mut answers) },
-        status::OK
-    );
+    let answered = unsafe { xmip_surface_answers_v1(surface, &raw mut answers) };
+    assert_eq!(answered, status::OK);
     assert_eq!(answers, 1);
 
     let read = |seen: u64| {
@@ -178,7 +162,7 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
         let head: Value = if len == 0 {
             Value::Null
         } else {
-            serde_json::from_slice(&out).expect("JSON")
+            serde_json::from_slice(&out).expect("the head should be JSON")
         };
         (code, head, publication, index)
     };
@@ -188,13 +172,14 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     assert_eq!(head["changed"], true);
     assert_eq!(head["root"], cluster());
     assert!(!publication.is_null() && !index.is_null());
-    // SAFETY: handles this section handed out, freed once.
-    unsafe {
-        xmip_publication_free_v1(publication);
-        xmip_scope_index_free_v1(index);
-    }
+    // SAFETY: a handle this section handed out, freed once.
+    unsafe { xmip_publication_free_v1(publication) };
+    // SAFETY: as above.
+    unsafe { xmip_scope_index_free_v1(index) };
 
-    let reading = head["reading"].as_u64().expect("a reading");
+    let reading = head["reading"]
+        .as_u64()
+        .expect("the head should name its reading");
     let (_, again, publication, index) = read(reading);
     assert_eq!(again, Value::Null, "an unchanged reading says nothing");
     assert!(publication.is_null() && index.is_null());
@@ -205,7 +190,7 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     })
     .to_string();
     let (code, acted) = asked(xmip_surface_act_v1, surface, &act, "");
-    let acted: Value = serde_json::from_str(&acted).expect("JSON");
+    let acted: Value = serde_json::from_str(&acted).expect("the results should be JSON");
     assert_eq!(acted["results"][0]["target"], "s");
     let acted = acted["results"][0].clone();
     assert_eq!(
@@ -219,18 +204,33 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
     // Its standing says so before anything is asked, so a surface offers
     // no act it would only decline.
     let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
-    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    let standing: Value = serde_json::from_str(&standing).expect("the standing should be JSON");
     assert_eq!(standing["declines"], crate::surface::snapshot::NOT_ACTED);
 
     let pause = serde_json::json!({ "scope": cluster(), "action": "pause", "who": "w" });
     let (_, control) = asked(xmip_surface_control_v1, surface, &pause.to_string(), "");
     assert!(control.contains(r#""applied":false"#), "{control}");
-    let control: Value = serde_json::from_str(&control).expect("JSON");
+    let control: Value = serde_json::from_str(&control).expect("the outcome should be JSON");
     assert_eq!(
         control["outcome"].as_i64(),
         Some(i64::from(abi::operate::words::outcome::REFUSED)),
         "a snapshot takes no pause"
     );
+
+    // What a surface asks of a node reads as its shape or is refused,
+    // naming the member left out or not known.
+    let short = serde_json::json!({ "scope": cluster(), "action": "pause" });
+    let (code, refused) = asked(xmip_surface_control_v1, surface, &short.to_string(), "");
+    assert_eq!(code, status::MALFORMED, "{refused}");
+    assert!(refused.contains("who"), "{refused}");
+    let (code, refused) = asked(
+        xmip_surface_failed_v1,
+        surface,
+        r#"{"scope":"s","from":0,"most":1,"page":2}"#,
+        "",
+    );
+    assert_eq!(code, status::MALFORMED, "{refused}");
+    assert!(refused.contains("page"), "{refused}");
 
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
@@ -264,75 +264,20 @@ fn a_surface_answers_its_publication_as_its_publisher_wrote_it_and_nothing_where
 fn a_local_surface_naming_no_node_says_so_and_answers_nothing() {
     let mut surface = core::ptr::null_mut();
     // SAFETY: an empty endpoint and a writable handle.
-    assert_eq!(
-        unsafe { xmip_surface_local_v1(borrow(""), 0, &raw mut surface) },
-        status::OK
-    );
+    let opened = unsafe { xmip_surface_local_v1(Str::empty(), 0, &raw mut surface) };
+    assert_eq!(opened, status::OK);
     let (_, source) = asked(xmip_surface_source_v1, surface, "", "");
     assert!(
         source.ends_with(crate::surface::listener::UNNAMED),
         "{source}"
     );
     let (code, refused) = asked(xmip_surface_secrets_v1, surface, &node(), "");
-    assert_eq!((code, refused), (status::INVALID, source));
+    assert_eq!((code, refused), (status::UNAVAILABLE, source));
     // A listener declines no act of itself: an act is asked at a node's
     // door, which decides.
     let (_, standing) = asked(super::asked::xmip_surface_standing_v1, surface, "", "");
-    let standing: Value = serde_json::from_str(&standing).expect("JSON");
+    let standing: Value = serde_json::from_str(&standing).expect("the standing should be JSON");
     assert_eq!(standing["declines"], "");
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };
-}
-
-#[test]
-fn a_line_over_a_document_is_decided_in_the_table_s_own_words() {
-    let line = r#"{"asked":"line","base":"/b"}"#;
-    let (code, chosen) = said(
-        xmip_surface_decided_v1,
-        line,
-        r#"{"Surface":"local","Local":"xmip-a"}"#,
-    );
-    // Read as JSON, never compared as text: a map's order is serde_json's,
-    // and another crate in the estate's one workspace may turn on its
-    // `preserve_order`.
-    assert_eq!(code, status::OK);
-    assert_eq!(
-        serde_json::from_str::<Value>(&chosen).expect("JSON"),
-        serde_json::json!({ "endpoint": "xmip-a", "surface": "local" })
-    );
-
-    let (code, refused) = said(
-        xmip_surface_decided_v1,
-        r#"{"asked":"host"}"#,
-        r#"{"Surface":"x"}"#,
-    );
-    assert_eq!(code, status::INVALID);
-    assert_eq!(
-        refused,
-        "Xmip:Surface is \"x\"; it is \"local\", \"snapshot\" or \"remote\""
-    );
-
-    let (code, named) = said(xmip_surface_named_v1, r#"{"certificate":"c.pem"}"#, "");
-    assert_eq!(code, status::INVALID);
-    assert!(named.contains("named together"), "{named}");
-
-    let (_, unlisted) = said(
-        xmip_surface_unlisted_v1,
-        r#"{"listed":false,"scope":"s","source":"src"}"#,
-        "",
-    );
-    assert!(unlisted.starts_with("NOT LISTED: src"), "{unlisted}");
-    let at = node();
-    let located = format!("{at}/SendPort/p/SendLocation/x");
-    let (_, port) = said(xmip_surface_port_at_v1, &located, "");
-    assert_eq!(
-        serde_json::from_str::<Value>(&port).expect("JSON"),
-        serde_json::json!({ "node": at.as_str(), "port": "p" })
-    );
-    assert_eq!(said(xmip_surface_remote_refusal_v1, "node1:7401", "").1, "");
-    assert!(
-        said(xmip_surface_local_refusal_v1, " ", "")
-            .1
-            .starts_with("A local node")
-    );
 }

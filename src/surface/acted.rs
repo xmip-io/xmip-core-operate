@@ -190,20 +190,17 @@ impl SecretRecord {
             secret[name].as_str().unwrap_or_default().to_string()
         };
 
-        answer["secrets"]
-            .as_array()
-            .map(|secrets| {
-                secrets
-                    .iter()
-                    .map(|secret| Self {
-                        name: text(secret, "name"),
-                        kind: text(secret, "kind"),
-                        set_unix_nanos: secret["set_unix_nanos"].as_u64().unwrap_or(0),
-                        set_by: text(secret, "set_by"),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        answer["secrets"].as_array().map_or_default(|secrets| {
+            secrets
+                .iter()
+                .map(|secret| Self {
+                    name: text(secret, "name"),
+                    kind: text(secret, "kind"),
+                    set_unix_nanos: secret["set_unix_nanos"].as_u64().unwrap_or(0),
+                    set_by: text(secret, "set_by"),
+                })
+                .collect()
+        })
     }
 }
 

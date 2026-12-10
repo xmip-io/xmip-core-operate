@@ -41,14 +41,15 @@ pub mod subscription_query;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use action::ActionId;
 use observe::topology::from_to::FromTo;
 use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming};
 use observe::{Subscription, Unheard, WorkProcessInstances};
+use xcore::wake::Revision;
 
+use crate::Refusal;
 use acted::{Acted, ScopeAction, ScopeOperation, SecretOperation, SecretRecord};
 use failed_message_list::FailedMessageList;
 use figures::Figures;
@@ -65,6 +66,23 @@ use scope_tree::ROOT;
 pub struct SurfaceChange {
     pub revision: u64,
     pub source: String,
+}
+
+/// How long a watch with nothing to look at rests before it rests again.
+/// The raise of its stop wakes it at once, so no end waits on this.
+const REST: Duration = Duration::from_secs(3600);
+
+/// Whether a watch's stop is raised. A stop is a [`Revision`] raised once,
+/// from any thread, which wakes every wait on it at once: a watch never
+/// looks at it again and again.
+#[must_use]
+pub fn stopped(stop: &Revision) -> bool {
+    stop.now() > 0
+}
+
+/// Rest until `stop` is raised.
+fn rest_until(stop: &Revision) {
+    while stop.wait(0, REST) == 0 {}
 }
 
 /// What a surface reads and the two acts on a scope it takes. Every other
@@ -178,16 +196,15 @@ pub trait OperatorSurface {
     }
 
     /// Tell `each` that the publication may have advanced — first at once,
-    /// then each time it does — until `stop` is set.
-    fn watch(&self, stop: &AtomicBool, each: &mut dyn FnMut(&SurfaceChange)) {
+    /// then each time it does — until `stop` is raised, which ends the watch
+    /// at once ([`stopped`]). Shared, so what tells the watch from another
+    /// thread wakes the same wait.
+    fn watch(&self, stop: &Arc<Revision>, each: &mut dyn FnMut(&SurfaceChange)) {
         each(&SurfaceChange {
             revision: 0,
             source: self.source(),
         });
-
-        while !stop.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        rest_until(stop);
     }
 
     /// The Subscriptions the nodes route by.
@@ -254,11 +271,11 @@ pub trait OperatorSurface {
     /// # Errors
     ///
     /// Why they were not listed.
-    fn secrets(&self, _node: &str) -> Result<Vec<SecretRecord>, String> {
-        Err(format!(
+    fn secrets(&self, _node: &str) -> Result<Vec<SecretRecord>, Refusal> {
+        Err(Refusal::Unsupported(format!(
             "{} reaches no node, so lists no secrets",
             self.source()
-        ))
+        )))
     }
 
     /// Set the secret `name` of `kind` on the node at `node`, as `who`.
@@ -294,15 +311,15 @@ pub struct Asked {
 /// # Errors
 ///
 /// Why it does not read: not JSON, or no action Xmip declares.
-pub fn asked(input: &str) -> Result<(ActionId, Vec<Asked>), String> {
+pub fn asked(input: &str) -> Result<(ActionId, Vec<Asked>), Refusal> {
     let asked: serde_json::Value =
-        serde_json::from_str(input).map_err(|error| error.to_string())?;
+        serde_json::from_str(input).map_err(|error| Refusal::Malformed(error.to_string()))?;
     let action = asked["action"]
         .as_u64()
         .and_then(|wire| u32::try_from(wire).ok())
         .map(ActionId::from_wire)
         .filter(|action| action.declared().is_some())
-        .ok_or("REFUSED: no action Xmip declares")?;
+        .ok_or_else(|| Refusal::Invalid("REFUSED: no action Xmip declares".to_string()))?;
     let objects = asked["objects"].as_array().map_or(&[][..], Vec::as_slice);
     let text =
         |one: &serde_json::Value, key: &str| one[key].as_str().unwrap_or_default().to_string();
@@ -331,4 +348,9 @@ pub fn by_node(objects: &[Asked]) -> Vec<(&str, Vec<usize>)> {
         }
     }
     nodes
+}
+
+/// A value a line or a document gives, none where it is blank.
+pub(crate) fn given(value: Option<&str>) -> Option<&str> {
+    value.filter(|value| !value.trim().is_empty())
 }

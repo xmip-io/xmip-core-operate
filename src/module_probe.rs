@@ -66,29 +66,38 @@ impl ModuleProbed {
 /// The library at `library`, probed.
 #[must_use]
 pub fn probe(library: &str) -> ModuleProbed {
-    said(library, &probed::probe(Path::new(library)))
+    said(library, probed::probe(Path::new(library)))
 }
 
-fn said(library: &str, probed: &Probed) -> ModuleProbed {
-    let declared = probed.descriptor.as_ref();
-    let text = |read: fn(&abi::ModuleDescriptor) -> String| declared.map(read).unwrap_or_default();
+/// What `probed` found, its words moved into the answer.
+fn said(library: &str, probed: Probed) -> ModuleProbed {
+    let conforms = probed.conforms();
+    let (provider, module, standard, abi_version, trait_version, module_version) =
+        probed.descriptor.map_or_default(|d| {
+            (
+                d.provider,
+                d.module,
+                d.standard,
+                d.abi_version,
+                format!("{}.{}", d.trait_major, d.trait_minor),
+                format!("{}.{}.{}", d.module_major, d.module_minor, d.module_patch),
+            )
+        });
 
     ModuleProbed {
         library: library.to_string(),
         status: probed.status,
-        provider: text(|d| d.provider.clone()),
-        module: text(|d| d.module.clone()),
-        standard: text(|d| d.standard.clone()),
-        abi_version: declared.map_or(0, |d| d.abi_version),
-        trait_version: text(|d| format!("{}.{}", d.trait_major, d.trait_minor)),
-        module_version: text(|d| {
-            format!("{}.{}.{}", d.module_major, d.module_minor, d.module_patch)
-        }),
-        last_error: probed.last_error.clone(),
-        unloadable: probed.unloadable.clone(),
-        refusal: probed.refusal.clone(),
-        conforms: probed.conforms(),
-        log: probed.log.clone(),
+        provider,
+        module,
+        standard,
+        abi_version,
+        trait_version,
+        module_version,
+        last_error: probed.last_error,
+        unloadable: probed.unloadable,
+        refusal: probed.refusal,
+        conforms,
+        log: probed.log,
     }
 }
 

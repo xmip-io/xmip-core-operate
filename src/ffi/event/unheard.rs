@@ -1,10 +1,17 @@
 //! `xmip_operate.h` section 11, who is not heard: the members of the
 //! cluster the process's hub does not hear now — carried with every drained
 //! batch and asked of the hub — forwarded (ADR-0065, amendment 2026-10-02).
-//! The members not heard are the cluster's delivery's; their words are `observe::Unheard`'s; this
-//! writes them in the header's JSON once, for a batch, the hub and the
-//! subscriptions list alike.
-#![allow(unsafe_code)]
+//! The members not heard are the cluster's delivery's; their words are
+//! `observe::Unheard`'s; this writes them in the header's JSON once, for a
+//! batch, the hub and the subscriptions list alike.
+#![cfg_attr(
+    feature = "node",
+    expect(
+        unsafe_code,
+        reason = "each export reads a batch the program holds and writes the members not heard \
+                  where it was told"
+    )
+)]
 
 #[cfg(feature = "node")]
 use abi::ffi::status;
@@ -19,6 +26,8 @@ use xcluster::delivery::hub::Hub;
 use super::hub::Batch;
 #[cfg(feature = "node")]
 use crate::ffi::rule::refuse;
+#[cfg(feature = "node")]
+use crate::ffi::text::{object, with_held};
 
 /// The members not heard, as the header writes them.
 pub(super) fn listed(unheard: &[Unheard]) -> Value {
@@ -49,32 +58,20 @@ pub unsafe extern "C" fn xmip_event_batch_unheard_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_batch_unheard(batch, out, cap, out_len)
-    })
-}
-
-/// [`xmip_event_batch_unheard_v1`] within its guard.
-#[cfg(feature = "node")]
-unsafe fn event_batch_unheard(
-    batch: *const EventBatch,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract, a live batch or null.
-    let Some(batch) = (unsafe { batch.cast::<Batch>().as_ref() }) else {
-        return status::INVALID;
+    let told = |batch: &Batch| {
+        let text = object([
+            ("changed", Value::Bool(batch.unheard_changed)),
+            ("unheard", listed(&batch.unheard)),
+        ])
+        .to_string();
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     };
-    let text = json!({
-        "changed": batch.unheard_changed,
-        "unheard": listed(&batch.unheard),
+    // SAFETY: per the contract above, a live batch or null.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(batch, status::INVALID, told)
     })
-    .to_string();
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
 }
 
 /// `xcluster::delivery::hub::Hub::unheard` on the process's hub, forwarded.
@@ -88,17 +85,10 @@ pub unsafe extern "C" fn xmip_event_unheard_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_unheard(out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        let text = object([("unheard", listed(&Hub::process().unheard()))]).to_string();
+        // SAFETY: `out` and `out_len` per the contract.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     })
-}
-
-/// [`xmip_event_unheard_v1`] within its guard.
-#[cfg(feature = "node")]
-unsafe fn event_unheard(out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
-    let text = json!({ "unheard": listed(&Hub::process().unheard()) }).to_string();
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
 }

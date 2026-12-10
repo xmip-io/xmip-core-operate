@@ -6,7 +6,11 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the path a surface handed over
 //! and writes its answer where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads the path a surface handed over and writes its answer where it was \
+              told"
+)]
 
 use abi::ffi::{Str, status};
 
@@ -22,7 +26,7 @@ use crate::module_probe;
 /// `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_module_probe_v1(
-    library: Str,
+    library: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -46,7 +50,6 @@ pub unsafe extern "C" fn xmip_module_probe_v1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use serde_json::json;
 
     #[test]
@@ -61,12 +64,12 @@ mod tests {
         // SAFETY: a borrowed string, a buffer of its stated room and a
         // writable length, as the header requires.
         let code = unsafe {
-            xmip_module_probe_v1(borrow(library), out.as_mut_ptr(), out.len(), &raw mut len)
+            xmip_module_probe_v1(Str::new(library), out.as_mut_ptr(), out.len(), &raw mut len)
         };
 
         assert_eq!(code, status::OK);
         assert!(len <= out.len(), "the answer fits");
-        serde_json::from_slice(&out[..len]).expect("the answer is JSON")
+        serde_json::from_slice(&out[..len]).expect("the answer should be JSON")
     }
 
     #[test]
@@ -89,11 +92,7 @@ mod tests {
 
     #[test]
     fn a_path_that_is_not_utf8_is_malformed() {
-        let bytes = [0xff_u8, 0xfe];
-        let library = Str {
-            ptr: bytes.as_ptr(),
-            len: bytes.len(),
-        };
+        let library = crate::ffi::text::unchecked(&[0xff, 0xfe]);
         let mut len = 0_usize;
 
         // SAFETY: two readable bytes; no room, and a writable length.

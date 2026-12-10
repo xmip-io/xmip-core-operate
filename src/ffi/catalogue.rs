@@ -8,55 +8,44 @@
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): it reads the name a surface handed over
 //! and writes its answer where it was told.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads the name a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::{Str, status};
 
-use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::Refusal;
+use crate::ffi::text::{scope_text, tell};
 use runtime::catalogue;
 
-/// `xmip_technology_catalogue_v1`: [`catalogue::catalogue`].
+/// `xmip_technology_catalogue_v1`: [`catalogue::catalogue`];
+/// `XMIP_E_INVALID` with the refusal for a name no technology carried has.
 ///
 /// # Safety
 /// As the header states: `technology` readable for its length, `out` room
 /// for `cap` bytes, `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_technology_catalogue_v1(
-    technology: Str,
+    technology: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        technology_catalogue(technology, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `technology`:
+        // its bytes are the caller's, alive for the call, and not freed here.
+        let Some(technology) = (unsafe { scope_text(technology) }) else {
+            return status::MALFORMED;
+        };
+
+        crate::catalogue::carried();
+        let answered = catalogue::catalogue(technology).map_err(Refusal::Invalid);
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable,
+        // per the contract.
+        unsafe { tell(answered, out, cap, out_len) }
     })
-}
-
-/// [`xmip_technology_catalogue_v1`] within its guard.
-unsafe fn technology_catalogue(
-    technology: Str,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `technology`: its
-    // bytes are the caller's, alive for the call, and not freed here.
-    let Some(technology) = (unsafe { scope_text(technology) }) else {
-        return status::MALFORMED;
-    };
-
-    crate::catalogue::carried();
-    let (code, text) = match catalogue::catalogue(technology) {
-        Ok(answer) => (status::OK, answer),
-        Err(refusal) => (status::INVALID, refusal),
-    };
-
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable, per
-    // the contract; the text shape a refusal takes is the answer's too.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
 }
 
 #[cfg(test)]
@@ -72,36 +61,16 @@ mod tests {
 
     #[test]
     fn the_catalogue_is_written_whole_and_an_unknown_name_is_refused() {
-        let mut needed = 0usize;
-        let empty = Str {
-            ptr: std::ptr::null(),
-            len: 0,
-        };
-        // SAFETY: a null buffer of capacity 0 asks for the length only.
-        let code = unsafe {
-            xmip_technology_catalogue_v1(empty, std::ptr::null_mut(), 0, &raw mut needed)
-        };
-        assert_eq!(code, status::OK);
-
-        let mut buffer = vec![0u8; needed];
-        // SAFETY: `buffer` has room for `needed` bytes.
-        let code = unsafe {
-            xmip_technology_catalogue_v1(empty, buffer.as_mut_ptr(), buffer.len(), &raw mut needed)
-        };
-        assert_eq!(code, status::OK);
-        let said = String::from_utf8(buffer).expect("UTF-8");
+        let said = String::from_utf8(whole()).expect("the catalogue should be UTF-8");
         assert!(said.starts_with("{\"technologies\":["), "{said}");
 
         let name = "xmip-core-transport-nowhere";
-        let named = Str {
-            ptr: name.as_ptr(),
-            len: name.len(),
-        };
         let mut refusal = vec![0u8; 256];
+        let mut needed = 0usize;
         // SAFETY: `refusal` has room for 256 bytes.
         let code = unsafe {
             xmip_technology_catalogue_v1(
-                named,
+                Str::new(name),
                 refusal.as_mut_ptr(),
                 refusal.len(),
                 &raw mut needed,
@@ -112,26 +81,27 @@ mod tests {
     }
 
     /// The whole catalogue as a surface asks it: its length, then itself.
-    fn whole() -> serde_json::Value {
-        let every = Str {
-            ptr: std::ptr::null(),
-            len: 0,
-        };
+    fn whole() -> Vec<u8> {
+        let every = Str::empty();
         let mut needed = 0usize;
         // SAFETY: a null buffer of capacity 0 asks for the length only.
-        unsafe { xmip_technology_catalogue_v1(every, std::ptr::null_mut(), 0, &raw mut needed) };
+        let code = unsafe {
+            xmip_technology_catalogue_v1(every, std::ptr::null_mut(), 0, &raw mut needed)
+        };
+        assert_eq!(code, status::OK);
         let mut buffer = vec![0u8; needed];
         // SAFETY: `buffer` has room for `needed` bytes.
         let code = unsafe {
             xmip_technology_catalogue_v1(every, buffer.as_mut_ptr(), buffer.len(), &raw mut needed)
         };
         assert_eq!(code, status::OK);
-        serde_json::from_slice(&buffer).expect("the catalogue is JSON")
+        buffer
     }
 
     #[test]
     fn every_technology_gathered_is_answered_though_no_node_here_loaded_it() {
-        let whole = whole();
+        let whole: serde_json::Value =
+            serde_json::from_slice(&whole()).expect("the catalogue should be JSON");
         // The side a technology's setting applies on, as the catalogue says it.
         let applies = |technology: &str, setting: &str| {
             whole["technologies"]

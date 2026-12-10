@@ -14,20 +14,19 @@ fn a_follow_tells_at_once_then_each_replacement() {
     let surface = snapshot_over(&path);
     let (mut told, mut revision) = (0_u64, 0_u64);
     // SAFETY: a live surface and writable answers.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert_eq!(told, 1, "told once at once");
 
     let next = folder.join("next.xmip");
-    std::fs::copy(published(&folder, "follow-next", "second"), &next).expect("copied");
-    std::fs::rename(&next, &path).expect("replaced");
+    std::fs::copy(published(&folder, "follow-next", "second"), &next)
+        .expect("the next publication should be copied");
+    std::fs::rename(&next, &path).expect("the publication should be replaced");
     // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 1, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, 1, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert!(told >= 2, "the replacement is told: {told}");
 
     // SAFETY: a handle this section handed out, freed once.
@@ -45,20 +44,19 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     let surface = snapshot_over(&path);
     let (mut told, mut revision) = (0_u64, 0_u64);
     // SAFETY: a live surface and writable answers.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, 0, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert_eq!(told, 1, "told at once that nothing is there");
 
-    std::fs::create_dir_all(&directory).expect("made");
-    std::fs::copy(published(&sources, "arrival", "first"), &path).expect("landed");
+    std::fs::create_dir_all(&directory).expect("the folder should be made");
+    std::fs::copy(published(&sources, "arrival", "first"), &path)
+        .expect("the publication should land");
     let mut seen = told;
     // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert!(told > seen, "the arrival is told: {told}");
 
     // A replacement after it is told as any follow tells one; the arrival
@@ -68,13 +66,12 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     seen = told;
     let next = directory.join("snapshot.xmip.next");
     let second = published(&sources, "arrival-next", "second");
-    std::fs::copy(&second, &next).expect("copied");
-    std::fs::rename(&next, &path).expect("replaced");
+    std::fs::copy(&second, &next).expect("the next publication should be copied");
+    std::fs::rename(&next, &path).expect("the publication should be replaced");
     // SAFETY: as above.
-    assert_eq!(
-        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-        status::OK
-    );
+    let waited =
+        unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) };
+    assert_eq!(waited, status::OK);
     assert!(told > seen, "the replacement is told: {told}");
 
     // A publication again, byte for byte the last: the copy keeps its
@@ -85,13 +82,12 @@ fn a_follow_begun_before_its_directory_is_made_tells_once_it_is() {
     #[cfg(feature = "node")]
     {
         seen = told;
-        std::fs::copy(&second, &next).expect("copied");
-        std::fs::rename(&next, &path).expect("replaced");
+        std::fs::copy(&second, &next).expect("the publication again should be copied");
+        std::fs::rename(&next, &path).expect("the publication should be replaced");
         // SAFETY: as above.
-        assert_eq!(
-            unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) },
-            status::OK
-        );
+        let waited =
+            unsafe { xmip_surface_wait_v1(surface, seen, 5_000, &raw mut told, &raw mut revision) };
+        assert_eq!(waited, status::OK);
         assert!(told > seen, "the same publication again is told: {told}");
     }
 

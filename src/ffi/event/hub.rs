@@ -12,7 +12,11 @@
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
 //! (ADR-0050, amendment 2026-11-16): a program hands over where to write.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "a subscription and a batch cross as handles the program frees, and each export \
+              writes where it was told"
+)]
 
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -26,7 +30,8 @@ use xcluster::delivery::hub::{EventSubscription, Hub};
 use xcluster::delivery::listener::Listener;
 use xevent::Event;
 
-use crate::ffi::rule::refuse;
+use crate::Refusal;
+use crate::ffi::text::{Context, tell, with_held};
 
 use super::crossing::{Texts, asked, event_of, subscriber, texts_of, view_of};
 
@@ -39,28 +44,16 @@ struct Held {
 
 /// A drained batch: the Events, their texts, the header's structs
 /// borrowing from both, and who was not heard when it was drained. Nothing
-/// here moves while the batch lives.
+/// here moves while the batch lives: each borrow is of a heap buffer the
+/// batch owns. The program holds the views until it frees the batch, a life
+/// no Rust lifetime names, so they are kept as `'static` and the borrowers
+/// are dropped before what they borrow.
 pub(super) struct Batch {
+    views: Vec<Wire<'static>>,
+    _texts: Vec<Texts<'static>>,
     _events: Vec<Arc<Event>>,
-    _texts: Vec<Texts>,
-    views: Vec<Wire>,
     pub(super) unheard: Vec<observe::Unheard>,
     pub(super) unheard_changed: bool,
-}
-
-/// The program's callback context, carried to the listener's thread.
-struct Context(*mut c_void);
-
-// SAFETY: the header makes the context the program's, used only by its own
-// callback on the thread the runtime starts; the runtime never reads it.
-unsafe impl Send for Context {}
-
-impl Context {
-    /// The pointer, taken through the whole wrapper so a closure moves
-    /// the wrapper and not the bare pointer.
-    const fn get(&self) -> *mut c_void {
-        self.0
-    }
 }
 
 /// `xcluster::delivery::hub::Hub::subscribe` on the process's hub, forwarded, as the
@@ -73,9 +66,9 @@ impl Context {
 /// and `said_len` are writable; `said` has room for `said_cap` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_event_subscribe_v1(
-    program: Str,
-    directory: Str,
-    filter: *const EventFilter,
+    program: Str<'_>,
+    directory: Str<'_>,
+    filter: *const EventFilter<'_>,
     capacity: usize,
     out: *mut *mut Handle,
     said: *mut u8,
@@ -93,20 +86,19 @@ pub unsafe extern "C" fn xmip_event_subscribe_v1(
 /// [`xmip_event_subscribe_v1`] within its guard.
 #[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
 unsafe fn event_subscribe(
-    program: Str,
-    directory: Str,
-    filter: *const EventFilter,
+    program: Str<'_>,
+    directory: Str<'_>,
+    filter: *const EventFilter<'_>,
     capacity: usize,
     out: *mut *mut Handle,
     said: *mut u8,
     said_cap: usize,
     said_len: *mut usize,
 ) -> i32 {
-    // SAFETY: out and said_len are writable per the contract.
-    unsafe {
-        *out = core::ptr::null_mut();
-        *said_len = 0;
-    }
+    // SAFETY: out is writable per the contract.
+    unsafe { *out = core::ptr::null_mut() };
+    // SAFETY: said_len is writable per the contract.
+    unsafe { *said_len = 0 };
     // SAFETY: the caller upholds the header's contract on every argument.
     let asked = unsafe { asked(program, directory, filter) };
     let (audit, filter) = match asked {
@@ -117,7 +109,7 @@ unsafe fn event_subscribe(
     let subscribed = subscriber(&filter, &audit).and_then(|subscriber| {
         Hub::process()
             .subscribe(subscriber, filter, capacity)
-            .map_err(|refused| refused.to_string())
+            .map_err(|refused| Refusal::Auth(refused.to_string()))
     });
     match subscribed {
         Ok(subscription) => {
@@ -125,11 +117,8 @@ unsafe fn event_subscribe(
             unsafe { *out = handle(Some(subscription), None) };
             status::OK
         }
-        Err(refused) => {
-            // SAFETY: said and said_len per the contract.
-            unsafe { refuse(&refused, said, said_cap, said_len) };
-            status::AUTH
-        }
+        // SAFETY: said and said_len per the contract.
+        Err(refused) => unsafe { tell(Err(refused), said, said_cap, said_len) },
     }
 }
 
@@ -141,9 +130,9 @@ unsafe fn event_subscribe(
 /// from another thread until the handle is unsubscribed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_event_listen_v1(
-    program: Str,
-    directory: Str,
-    filter: *const EventFilter,
+    program: Str<'_>,
+    directory: Str<'_>,
+    filter: *const EventFilter<'_>,
     capacity: usize,
     callback: Callback,
     context: *mut c_void,
@@ -163,9 +152,9 @@ pub unsafe extern "C" fn xmip_event_listen_v1(
 /// [`xmip_event_listen_v1`] within its guard.
 #[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
 unsafe fn event_listen(
-    program: Str,
-    directory: Str,
-    filter: *const EventFilter,
+    program: Str<'_>,
+    directory: Str<'_>,
+    filter: *const EventFilter<'_>,
     capacity: usize,
     callback: Callback,
     context: *mut c_void,
@@ -198,7 +187,7 @@ unsafe fn event_listen(
     let Some(subscription) = held.drained else {
         return status::INTERNAL;
     };
-    let context = Context(context);
+    let context = Context::new(context);
 
     let listening = subscription.listen(move |event| {
         let texts = texts_of(event);
@@ -212,7 +201,11 @@ unsafe fn event_listen(
             unsafe { *out = handle(None, Some(listener)) };
             status::OK
         }
-        Err(_) => status::CAPACITY,
+        Err(unstarted) => {
+            let refusal = Refusal::Capacity(unstarted.to_string());
+            // SAFETY: said and said_len per the contract.
+            unsafe { tell(Err(refusal), said, said_cap, said_len) }
+        }
     }
 }
 
@@ -227,45 +220,49 @@ pub unsafe extern "C" fn xmip_event_next_v1(
     timeout_ms: u32,
     max: usize,
     out_batch: *mut *mut EventBatch,
-    out_events: *mut *const Wire,
+    out_events: *mut *const Wire<'_>,
     out_len: *mut usize,
     out_refused: *mut u64,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_next(
-            subscription,
-            timeout_ms,
-            max,
-            out_batch,
-            out_events,
-            out_len,
-            out_refused,
-        )
+    let drained = |held: &Held| {
+        // SAFETY: the caller's contract is this export's, passed on whole.
+        unsafe {
+            event_next(
+                held,
+                (timeout_ms, max),
+                out_batch,
+                out_events,
+                out_len,
+                out_refused,
+            )
+        }
+    };
+    abi::guarded(status::PANIC, || {
+        // SAFETY: `out_batch` is writable per the contract.
+        unsafe { *out_batch = core::ptr::null_mut() };
+        // SAFETY: `out_events` is writable per the contract.
+        unsafe { *out_events = core::ptr::null() };
+        // SAFETY: `out_len` is writable per the contract.
+        unsafe { *out_len = 0 };
+        // SAFETY: `out_refused` is writable per the contract.
+        unsafe { *out_refused = 0 };
+        // SAFETY: per the contract, a live handle or null.
+        unsafe { with_held(subscription.cast_const(), status::INVALID, drained) }
     })
 }
 
-/// [`xmip_event_next_v1`] within its guard.
+/// [`xmip_event_next_v1`] over the subscription held, within its guard.
+///
+/// # Safety
+/// Every `out_` pointer is writable.
 unsafe fn event_next(
-    subscription: *mut Handle,
-    timeout_ms: u32,
-    max: usize,
+    held: &Held,
+    (timeout_ms, max): (u32, usize),
     out_batch: *mut *mut EventBatch,
-    out_events: *mut *const Wire,
+    out_events: *mut *const Wire<'_>,
     out_len: *mut usize,
     out_refused: *mut u64,
 ) -> i32 {
-    // SAFETY: every out pointer is writable per the contract.
-    unsafe {
-        *out_batch = core::ptr::null_mut();
-        *out_events = core::ptr::null();
-        *out_len = 0;
-        *out_refused = 0;
-    }
-    // SAFETY: per the contract, a live handle or null.
-    let Some(held) = (unsafe { subscription.cast::<Held>().as_ref() }) else {
-        return status::INVALID;
-    };
     let Some(subscription) = &held.drained else {
         return status::STATE;
     };
@@ -274,33 +271,42 @@ unsafe fn event_next(
     if delivery.events.is_empty() && delivery.refused == 0 && !delivery.unheard_changed {
         return status::TIMEOUT;
     }
-    let texts: Vec<Texts> = delivery
+    let texts: Vec<Texts<'_>> = delivery
         .events
         .iter()
         .map(|event| texts_of(event))
         .collect();
-    let views = delivery
+    let views: Vec<Wire<'_>> = delivery
         .events
         .iter()
         .zip(&texts)
         .map(|(event, texts)| view_of(event, texts))
         .collect();
+    // SAFETY: the views borrow the texts' and the Events' heap buffers,
+    // which the batch owns and never moves or changes until it is freed,
+    // and the program reads them no longer (section 11): only the lifetime
+    // changes, never the layout.
+    let views = unsafe { core::mem::transmute::<Vec<Wire<'_>>, Vec<Wire<'static>>>(views) };
+    // SAFETY: as for the views: the texts borrow the Events' diagnostics,
+    // which live in the batch's own `Arc`s.
+    let texts = unsafe { core::mem::transmute::<Vec<Texts<'_>>, Vec<Texts<'static>>>(texts) };
     let batch = Box::new(Batch {
-        _events: delivery.events,
-        _texts: texts,
         views,
+        _texts: texts,
+        _events: delivery.events,
         unheard: delivery.unheard,
         unheard_changed: delivery.unheard_changed,
     });
 
-    // SAFETY: every out pointer is writable; the views live in the batch,
-    // whose box is the program's until it frees it.
-    unsafe {
-        *out_events = batch.views.as_ptr();
-        *out_len = batch.views.len();
-        *out_refused = delivery.refused;
-        *out_batch = Box::into_raw(batch).cast::<EventBatch>();
-    }
+    // SAFETY: `out_events` is writable; the views live in the batch, whose
+    // box is the program's until it frees it.
+    unsafe { *out_events = batch.views.as_ptr() };
+    // SAFETY: `out_len` is writable per the contract.
+    unsafe { *out_len = batch.views.len() };
+    // SAFETY: `out_refused` is writable per the contract.
+    unsafe { *out_refused = delivery.refused };
+    // SAFETY: `out_batch` is writable per the contract.
+    unsafe { *out_batch = Box::into_raw(batch).cast::<EventBatch>() };
     status::OK
 }
 
@@ -310,11 +316,12 @@ unsafe fn event_next(
 /// `batch` is null or a batch next returned and nobody freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_event_batch_free_v1(batch: *mut EventBatch) {
-    if !batch.is_null() {
-        // SAFETY: per the contract, the box next made.
-        let batch = unsafe { Box::from_raw(batch.cast::<Batch>()) };
-        abi::guarded((), || drop(batch));
-    }
+    abi::guarded((), || {
+        if !batch.is_null() {
+            // SAFETY: per the contract, the box next made, freed once.
+            drop(unsafe { Box::from_raw(batch.cast::<Batch>()) });
+        }
+    });
 }
 
 /// Unsubscribe either kind of handle, and return once the subscription's
@@ -328,14 +335,14 @@ pub unsafe extern "C" fn xmip_event_batch_free_v1(batch: *mut EventBatch) {
 /// nobody unsubscribed; nothing borrowed from it is used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_event_unsubscribe_v1(subscription: *mut Handle) {
-    if !subscription.is_null() {
-        // SAFETY: per the contract, the box subscribe or listen made.
-        let held = unsafe { Box::from_raw(subscription.cast::<Held>()) };
-        abi::guarded((), || {
-            drop(held);
+    abi::guarded((), || {
+        if !subscription.is_null() {
+            // SAFETY: per the contract, the box subscribe or listen made,
+            // freed once.
+            drop(unsafe { Box::from_raw(subscription.cast::<Held>()) });
             xaudit::keeper::settle();
-        });
-    }
+        }
+    });
 }
 
 /// `xcluster::delivery::hub::Hub::publish` on the process's hub, forwarded.
@@ -345,33 +352,27 @@ pub unsafe extern "C" fn xmip_event_unsubscribe_v1(subscription: *mut Handle) {
 /// their stated lengths; `out_delivered` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_event_publish_v1(
-    event: *const Wire,
+    event: *const Wire<'_>,
     out_delivered: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_publish(event, out_delivered)
-    })
-}
-
-/// [`xmip_event_publish_v1`] within its guard.
-unsafe fn event_publish(event: *const Wire, out_delivered: *mut usize) -> i32 {
-    // SAFETY: out_delivered is writable per the contract.
-    unsafe { *out_delivered = 0 };
-    // SAFETY: per the contract, a readable Event or null.
-    let Some(wire) = (unsafe { event.as_ref() }) else {
-        return status::INVALID;
-    };
-    // SAFETY: per the contract on its strings.
-    match unsafe { event_of(wire) } {
-        Ok(event) => {
-            let delivered = Hub::process().publish(event);
-            // SAFETY: writable per the contract.
-            unsafe { *out_delivered = delivered };
-            status::OK
+    abi::guarded(status::PANIC, || {
+        // SAFETY: out_delivered is writable per the contract.
+        unsafe { *out_delivered = 0 };
+        // SAFETY: per the contract, a readable Event or null.
+        let Some(wire) = (unsafe { event.as_ref() }) else {
+            return status::INVALID;
+        };
+        // SAFETY: per the contract on its strings.
+        match unsafe { event_of(wire) } {
+            Ok(event) => {
+                let delivered = Hub::process().publish(event);
+                // SAFETY: writable per the contract.
+                unsafe { *out_delivered = delivered };
+                status::OK
+            }
+            Err(code) => code,
         }
-        Err(code) => code,
-    }
+    })
 }
 
 /// A new handle's box.
@@ -385,9 +386,9 @@ fn handle(drained: Option<EventSubscription>, listening: Option<Listener>) -> *m
 
 #[cfg(test)]
 mod tests {
-    use super::super::crossing::slice;
     use super::*;
-    use crate::ffi::text::{borrow, scope_text};
+    use crate::ffi::text::lent as read;
+    use crate::ffi::text::{items, scope_text};
     use abi::operate::event::{action, outcome};
     use std::path::PathBuf;
     use std::sync::Mutex;
@@ -425,7 +426,7 @@ mod tests {
         (folder, at)
     }
 
-    fn subscribe(directory: &str, filter: &EventFilter) -> *mut Handle {
+    fn subscribe(directory: &str, filter: &EventFilter<'_>) -> *mut Handle {
         // Being in this process admits nobody: the node serving here lends
         // the Party the tests' account is, and the test hands its policy.
         super::super::gate::allowed::policy();
@@ -435,8 +436,8 @@ mod tests {
         // SAFETY: every pointer is to a live local of the stated size.
         let code = unsafe {
             xmip_event_subscribe_v1(
-                borrow("xmip-core-runtime tests"),
-                borrow(directory),
+                Str::new("xmip-core-runtime tests"),
+                Str::new(directory),
                 filter,
                 0,
                 &raw mut out,
@@ -464,13 +465,17 @@ mod tests {
             types_len: 0,
             outcomes: core::ptr::null(),
             outcomes_len: 0,
-            scope: borrow(&cluster),
+            scope: Str::new(&cluster),
             party: Str::empty(),
         };
         let handle = subscribe(&at, &filter);
         // SAFETY: the handle subscribe just made, live until unsubscribed.
         let held = unsafe { &*handle.cast::<Held>() };
-        let subscriber = held.drained.as_ref().expect("drained").subscriber();
+        let subscriber = held
+            .drained
+            .as_ref()
+            .expect("a subscription should be drained")
+            .subscriber();
         let allowed = super::super::gate::allowed::PARTY;
         assert_eq!(subscriber.party().to_string(), allowed);
         assert_eq!(subscriber.name(), super::super::gate::allowed::NAME);
@@ -490,7 +495,7 @@ mod tests {
             runtime::parties::Parties::default(),
         ] {
             let refused = runtime::plane::caller::subscriber_as(account, &parties, &asked, &audit)
-                .expect_err("no Party holds it");
+                .expect_err("an account no Party holds should be refused");
             assert!(
                 refused.starts_with(&format!("REFUSED: {account}, the account")),
                 "{refused}"
@@ -502,53 +507,50 @@ mod tests {
         xaudit::keeper::settle();
         let kept =
             std::fs::read_to_string(std::path::Path::new(&at).join(xaudit::audit_store::FILE_NAME))
-                .expect("audited");
+                .expect("the refusal should be audited");
         for said in ["event.subscribe", "peer-credentials", "nobody-holds-this"] {
             assert!(kept.contains(said), "{said} in {kept}");
         }
     }
 
-    fn raised(scope: &str, diagnostics: &[Str]) -> Wire {
+    fn raised<'a>(scope: &'a str, diagnostics: &'a [Str<'a>]) -> Wire<'a> {
         Wire {
             id: Str::empty(),
-            kind: borrow("se.xmip.receive.failure"),
+            kind: Str::new("se.xmip.receive.failure"),
             time_unix_nanos: 0,
             action: action::RECEIVE,
             outcome: outcome::FAILURE,
-            scope: borrow(scope),
-            journey: borrow("0198a3c4-0000-7000-8000-000000000001"),
+            scope: Str::new(scope),
+            journey: Str::new("0198a3c4-0000-7000-8000-000000000001"),
             message: Str::empty(),
             stream: Str::empty(),
-            endpoint: borrow("tcp://0.0.0.0:5000"),
+            endpoint: Str::new("tcp://0.0.0.0:5000"),
             module: Str::empty(),
-            artifact: borrow("orders"),
+            artifact: Str::new("orders"),
             party: Str::empty(),
             diagnostics: diagnostics.as_ptr(),
             diagnostics_len: diagnostics.len(),
         }
     }
 
-    fn publish(event: &Wire) -> (i32, usize) {
+    fn publish(event: &Wire<'_>) -> (i32, usize) {
         let mut delivered = 0;
         // SAFETY: the Event and its strings are live locals.
         let code = unsafe { xmip_event_publish_v1(event, &raw mut delivered) };
         (code, delivered)
     }
 
-    /// A string the runtime handed back, as text.
-    fn read(value: Str) -> String {
-        // SAFETY: the batch the string borrows from is still held.
-        unsafe { scope_text(value) }.expect("UTF-8").to_string()
-    }
-
-    /// Drain once: the status, the batch, the Events and the refusals.
-    fn next(handle: *mut Handle, timeout_ms: u32) -> (i32, *mut EventBatch, &'static [Wire]) {
+    /// Drain once: the status, the batch, and where its Events are and how
+    /// many, lent until the batch is freed.
+    fn next(
+        handle: *mut Handle,
+        timeout_ms: u32,
+    ) -> (i32, *mut EventBatch, *const Wire<'static>, usize) {
         let (mut batch, mut events, mut len, mut refused) =
             (core::ptr::null_mut(), core::ptr::null(), 0, 0);
-        // SAFETY: the handle is live and every out pointer is a local; the
-        // Events borrow from the batch, which the caller frees after use.
-        unsafe {
-            let code = xmip_event_next_v1(
+        // SAFETY: the handle is live and every out pointer is a local.
+        let code = unsafe {
+            xmip_event_next_v1(
                 handle,
                 timeout_ms,
                 16,
@@ -556,9 +558,9 @@ mod tests {
                 &raw mut events,
                 &raw mut len,
                 &raw mut refused,
-            );
-            (code, batch, slice(events, len))
-        }
+            )
+        };
+        (code, batch, events, len)
     }
 
     #[test]
@@ -573,15 +575,18 @@ mod tests {
             types_len: 0,
             outcomes: failures.as_ptr(),
             outcomes_len: 1,
-            scope: borrow(&cluster),
+            scope: Str::new(&cluster),
             party: Str::empty(),
         };
         let handle = subscribe(&at, &filter);
-        let diagnostics = [borrow("status"), borrow("refused")];
+        let diagnostics = [Str::new("status"), Str::new("refused")];
 
         assert_eq!(publish(&raised(scope, &diagnostics)), (status::OK, 1));
 
-        let (code, batch, events) = next(handle, 1000);
+        let (code, batch, drained, len) = next(handle, 1000);
+        // SAFETY: the Events borrow from the batch, freed below after their
+        // last read.
+        let events = unsafe { items(&drained, len) };
         assert_eq!((code, events.len()), (status::OK, 1));
         let event = &events[0];
         assert_eq!(read(event.kind), "se.xmip.receive.failure");
@@ -590,12 +595,12 @@ mod tests {
         assert_eq!(read(event.journey), "0198a3c4-0000-7000-8000-000000000001");
         assert_eq!(read(event.id).len(), 36, "minted");
         // SAFETY: two strings borrowed from the batch.
-        let said = unsafe { slice(event.diagnostics, event.diagnostics_len) };
+        let said = unsafe { items(&event.diagnostics, event.diagnostics_len) };
         assert_eq!(read(said[1]), "refused");
         // SAFETY: the batch is freed once, and nothing of it is read again.
         unsafe { xmip_event_batch_free_v1(batch) };
 
-        let (code, batch, _) = next(handle, 1);
+        let (code, batch, _, _) = next(handle, 1);
         assert_eq!(code, status::TIMEOUT);
         assert!(batch.is_null());
         // SAFETY: the handle is unsubscribed once.
@@ -604,20 +609,29 @@ mod tests {
         // Unsubscribing returned once every record of the subscription was
         // kept, and the file is closed: it is read and deleted at once.
         let file = std::path::Path::new(&at).join(xaudit::audit_store::FILE_NAME);
-        let audit = std::fs::read_to_string(&file).expect("kept");
+        let audit = std::fs::read_to_string(&file).expect("the audit should be kept");
         assert!(audit.contains("action = \"event.deliver\""), "{audit}");
         assert!(audit.contains("action = \"event.unsubscribe\""), "{audit}");
-        std::fs::remove_file(&file).expect("nothing holds the audit open");
+        std::fs::remove_file(&file).expect("nothing should hold the audit open");
     }
 
-    extern "C" fn told(context: *mut c_void, event: *const Wire) {
+    extern "C" fn told(context: *mut c_void, event: *const Wire<'_>) {
         // SAFETY: the context is the test's sender and the Event lives for
         // the call.
-        unsafe {
-            let tell = &*context.cast::<Mutex<Sender<String>>>();
-            let kind = scope_text((*event).kind).expect("UTF-8").to_string();
-            let _ = tell.lock().expect("tell").send(kind);
-        }
+        let tell = unsafe { &*context.cast::<Mutex<Sender<String>>>() };
+        // SAFETY: as above.
+        let event = unsafe { &*event };
+        // SAFETY: an Event's kind points at its stated length of bytes for
+        // the call.
+        let kind = unsafe { scope_text(event.kind) }
+            .expect("an Event's kind should be UTF-8")
+            .to_string();
+        // A test that stopped listening has failed already.
+        drop(
+            tell.lock()
+                .expect("the test's sender should not be poisoned")
+                .send(kind),
+        );
     }
 
     #[test]
@@ -632,7 +646,7 @@ mod tests {
             types_len: 0,
             outcomes: core::ptr::null(),
             outcomes_len: 0,
-            scope: borrow(&cluster),
+            scope: Str::new(&cluster),
             party: Str::empty(),
         };
         let (mut out, mut said, mut said_len) = (core::ptr::null_mut(), [0u8; 64], 0);
@@ -641,8 +655,8 @@ mod tests {
         // before it is dropped.
         let code = unsafe {
             xmip_event_listen_v1(
-                borrow("xmip-core-runtime tests"),
-                borrow(&at),
+                Str::new("xmip-core-runtime tests"),
+                Str::new(&at),
                 &raw const filter,
                 0,
                 told,
@@ -659,7 +673,7 @@ mod tests {
 
         let kind = heard
             .recv_timeout(Duration::from_secs(2))
-            .expect("called back");
+            .expect("the listener should be called back");
         assert_eq!(kind, "se.xmip.receive.failure");
         // SAFETY: the handle is live and unsubscribed once.
         unsafe { xmip_event_unsubscribe_v1(out) };
@@ -675,18 +689,24 @@ mod tests {
         tell: Mutex<Sender<String>>,
     }
 
-    extern "C" fn unsubscribing(context: *mut c_void, _event: *const Wire) {
+    extern "C" fn unsubscribing(context: *mut c_void, _event: *const Wire<'_>) {
         // SAFETY: the context is the test's `Itself`, leaked so that it
         // outlives the listener's thread; the handle is taken once, so it is
         // unsubscribed once.
-        unsafe {
-            let itself = &*context.cast::<Itself>();
-            let handle = itself.handle.swap(core::ptr::null_mut(), Ordering::AcqRel);
-            if !handle.is_null() {
-                xmip_event_unsubscribe_v1(handle);
-                let kept = std::fs::read_to_string(&itself.file).unwrap_or_default();
-                let _ = itself.tell.lock().expect("tell").send(kept);
-            }
+        let itself = unsafe { &*context.cast::<Itself>() };
+        let handle = itself.handle.swap(core::ptr::null_mut(), Ordering::AcqRel);
+        if !handle.is_null() {
+            // SAFETY: as above.
+            unsafe { xmip_event_unsubscribe_v1(handle) };
+            let kept = std::fs::read_to_string(&itself.file).unwrap_or_default();
+            // A test that stopped listening has failed already.
+            drop(
+                itself
+                    .tell
+                    .lock()
+                    .expect("the test's sender should not be poisoned")
+                    .send(kept),
+            );
         }
     }
 
@@ -709,7 +729,7 @@ mod tests {
             types_len: 0,
             outcomes: core::ptr::null(),
             outcomes_len: 0,
-            scope: borrow(&cluster),
+            scope: Str::new(&cluster),
             party: Str::empty(),
         };
         let (mut out, mut said, mut said_len) = (core::ptr::null_mut(), [0u8; 64], 0);
@@ -718,8 +738,8 @@ mod tests {
         // the context lives as long as the process.
         let code = unsafe {
             xmip_event_listen_v1(
-                borrow("xmip-core-runtime tests"),
-                borrow(&at),
+                Str::new("xmip-core-runtime tests"),
+                Str::new(&at),
                 &raw const filter,
                 0,
                 unsubscribing,
@@ -737,7 +757,7 @@ mod tests {
 
         let kept = heard
             .recv_timeout(Duration::from_secs(5))
-            .expect("called back");
+            .expect("the listener should be called back");
         let actions: Vec<&str> = kept
             .lines()
             .filter_map(|line| line.strip_prefix("action = "))
@@ -756,7 +776,7 @@ mod tests {
         unknown.outcome = 8;
         assert_eq!(publish(&unknown).0, status::INVALID);
         let mut malformed = raised(&scope, &[]);
-        malformed.journey = borrow("not a uuid");
+        malformed.journey = Str::new("not a uuid");
         assert_eq!(publish(&malformed).0, status::MALFORMED);
     }
 }

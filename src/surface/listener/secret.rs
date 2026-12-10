@@ -5,6 +5,7 @@
 use runtime::plane::remote::Outcome;
 
 use super::ListenerSurface;
+use crate::Refusal;
 use crate::surface::OperatorSurface;
 use crate::surface::acted::{SecretOperation, SecretRecord};
 
@@ -16,14 +17,15 @@ impl ListenerSurface {
     ///
     /// Why they were not listed: the surface's source where no node is
     /// reached, else the node's words.
-    pub fn secrets_as(&self, caller: u64, node: &str) -> Result<Vec<SecretRecord>, String> {
+    pub fn secrets_as(&self, caller: u64, node: &str) -> Result<Vec<SecretRecord>, Refusal> {
         let Some(remote) = &self.node else {
-            return Err(self.source());
+            return Err(Refusal::Unavailable(self.source()));
         };
 
         remote
             .secrets(caller, node)
             .map(|listed| SecretRecord::listed(&listed))
+            .map_err(Refusal::from)
     }
 
     /// Set the secret `name` of `kind` to `value` on the node at `node`,

@@ -3,6 +3,8 @@
 //! Node capabilities each declared, which are real, and how hard — said in
 //! one line every surface puts at the top (the owner, 2026-09-19).
 
+use std::borrow::Cow;
+
 use observe::Run;
 
 use crate::surface::node_capability::NodeCapability;
@@ -64,30 +66,33 @@ impl RunHeader {
         }
 
         let run = &self.run;
-        let mut parts = Vec::new();
+        let mut parts: Vec<Cow<'_, str>> = Vec::with_capacity(6);
 
         if !run.tests.is_empty() {
-            parts.push(run.tests.join(" "));
+            parts.push(Cow::Owned(run.tests.join(" ")));
         }
         if !run.cluster.is_empty() {
-            parts.push(run.cluster.clone());
+            parts.push(Cow::Borrowed(&run.cluster));
         }
         if run.nodes.is_empty() {
-            parts.push("no nodes".to_string());
+            parts.push(Cow::Borrowed("no nodes"));
         } else {
             let declared: Vec<&str> = run.nodes.iter().map(|node| self.declared(node)).collect();
-            parts.push(format!("nodes {}", declared.join(" ")));
+            parts.push(Cow::Owned(format!("nodes {}", declared.join(" "))));
             parts.push(if run.capabilities.is_empty() {
-                "no Node capability".to_string()
+                Cow::Borrowed("no Node capability")
             } else {
-                format!("Node capabilities {}", run.capabilities.join(" "))
+                Cow::Owned(format!("Node capabilities {}", run.capabilities.join(" ")))
             });
             if !run.real.is_empty() {
-                parts.push(format!("real {}, the rest simulated", run.real.join(" ")));
+                parts.push(Cow::Owned(format!(
+                    "real {}, the rest simulated",
+                    run.real.join(" ")
+                )));
             }
         }
         if !run.stress.is_empty() {
-            parts.push(run.stress.clone());
+            parts.push(Cow::Borrowed(&run.stress));
         }
 
         parts.join(" · ")

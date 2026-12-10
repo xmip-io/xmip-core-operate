@@ -4,8 +4,9 @@
 //! published and is never acted on.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use action::ActionId;
@@ -14,6 +15,7 @@ use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::Clock;
 use xcore::lock::Locked;
+use xcore::wake::Revision;
 
 use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
 use crate::surface::failed_message_list::FailedMessageList;
@@ -48,6 +50,17 @@ pub struct SnapshotSurface {
     clock: Arc<dyn Clock>,
     cached: Mutex<Cached>,
     following: AtomicUsize,
+}
+
+// By hand: the clock and what was read say nothing of which surface it is.
+impl fmt::Debug for SnapshotSurface {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SnapshotSurface")
+            .field("path", &self.path)
+            .field("following", &self.following)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SnapshotSurface {
@@ -88,10 +101,11 @@ impl SnapshotSurface {
     }
 
     fn read(&self) -> Arc<PublicationReading> {
-        if self.following.load(Ordering::Acquire) > 0
-            && let Some(told) = self.cached.locked().reading.clone()
-        {
-            return told;
+        if self.following.load(Ordering::Acquire) > 0 {
+            let told = self.cached.locked().reading.clone();
+            if let Some(told) = told {
+                return told;
+            }
         }
         self.refresh(false).0
     }
@@ -103,6 +117,11 @@ impl SnapshotSurface {
     // publication. A file that could not be read at all is a moment, not a
     // verdict — a publisher renaming over it — and what was read last
     // stands (`false`).
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "one flight: the cache stays locked across the read and the parse, so a \
+                  publication is parsed once and its revision counted once"
+    )]
     fn refresh(&self, told: bool) -> (Arc<PublicationReading>, bool) {
         let mut cached = self.cached.locked();
         let file = stamp(&self.path);
@@ -151,39 +170,42 @@ impl SnapshotSurface {
     }
 }
 
-// Which file is at `path`, asked only by a follow: the runtime's answer in
-// a node's build; a remote one tells files apart by their stamp alone.
-#[cfg(feature = "node")]
-fn identity(path: &Path) -> Option<u128> {
-    runtime::directory_watch::identity(path)
-}
+cfg_select! {
+    feature = "node" => {
+        // Which file is at `path`, asked only by a follow: the runtime's
+        // answer in a node's build; a remote one tells files apart by their
+        // stamp alone.
+        fn identity(path: &Path) -> Option<u128> {
+            runtime::directory_watch::identity(path)
+        }
 
-#[cfg(not(feature = "node"))]
-fn identity(path: &Path) -> Option<u128> {
-    stamp(path).map(|_| 0)
-}
+        // The file's stamp, or None where no file is there: the runtime's,
+        // which leaves the file unopened, in a node's build; the standard
+        // library's in a remote one, the phone's, which reads a snapshot
+        // only where it is handed one.
+        fn stamp(path: &Path) -> Option<(u64, u64, u64)> {
+            runtime::directory_watch::stamp(path).map(|at| (at.written, at.made, at.length))
+        }
+    }
+    _ => {
+        fn identity(path: &Path) -> Option<u128> {
+            stamp(path).map(|_| 0)
+        }
 
-// The file's stamp, or None where no file is there: the runtime's, which
-// leaves the file unopened, in a node's build; the standard library's in a
-// remote one, the phone's, which reads a snapshot only where it is handed one.
-#[cfg(feature = "node")]
-fn stamp(path: &Path) -> Option<(u64, u64, u64)> {
-    runtime::directory_watch::stamp(path).map(|at| (at.written, at.made, at.length))
-}
-
-#[cfg(not(feature = "node"))]
-fn stamp(path: &Path) -> Option<(u64, u64, u64)> {
-    let file = std::fs::metadata(path)
-        .ok()
-        .filter(std::fs::Metadata::is_file)?;
-    let nanos = |at: std::io::Result<std::time::SystemTime>| {
-        at.ok()
-            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |since| {
-                u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
-            })
-    };
-    Some((nanos(file.modified()), nanos(file.created()), file.len()))
+        fn stamp(path: &Path) -> Option<(u64, u64, u64)> {
+            let file = std::fs::metadata(path)
+                .ok()
+                .filter(std::fs::Metadata::is_file)?;
+            let nanos = |at: std::io::Result<std::time::SystemTime>| {
+                at.ok()
+                    .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |since| {
+                        u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
+                    })
+            };
+            Some((nanos(file.modified()), nanos(file.created()), file.len()))
+        }
+    }
 }
 
 impl OperatorSurface for SnapshotSurface {
@@ -240,7 +262,7 @@ impl OperatorSurface for SnapshotSurface {
         self.read().publication.naming.clone().unwrap_or_default()
     }
 
-    fn watch(&self, stop: &AtomicBool, each: &mut dyn FnMut(&SurfaceChange)) {
+    fn watch(&self, stop: &Arc<Revision>, each: &mut dyn FnMut(&SurfaceChange)) {
         self.following.fetch_add(1, Ordering::AcqRel);
         crate::surface::snapshot_watch::watch(self, stop, each);
         self.following.fetch_sub(1, Ordering::AcqRel);
@@ -325,7 +347,9 @@ mod tests {
                 observed_unix_nanos: 1,
             });
         }
-        Publication::whole("a test", &cluster.scope(), &snapshot).to_toml()
+        Publication::whole("a test", &cluster.scope(), &snapshot)
+            .to_toml()
+            .expect("the publication should be written")
     }
 
     #[test]

@@ -6,7 +6,10 @@
 //! JSON, once, for this process's nodes and for a read publication alike. A
 //! pause or a resume reaches a node through its operate listener's door and
 //! Xmip Storage, never here (ADR-0014, amendment 2026-11-13).
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a surface handed over and writes the list where it was told"
+)]
 
 #[cfg(feature = "node")]
 use abi::ffi::Str;
@@ -15,18 +18,19 @@ use abi::operate::publication::Publication as Handle;
 #[cfg(feature = "node")]
 use node::Scope;
 use observe::{PauseState, Subscription};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::ffi::publication::held;
+use crate::ffi::publication::Read;
 use crate::ffi::rule::refuse;
 #[cfg(feature = "node")]
 use crate::ffi::text::scope_text;
+use crate::ffi::text::{object, with_held};
 #[cfg(feature = "node")]
 use runtime::pickup::Pickup;
 
 /// A list of Subscriptions as the header writes it.
 fn listed<'a>(subscriptions: impl Iterator<Item = &'a Subscription>) -> String {
-    let subscriptions: Vec<Value> = subscriptions
+    let subscriptions = subscriptions
         .map(|subscription| {
             json!({
                 "node": subscription.node,
@@ -46,7 +50,7 @@ fn listed<'a>(subscriptions: impl Iterator<Item = &'a Subscription>) -> String {
             })
         })
         .collect();
-    json!({ "subscriptions": subscriptions }).to_string()
+    object([("subscriptions", subscriptions)]).to_string()
 }
 
 /// Every Subscription of every node in this process at or beneath `node`
@@ -58,34 +62,27 @@ fn listed<'a>(subscriptions: impl Iterator<Item = &'a Subscription>) -> String {
 #[unsafe(no_mangle)]
 #[cfg(feature = "node")]
 pub unsafe extern "C" fn xmip_subscriptions_v1(
-    node: Str,
+    node: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        subscriptions(node, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the header's contract on `node`.
+        let Some(node) = (unsafe { scope_text(node) }) else {
+            return status::MALFORMED;
+        };
+        let within = Scope::new(node);
+        let standing: Vec<Subscription> = Pickup::registered()
+            .iter()
+            .filter(|pickup| within.contains(Scope::new(pickup.node())))
+            .flat_map(|pickup| pickup.standing())
+            .collect();
+
+        // SAFETY: `out` and `out_len` per the contract.
+        unsafe { refuse(&listed(standing.iter()), out, cap, out_len) };
+        status::OK
     })
-}
-
-/// [`xmip_subscriptions_v1`] within its guard.
-#[cfg(feature = "node")]
-unsafe fn subscriptions(node: Str, out: *mut u8, cap: usize, out_len: *mut usize) -> i32 {
-    // SAFETY: the caller upholds the header's contract on `node`.
-    let Some(node) = (unsafe { scope_text(node) }) else {
-        return status::MALFORMED;
-    };
-    let within = Scope::new(node);
-    let standing: Vec<Subscription> = Pickup::registered()
-        .iter()
-        .filter(|pickup| within.contains(Scope::new(pickup.node())))
-        .flat_map(|pickup| pickup.standing())
-        .collect();
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&listed(standing.iter()), out, cap, out_len) };
-    status::OK
 }
 
 /// What a read publication carries of Subscriptions.
@@ -100,29 +97,16 @@ pub unsafe extern "C" fn xmip_publication_subscriptions_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        publication_subscriptions(publication, out, cap, out_len)
-    })
-}
-
-/// [`xmip_publication_subscriptions_v1`] within its guard.
-unsafe fn publication_subscriptions(
-    publication: *const Handle,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(read) = (unsafe { held(publication) }) else {
-        return status::INVALID;
+    let carried = |read: &Read| {
+        let text = listed(read.publication.subscriptions.iter());
+        // SAFETY: `out` and `out_len` per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        status::OK
     };
-    let publication = &read.publication;
-    let text = listed(publication.subscriptions.iter());
-
-    // SAFETY: `out` and `out_len` per the contract.
-    unsafe { refuse(&text, out, cap, out_len) };
-    status::OK
+    // SAFETY: `publication` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(publication, status::INVALID, carried)
+    })
 }
 
 #[cfg(all(test, feature = "node"))]
@@ -130,10 +114,10 @@ mod tests {
     use std::sync::Arc;
 
     use action::Act;
+    use serde_json::Value;
 
     use super::*;
     use crate::ffi::publication::{xmip_publication_free_v1, xmip_publication_read_v1};
-    use crate::ffi::text::borrow;
     use runtime::configured_subscription::ConfiguredSubscription;
     use runtime::fixture::{published, subscription};
 
@@ -153,6 +137,10 @@ mod tests {
             xmip_publication_subscriptions_v1;
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "a test's helper, beyond clippy's view of tests: a list that is not JSON fails it"
+    )]
     fn listed_here() -> Value {
         let mut buffer = vec![0u8; 64 * 1024];
         let mut length = 0usize;
@@ -160,14 +148,14 @@ mod tests {
         // SAFETY: every pointer is this test's own, alive for the call.
         let code = unsafe {
             xmip_subscriptions_v1(
-                borrow(&node),
+                Str::new(&node),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,
             )
         };
         assert_eq!(code, status::OK);
-        serde_json::from_slice(&buffer[..length]).expect("JSON")
+        serde_json::from_slice(&buffer[..length]).expect("the list should be JSON")
     }
 
     #[test]
@@ -180,7 +168,7 @@ mod tests {
             Arc::clone(storage),
             None,
         )
-        .expect("opened");
+        .expect("the pickup should open");
 
         let entry = listed_here()["subscriptions"][0].clone();
         assert_eq!(entry["name"], "billing");
@@ -188,7 +176,9 @@ mod tests {
         assert_eq!(entry["destination"], "the Send Port 'Out'");
         assert_eq!(entry["send_ports"], json!(["Out"]), "where its work goes");
 
-        pickup.act("billing", Act::Pause, "alice").expect("paused");
+        pickup
+            .act("billing", Act::Pause, "alice")
+            .expect("the Subscription should pause");
         let held = published(&pickup, storage.as_ref(), &[billing], "held");
         assert_eq!(held, Ok(1), "held, not picked up");
         let entry = listed_here()["subscriptions"][0].clone();
@@ -199,16 +189,16 @@ mod tests {
 
         let refusal = pickup
             .act("billing", Act::Remove, "alice")
-            .expect_err("refused");
+            .expect_err("a removal should be refused");
         assert!(refusal.contains("TOML configuration"), "{refusal}");
         let refusal = pickup
             .act("shipping", Act::Pause, "alice")
-            .expect_err("refused");
+            .expect_err("an unknown Subscription should be refused");
         assert!(refusal.starts_with("REFUSED"), "{refusal}");
 
         pickup
             .act("billing", Act::Resume, "alice")
-            .expect("resumed");
+            .expect("the Subscription should resume");
         let released = pickup.released(std::time::Duration::ZERO, 8);
         assert_eq!(released.len(), 1);
         pickup.moved(&released[0]);
@@ -230,26 +220,28 @@ mod tests {
             configure::fixture::test_cluster().node_scope(1)
         );
         let storage = runtime::ledger::in_memory();
-        let pickup = Pickup::routing_none(&node, Arc::clone(storage), None).expect("opened");
+        let pickup =
+            Pickup::routing_none(&node, Arc::clone(storage), None).expect("the pickup should open");
 
         let mut buffer = vec![0u8; 64 * 1024];
         let mut length = 0usize;
         // SAFETY: as above.
         let code = unsafe {
             xmip_subscriptions_v1(
-                borrow(&node),
+                Str::new(&node),
                 buffer.as_mut_ptr(),
                 buffer.len(),
                 &raw mut length,
             )
         };
         assert_eq!(code, status::OK);
-        let listed: Value = serde_json::from_slice(&buffer[..length]).expect("JSON");
+        let listed: Value =
+            serde_json::from_slice(&buffer[..length]).expect("the list should be JSON");
         assert_eq!(listed["subscriptions"], json!([]), "{listed}");
 
         let said = pickup
             .act("onward", Act::Pause, "alice")
-            .expect_err("refused");
+            .expect_err("an act should be refused");
         assert!(said.contains("routes by no Subscription"), "{said}");
     }
 
@@ -269,7 +261,7 @@ mod tests {
         // SAFETY: as above.
         let read = unsafe {
             xmip_publication_read_v1(
-                borrow(&text),
+                Str::new(&text),
                 &raw mut handle,
                 buffer.as_mut_ptr(),
                 buffer.len(),
@@ -287,7 +279,8 @@ mod tests {
             )
         };
         assert_eq!(code, status::OK);
-        let list: Value = serde_json::from_slice(&buffer[..length]).expect("JSON");
+        let list: Value =
+            serde_json::from_slice(&buffer[..length]).expect("the list should be JSON");
         // SAFETY: as above.
         unsafe { xmip_publication_free_v1(handle) };
         assert_eq!(

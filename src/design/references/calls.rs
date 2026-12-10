@@ -10,7 +10,8 @@ use abi::UnitCapability;
 use node::Stage;
 use toml::{Table, Value};
 
-use super::{Reference, named, path};
+use super::{Reference, path};
+use crate::design::field::{beneath, named};
 use configure::ModuleConfiguration;
 use configure::cluster::NODES;
 use configure::section::SECTIONS;
@@ -44,7 +45,7 @@ pub(super) fn calls(table: &Table, found: &mut Vec<Reference>) {
             ("send_locations", Stage::Send),
         ] {
             for (name, own) in named(Some(holder), list) {
-                artifacts.push(([at.clone(), path(&[list, &name])].concat(), own, side));
+                artifacts.push((beneath(at, &[list, &name]), own, side));
             }
         }
         for (binding, own) in named(Some(holder), "applications") {
@@ -53,8 +54,8 @@ pub(super) fn calls(table: &Table, found: &mut Vec<Reference>) {
                 ("send_ports", Stage::Send),
             ] {
                 for (name, bound) in named(Some(own), list) {
-                    let section = [at.clone(), path(&["applications", &binding, list, &name])];
-                    artifacts.push((section.concat(), bound, side));
+                    let section = beneath(at, &["applications", &binding, list, &name]);
+                    artifacts.push((section, bound, side));
                 }
             }
         }
@@ -73,7 +74,7 @@ pub(super) fn calls(table: &Table, found: &mut Vec<Reference>) {
             ("send_ports", Stage::Send),
         ] {
             for (name, artifact) in named(Some(own), list) {
-                let section = [at.clone(), path(&[list, &name])].concat();
+                let section = beneath(&at, &[list, &name]);
                 attached(&section, artifact, side, &scope, &modules, found);
             }
         }
@@ -89,7 +90,7 @@ fn called(at: &[String], holder: &Table, modules: &Modules, found: &mut Vec<Refe
         .chain([("work_processes", UnitCapability::WorkProcess)]);
     for (list, capability) in lists {
         for (name, entry) in named(Some(holder), list) {
-            let section = [at.to_vec(), path(&[list, &name])].concat();
+            let section = beneath(at, &[list, &name]);
             let module = entry.get("module").and_then(Value::as_str);
             let names: Vec<String> = modules.iter().map(|(_, m)| m.name.clone()).collect();
             let declaring =
@@ -100,25 +101,23 @@ fn called(at: &[String], holder: &Table, modules: &Modules, found: &mut Vec<Refe
                 None,
                 module,
                 "Module",
-                declaring.map(|(list, m)| [list.clone(), vec![m.name.clone()]].concat()),
+                declaring.map(|(list, m)| beneath(list, &[&m.name])),
                 names,
             ));
             let unit = entry.get("unit").and_then(Value::as_str);
-            let units: Vec<String> = declaring
-                .map(|(_, m)| {
-                    let fit = m
-                        .manifest
-                        .units
-                        .iter()
-                        .filter(|u| u.capability == capability);
-                    fit.map(|u| u.name.clone()).collect()
-                })
-                .unwrap_or_default();
+            let units: Vec<String> = declaring.map_or_default(|(_, m)| {
+                let fit = m
+                    .manifest
+                    .units
+                    .iter()
+                    .filter(|u| u.capability == capability);
+                fit.map(|u| u.name.clone()).collect()
+            });
             let target = declaring
                 .filter(|_| unit.is_some_and(|unit| units.iter().any(|u| u == unit)))
                 .map(|(list, m)| {
-                    let units = path(&["manifest", "units", unit.unwrap_or_default()]);
-                    [list.clone(), vec![m.name.clone()], units].concat()
+                    let unit = unit.unwrap_or_default();
+                    beneath(list, &[&m.name, "manifest", "units", unit])
                 });
             found.push(reference(
                 section, "unit", None, unit, "unit", target, units,
@@ -144,7 +143,7 @@ fn attached(
             .flat_map(|(at, holder)| {
                 named(Some(*holder), list).map(move |(name, entry)| {
                     let serves = serves(entry, side, modules);
-                    ([at.clone(), path(&[list])].concat(), name, serves)
+                    (beneath(at, &[list]), name, serves)
                 })
             })
             .collect();
@@ -158,7 +157,7 @@ fn attached(
             declared
                 .iter()
                 .find(|(_, declared, _)| declared == name)
-                .map(|(list, name, _)| [list.clone(), vec![name.clone()]].concat())
+                .map(|(list, name, _)| beneath(list, &[name]))
         };
         let written = artifact.get(key);
         if key == "prepare" {

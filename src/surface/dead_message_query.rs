@@ -7,7 +7,7 @@
 
 use observe::DeadMessage;
 
-use crate::surface::list_order::{Key, ListOrder, cluster, patterned, placed};
+use crate::surface::list_order::{Key, ListOrder, cluster, patterned, placed, taken};
 use crate::surface::scope_tree;
 
 /// The columns an entry is sorted by, the first the default.
@@ -40,8 +40,7 @@ impl DeadMessageQuery {
     ///
     /// A column or an order the list does not take: the REFUSED sentence.
     pub fn apply(&self, entries: &[DeadMessage]) -> Result<Vec<DeadMessage>, String> {
-        let places = self.places(entries)?;
-        Ok(places.into_iter().map(|at| entries[at].clone()).collect())
+        Ok(taken(entries, &self.places(entries)?))
     }
 
     /// The places in `entries` of those the query selects, in its order.
@@ -56,7 +55,7 @@ impl DeadMessageQuery {
             entries,
             |entry| self.selected(entry),
             key,
-            |entry| (entry.node.clone(), entry.sequence),
+            |entry| (entry.node.as_str(), entry.sequence),
         ))
     }
 

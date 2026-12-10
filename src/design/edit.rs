@@ -15,6 +15,7 @@ use route::Subscriber;
 use serde::{Deserialize, Serialize};
 use toml_edit::{ArrayOfTables, Item, Table, value};
 
+use crate::Refusal;
 use crate::design::filter::{self, FilterPart};
 use crate::design::routes::destination_of;
 use configure::application::XmipApplication;
@@ -56,7 +57,7 @@ pub fn apply_to(
     text: &mut Table,
     document: &XmipApplication,
     edit: &ApplicationEdit,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     match edit {
         ApplicationEdit::AddReceiveLocation { name } => {
             let declared = document.receive_locations.iter().map(|e| e.name.as_str());
@@ -102,20 +103,24 @@ pub fn apply_to(
     Ok(())
 }
 
-fn destination(document: &XmipApplication, target: &str) -> Result<Subscriber, String> {
+fn destination(document: &XmipApplication, target: &str) -> Result<Subscriber, Refusal> {
     destination_of(document, target).ok_or_else(|| {
-        format!(
+        Refusal::NotFound(format!(
             "'{target}' is not a Work Process, Send Port or Send Port Group the \
              Application declares"
-        )
+        ))
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a destination is one key and one text, which TOML always writes: its \
+              serialization failing is a defect of route's types"
+)]
 fn inline(destination: &Subscriber) -> toml_edit::Value {
-    // A destination is one key and one text; its serialization cannot fail.
     destination
         .serialize(toml_edit::ser::ValueSerializer::new())
-        .expect("a destination is always TOML")
+        .expect("a destination should serialize as TOML")
 }
 
 fn add<'a>(
@@ -124,7 +129,7 @@ fn add<'a>(
     what: &str,
     name: &str,
     declared: impl Iterator<Item = &'a str>,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     entry(text, list, what, "name", name, declared).map(|_| ())
 }
 
@@ -137,21 +142,25 @@ fn entry<'t, 'a>(
     key: &str,
     name: &str,
     mut declared: impl Iterator<Item = &'a str>,
-) -> Result<&'t mut Table, String> {
+) -> Result<&'t mut Table, Refusal> {
     if name.trim().is_empty() {
-        return Err(format!("a {what} requires a name"));
+        return Err(Refusal::Invalid(format!("a {what} requires a name")));
     }
     if declared.any(|existing| existing == name) {
-        return Err(format!(
+        return Err(Refusal::Invalid(format!(
             "the Application already declares the {what} '{name}'"
-        ));
+        )));
     }
 
     let tables = text
         .entry(list)
         .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()))
         .as_array_of_tables_mut()
-        .ok_or_else(|| format!("{list} is written inline; the designer adds to [[{list}]]"))?;
+        .ok_or_else(|| {
+            Refusal::Invalid(format!(
+                "{list} is written inline; the designer adds to [[{list}]]"
+            ))
+        })?;
 
     let mut table = Table::new();
     table.decor_mut().set_prefix("\n");
@@ -161,30 +170,34 @@ fn entry<'t, 'a>(
     let added = tables.len() - 1;
     tables
         .get_mut(added)
-        .ok_or_else(|| format!("{list} lost what was added"))
+        .ok_or_else(|| Refusal::Internal(format!("{list} lost what was added")))
 }
 
 fn subscription_table<'t>(
     text: &'t mut Table,
     document: &XmipApplication,
     id: &str,
-) -> Result<&'t mut Table, String> {
+) -> Result<&'t mut Table, Refusal> {
     let index = document
         .subscriptions
         .iter()
         .position(|subscription| subscription.id == id)
-        .ok_or_else(|| format!("the Application has no Subscription '{id}'"))?;
+        .ok_or_else(|| Refusal::NotFound(format!("the Application has no Subscription '{id}'")))?;
 
     text.get_mut("subscriptions")
         .and_then(Item::as_array_of_tables_mut)
         .and_then(|tables| tables.get_mut(index))
         .ok_or_else(|| {
-            "subscriptions is written inline; the designer edits [[subscriptions]]".into()
+            Refusal::Invalid(
+                "subscriptions is written inline; the designer edits [[subscriptions]]".to_string(),
+            )
         })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::design::filter::Join;
     use configure::parse_application;
@@ -196,7 +209,7 @@ mod tests {
         let mut text = source
             .parse::<DocumentMut>()
             .map_err(|error| error.to_string())?;
-        apply_to(text.as_table_mut(), &document, edit)?;
+        apply_to(text.as_table_mut(), &document, edit).map_err(|refused| refused.to_string())?;
         let edited = text.to_string();
         parse_application(&edited)?;
         Ok(edited)
@@ -323,12 +336,12 @@ filter = "MessageType='Order'"
             }),
             "the Application already declares the Receive Location 'OrdersIn'"
         );
-        assert!(
+        assert_matches!(
             apply(
                 "not toml",
                 &ApplicationEdit::AddSendPort { name: "A".into() }
-            )
-            .is_err()
+            ),
+            Err(_)
         );
     }
 }

@@ -3,17 +3,32 @@
 //! the handle's connection proves, or as a caller this process holds, the
 //! node vouching for it. The node admits each by role; this lays its
 //! outcome out as the header's status and decides nothing (`super`).
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads a remote handle and the texts a surface handed over, and \
+              writes the node's answer where it was told"
+)]
 
 use abi::ffi::{Str, status};
 use abi::operate::remote::Remote as RemoteHandle;
+use serde::Deserialize;
 
-use super::{held, texts};
+use super::Held;
+use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{json_of, object, scope_text, tell, texts, with_held};
 use action::ActionId;
 use runtime::plane::Outcome;
 use serde_json::{Value, json};
+
+/// One object an act is asked on: what it is called at the node, and the
+/// state its asker found it in, either left out empty.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Object {
+    target: String,
+    expected: String,
+}
 
 /// The action `action` (section 30) on each of `objects` — a JSON array of
 /// `{"target","expected"}`, each what an object of the node at `node` is
@@ -27,7 +42,8 @@ use serde_json::{Value, json};
 /// the node; `XMIP_E_INVALID` no action Xmip declares; `XMIP_E_IO` Xmip
 /// Storage did not answer; `XMIP_E_AGAIN` asked — not a failure.
 /// `XMIP_E_UNAVAILABLE` with why in `out` where the node did not answer;
-/// `XMIP_E_MALFORMED` where `objects` does not read.
+/// `XMIP_E_MALFORMED` where `objects` does not read, with why in `out`
+/// where it is UTF-8.
 ///
 /// # Safety
 /// `remote` is a live handle; the strings point at their stated lengths;
@@ -36,67 +52,60 @@ use serde_json::{Value, json};
 pub unsafe extern "C" fn xmip_remote_act_v1(
     remote: *const RemoteHandle,
     caller: u64,
-    node: Str,
+    node: Str<'_>,
     action: u32,
-    objects: Str,
+    objects: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let acted = |held: &Held| {
+        // SAFETY: the caller's contract is this export's, passed on whole.
+        unsafe { remote_act(held, caller, (node, action, objects), out, cap, out_len) }
+    };
+    // SAFETY: `remote` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        remote_act(remote, caller, (node, action, objects), out, cap, out_len)
+        with_held(remote, status::INVALID, acted)
     })
 }
 
-/// [`xmip_remote_act_v1`] within its guard.
+/// [`xmip_remote_act_v1`] over the remote held, within its guard.
+///
+/// # Safety
+/// As [`xmip_remote_act_v1`].
 unsafe fn remote_act(
-    remote: *const RemoteHandle,
+    held: &Held,
     caller: u64,
-    (node, action, objects): (Str, u32, Str),
+    (node, action, objects): (Str<'_>, u32, Str<'_>),
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
+    let strings = [node, objects];
     // SAFETY: per the contract above.
-    let Some(held) = (unsafe { held(remote) }) else {
-        return status::INVALID;
-    };
-    // SAFETY: per the contract above.
-    let Some([node, objects]) = (unsafe { texts([node, objects]) }) else {
+    let Some([node, objects]) = (unsafe { texts(strings) }) else {
         return status::MALFORMED;
     };
-    let Ok(Value::Array(objects)) = serde_json::from_str::<Value>(objects) else {
-        return status::MALFORMED;
-    };
-    let text = |one: &Value, key: &str| one[key].as_str().unwrap_or_default().to_string();
-    let asked: Vec<(String, String)> = objects
-        .iter()
-        .map(|one| (text(one, "target"), text(one, "expected")))
-        .collect();
-    let pairs: Vec<(&str, &str)> = asked
-        .iter()
-        .map(|(target, expected)| (target.as_str(), expected.as_str()))
-        .collect();
-    let (code, answer) = match held
-        .remote
-        .act(caller, node, ActionId::from_wire(action), &pairs)
-    {
-        Ok(answers) => {
-            let results: Vec<Value> = asked
-                .iter()
-                .zip(answers)
-                .map(|((target, _), (outcome, said))| {
-                    json!({ "target": target, "status": status_of(outcome), "said": said })
-                })
-                .collect();
-            (status::OK, json!({ "results": results }).to_string())
-        }
-        Err(why) => (status::UNAVAILABLE, why),
-    };
+    let acted = json_of::<Vec<Object>>(objects, "").and_then(|asked| {
+        let pairs: Vec<(&str, &str)> = asked
+            .iter()
+            .map(|one| (one.target.as_str(), one.expected.as_str()))
+            .collect();
+        let answers = held
+            .remote
+            .act(caller, node, ActionId::from_wire(action), &pairs)
+            .map_err(Refusal::Unavailable)?;
+        let results = asked
+            .iter()
+            .zip(answers)
+            .map(|(one, (outcome, said))| {
+                json!({ "target": one.target, "status": status_of(outcome), "said": said })
+            })
+            .collect();
+        Ok(object([("results", Value::Array(results))]).to_string())
+    });
     // SAFETY: per the contract above.
-    unsafe { refuse(&answer, out, cap, out_len) };
-    code
+    unsafe { tell(acted, out, cap, out_len) }
 }
 
 /// The status an outcome of the node's crosses as.
@@ -125,48 +134,34 @@ const fn status_of(outcome: Outcome) -> i32 {
 pub unsafe extern "C" fn xmip_secret_v1(
     remote: *const RemoteHandle,
     caller: u64,
-    node: Str,
-    name: Str,
-    kind: Str,
-    value: Str,
+    node: Str<'_>,
+    name: Str<'_>,
+    kind: Str<'_>,
+    value: Str<'_>,
     said: *mut u8,
     cap: usize,
     said_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let set = |held: &Held| {
+        let strings = [node, name, kind, value];
+        // SAFETY: the strings point at their stated lengths per the
+        // contract above.
+        let Some([node, name, kind, value]) = (unsafe { texts(strings) }) else {
+            return status::MALFORMED;
+        };
+        let (code, sentence) = match held.remote.set_secret(caller, node, (name, kind, value)) {
+            Ok((outcome, sentence)) => (status_of(outcome), sentence),
+            Err(why) => (status::UNAVAILABLE, why),
+        };
+        // SAFETY: `said` has room for `cap` bytes and `said_len` is
+        // writable per the contract above.
+        unsafe { refuse(&sentence, said, cap, said_len) };
+        code
+    };
+    // SAFETY: `remote` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        secret_set(remote, caller, node, name, kind, value, said, cap, said_len)
+        with_held(remote, status::INVALID, set)
     })
-}
-
-/// [`xmip_secret_v1`] within its guard.
-#[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
-unsafe fn secret_set(
-    remote: *const RemoteHandle,
-    caller: u64,
-    node: Str,
-    name: Str,
-    kind: Str,
-    value: Str,
-    said: *mut u8,
-    cap: usize,
-    said_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(held) = (unsafe { held(remote) }) else {
-        return status::INVALID;
-    };
-    // SAFETY: per the contract above.
-    let Some([node, name, kind, value]) = (unsafe { texts([node, name, kind, value]) }) else {
-        return status::MALFORMED;
-    };
-    let (code, sentence) = match held.remote.set_secret(caller, node, (name, kind, value)) {
-        Ok((outcome, sentence)) => (status_of(outcome), sentence),
-        Err(why) => (status::UNAVAILABLE, why),
-    };
-    // SAFETY: per the contract above.
-    unsafe { refuse(&sentence, said, cap, said_len) };
-    code
 }
 
 /// The secrets the node at `node` keeps, JSON, never a value (section 24),
@@ -180,51 +175,39 @@ unsafe fn secret_set(
 pub unsafe extern "C" fn xmip_secrets_v1(
     remote: *const RemoteHandle,
     caller: u64,
-    node: Str,
+    node: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let listed = |held: &Held| {
+        // SAFETY: `node` points at its stated length per the contract above.
+        let Some(node) = (unsafe { scope_text(node) }) else {
+            return status::MALFORMED;
+        };
+        let (code, text) = match held.remote.secrets(caller, node) {
+            Ok(listed) => {
+                let text = listed.to_string();
+                let code = if text.len() > cap {
+                    status::TRUNCATED
+                } else {
+                    status::OK
+                };
+                (code, text)
+            }
+            // Refused by role, `REFUSED.`, or by the node, `REFUSED:`.
+            Err(why) if why.starts_with("REFUSED.") => (status::AUTH, why),
+            Err(why) if why.starts_with("REFUSED") => (status::NOT_FOUND, why),
+            Err(why) if why.starts_with("FAILED") => (status::IO, why),
+            Err(why) => (status::UNAVAILABLE, why),
+        };
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable
+        // per the contract above.
+        unsafe { refuse(&text, out, cap, out_len) };
+        code
+    };
+    // SAFETY: `remote` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        secrets_listed(remote, caller, node, out, cap, out_len)
+        with_held(remote, status::INVALID, listed)
     })
-}
-
-/// [`xmip_secrets_v1`] within its guard.
-unsafe fn secrets_listed(
-    remote: *const RemoteHandle,
-    caller: u64,
-    node: Str,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let Some(held) = (unsafe { held(remote) }) else {
-        return status::INVALID;
-    };
-    // SAFETY: per the contract above.
-    let Some(node) = (unsafe { scope_text(node) }) else {
-        return status::MALFORMED;
-    };
-    let (code, text) = match held.remote.secrets(caller, node) {
-        Ok(listed) => {
-            let text = listed.to_string();
-            let code = if text.len() > cap {
-                status::TRUNCATED
-            } else {
-                status::OK
-            };
-            (code, text)
-        }
-        // Refused by role, `REFUSED.`, or by the node, `REFUSED:`.
-        Err(why) if why.starts_with("REFUSED.") => (status::AUTH, why),
-        Err(why) if why.starts_with("REFUSED") => (status::NOT_FOUND, why),
-        Err(why) if why.starts_with("FAILED") => (status::IO, why),
-        Err(why) => (status::UNAVAILABLE, why),
-    };
-    // SAFETY: per the contract above.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
 }

@@ -6,9 +6,14 @@
 //! under an authority kept in a folder (`provision::host::issue_into`).
 //! Each connection accepted is [`session`]'s. Forwarders only: the rules
 //! are the TLS library's and the capability's.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads what a host hands over and writes its answer where it was told"
+)]
 
 mod session;
+
+use std::path::Path;
 
 use abi::ffi::{Str, status};
 use serde_json::json;
@@ -18,8 +23,9 @@ pub use session::{
     xmip_session_peer_v1, xmip_session_read_v1, xmip_session_write_v1,
 };
 
-use crate::ffi::remote::texts;
+use crate::Refusal;
 use crate::ffi::rule::refuse;
+use crate::ffi::text::{tell, texts, with_held};
 use runtime::secure_listener::{Accepted, Protection, SecureListener, SecureSession};
 
 /// The authority kept in the folder `authority` — made there, called
@@ -35,57 +41,36 @@ use runtime::secure_listener::{Accepted, Protection, SecureListener, SecureSessi
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_host_issue_v1(
-    authority: Str,
-    name: Str,
-    host: Str,
-    folder: Str,
+    authority: Str<'_>,
+    name: Str<'_>,
+    host: Str<'_>,
+    folder: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        host_issue(authority, name, host, folder, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        let strings = [authority, name, host, folder];
+        // SAFETY: the caller upholds the header's contract on every string.
+        let Some([authority, name, host, folder]) = (unsafe { texts(strings) }) else {
+            return status::MALFORMED;
+        };
+        let issued = issued(Path::new(authority), name, host, Path::new(folder));
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
+        unsafe { tell(issued, out, cap, out_len) }
     })
 }
 
-/// [`xmip_host_issue_v1`] within its guard.
-unsafe fn host_issue(
-    authority: Str,
-    name: Str,
-    host: Str,
-    folder: Str,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on every string.
-    let Some([authority, name, host, folder]) = (unsafe { texts([authority, name, host, folder]) })
-    else {
-        return status::MALFORMED;
-    };
-    let issued = provision::host::issue_into(
-        std::path::Path::new(authority),
-        name,
-        host,
-        std::path::Path::new(folder),
-        provision::now(),
-    );
-    let (code, text) = match issued {
-        Ok(written) => (
-            status::OK,
-            json!({
-                "certificate": written.certificate.display().to_string(),
-                "key": written.key.display().to_string(),
-                "anchor": written.anchor.display().to_string(),
-            })
-            .to_string(),
-        ),
-        Err(refused) => (status::INVALID, refused.message),
-    };
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
+/// `provision::host::issue_into`, the three files it wrote named as JSON.
+fn issued(authority: &Path, name: &str, host: &str, folder: &Path) -> Result<String, Refusal> {
+    let written = provision::host::issue_into(authority, name, host, folder, provision::now())
+        .map_err(|refused| Refusal::Invalid(refused.message))?;
+    Ok(json!({
+        "certificate": written.certificate.display().to_string(),
+        "key": written.key.display().to_string(),
+        "anchor": written.anchor.display().to_string(),
+    })
+    .to_string())
 }
 
 /// A listener on `listen`, `host:port`, protected by `protection`
@@ -100,81 +85,40 @@ unsafe fn host_issue(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_listener_open_v1(
     protection: i32,
-    listen: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
+    listen: Str<'_>,
+    certificate: Str<'_>,
+    key: Str<'_>,
+    anchors: Str<'_>,
     out: *mut *mut SecureListener,
     report: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        listener_open(
-            protection,
-            listen,
-            certificate,
-            key,
-            anchors,
-            out,
-            report,
-            cap,
-            out_len,
-        )
+    abi::guarded(status::PANIC, || {
+        let strings = [listen, certificate, key, anchors];
+        // SAFETY: the caller upholds the header's contract on every string.
+        let Some([listen, certificate, key, anchors]) = (unsafe { texts(strings) }) else {
+            return status::MALFORMED;
+        };
+        let opened = match Protection::of(protection) {
+            None => Err(Refusal::Unsupported(format!(
+                "no protection {protection} is built; TLS is 1"
+            ))),
+            Some(protection) => {
+                SecureListener::listen(protection, listen, certificate, key, anchors)
+                    .map_err(Refusal::io_said)
+            }
+        };
+        let (listener, said) = match opened {
+            Ok(listener) => (Box::into_raw(Box::new(listener)), Ok(String::new())),
+            Err(refused) => (core::ptr::null_mut(), Err(refused)),
+        };
+        // SAFETY: `out` is writable per the contract.
+        unsafe { *out = listener };
+        // SAFETY: `report` has room for `cap` bytes and `out_len` is
+        // writable, per the contract.
+        unsafe { tell(said, report, cap, out_len) }
     })
-}
-
-/// [`xmip_listener_open_v1`] within its guard.
-#[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
-unsafe fn listener_open(
-    protection: i32,
-    listen: Str,
-    certificate: Str,
-    key: Str,
-    anchors: Str,
-    out: *mut *mut SecureListener,
-    report: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on every string.
-    let Some([listen, certificate, key, anchors]) =
-        (unsafe { texts([listen, certificate, key, anchors]) })
-    else {
-        return status::MALFORMED;
-    };
-    let Some(protection) = Protection::of(protection) else {
-        // SAFETY: per the contract above.
-        unsafe {
-            *out = core::ptr::null_mut();
-            refuse(
-                &format!("no protection {protection} is built; TLS is 1"),
-                report,
-                cap,
-                out_len,
-            );
-        }
-        return status::UNSUPPORTED;
-    };
-    match SecureListener::listen(protection, listen, certificate, key, anchors) {
-        Ok(listener) => {
-            // SAFETY: `out` and `out_len` are writable per the contract.
-            unsafe {
-                *out = Box::into_raw(Box::new(listener));
-                *out_len = 0;
-            }
-            status::OK
-        }
-        Err(said) => {
-            // SAFETY: per the contract above.
-            unsafe {
-                *out = core::ptr::null_mut();
-                refuse(&said, report, cap, out_len);
-            }
-            status::IO
-        }
-    }
 }
 
 /// Where `listener` listens, `host:port`.
@@ -189,26 +133,16 @@ pub unsafe extern "C" fn xmip_listener_address_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        listener_address(listener, out, cap, out_len)
-    })
-}
-
-/// [`xmip_listener_address_v1`] within its guard.
-unsafe fn listener_address(
-    listener: *const SecureListener,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: `listener` is null or a live handle per the contract.
-    let Some(listener) = (unsafe { listener.as_ref() }) else {
-        return status::INVALID;
+    let told = |listener: &SecureListener| {
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable,
+        // per the contract above.
+        unsafe { refuse(&listener.address().to_string(), out, cap, out_len) };
+        status::OK
     };
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&listener.address().to_string(), out, cap, out_len) };
-    status::OK
+    // SAFETY: `listener` is null or a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(listener, status::INVALID, told)
+    })
 }
 
 /// The next connection whose handshake finished, as a session in `out`,
@@ -228,37 +162,27 @@ pub unsafe extern "C" fn xmip_listener_accept_v1(
     cap: usize,
     report_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
+    let accepted = |listener: &SecureListener| {
+        // bounded: a host accepts as long as it serves; xmip_listener_stop_v1 wakes it
+        let (code, session, said) = match listener.accept() {
+            Accepted::Session(session) => {
+                (status::OK, Box::into_raw(Box::new(session)), String::new())
+            }
+            Accepted::Refused(said) => (status::AUTH, core::ptr::null_mut(), said),
+            Accepted::Failed(said) => (status::IO, core::ptr::null_mut(), said),
+            Accepted::Stopped => (status::CANCELLED, core::ptr::null_mut(), String::new()),
+        };
+        // SAFETY: `out` is writable per the contract above.
+        unsafe { *out = session };
+        // SAFETY: `report` has room for `cap` bytes and `report_len` is
+        // writable, per the contract above.
+        unsafe { refuse(&said, report, cap, report_len) };
+        code
+    };
+    // SAFETY: `listener` is null or a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
-        listener_accept(listener, out, report, cap, report_len)
+        with_held(listener, status::INVALID, accepted)
     })
-}
-
-/// [`xmip_listener_accept_v1`] within its guard.
-unsafe fn listener_accept(
-    listener: *const SecureListener,
-    out: *mut *mut SecureSession,
-    report: *mut u8,
-    cap: usize,
-    report_len: *mut usize,
-) -> i32 {
-    // SAFETY: `listener` is null or a live handle per the contract.
-    let Some(listener) = (unsafe { listener.as_ref() }) else {
-        return status::INVALID;
-    };
-    // bounded: a host accepts as long as it serves; xmip_listener_stop_v1 wakes it
-    let (code, session, said) = match listener.accept() {
-        Accepted::Session(session) => (status::OK, Box::into_raw(Box::new(session)), String::new()),
-        Accepted::Refused(said) => (status::AUTH, core::ptr::null_mut(), said),
-        Accepted::Failed(said) => (status::IO, core::ptr::null_mut(), said),
-        Accepted::Stopped => (status::CANCELLED, core::ptr::null_mut(), String::new()),
-    };
-    // SAFETY: `out`, `report` and `report_len` are writable per the contract.
-    unsafe {
-        *out = session;
-        refuse(&said, report, cap, report_len);
-    }
-    code
 }
 
 /// Stop `listener`: nothing accepted after, every accept waiting woken and
@@ -269,11 +193,9 @@ unsafe fn listener_accept(
 /// `listener` is null or a live handle.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_listener_stop_v1(listener: *const SecureListener) {
-    abi::guarded((), || {
-        // SAFETY: `listener` is null or a live handle per the contract.
-        if let Some(listener) = unsafe { listener.as_ref() } {
-            listener.stop();
-        }
+    // SAFETY: `listener` is null or a live handle per the contract above.
+    abi::guarded((), || unsafe {
+        with_held(listener, (), SecureListener::stop);
     });
 }
 
@@ -285,11 +207,13 @@ pub unsafe extern "C" fn xmip_listener_stop_v1(listener: *const SecureListener) 
 /// with no call on it in flight.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_listener_free_v1(listener: *mut SecureListener) {
-    if !listener.is_null() {
-        // SAFETY: made by `Box::into_raw` in `xmip_listener_open_v1`, freed once.
-        let listener = unsafe { Box::from_raw(listener) };
-        abi::guarded((), || drop(listener));
-    }
+    abi::guarded((), || {
+        if !listener.is_null() {
+            // SAFETY: made by `Box::into_raw` in `xmip_listener_open_v1`,
+            // freed once.
+            drop(unsafe { Box::from_raw(listener) });
+        }
+    });
 }
 
 #[cfg(test)]
@@ -300,7 +224,6 @@ mod tests {
     use abi::ffi::Slice;
 
     use super::*;
-    use crate::ffi::text::borrow;
 
     fn answer(call: impl FnOnce(*mut u8, usize, *mut usize) -> i32) -> (i32, String) {
         let mut room = vec![0u8; 8192];
@@ -320,19 +243,23 @@ mod tests {
         // SAFETY: every pointer is to live, writable storage of its size.
         let (code, text) = answer(|out, cap, len| unsafe {
             xmip_host_issue_v1(
-                borrow(&authority),
-                borrow("test authority"),
-                borrow("127.0.0.1"),
-                borrow(&folder),
+                Str::new(&authority),
+                Str::new("test authority"),
+                Str::new("127.0.0.1"),
+                Str::new(&folder),
                 out,
                 cap,
                 len,
             )
         });
         assert_eq!(code, status::OK, "{text}");
-        let written: serde_json::Value = serde_json::from_str(&text).expect("json");
+        let written: serde_json::Value =
+            serde_json::from_str(&text).expect("the answer should be JSON");
         let read = |name: &str| {
-            std::fs::read_to_string(written[name].as_str().expect("a path")).expect("read")
+            let path = written[name]
+                .as_str()
+                .expect("the answer should name each file");
+            std::fs::read_to_string(path).expect("each file named should read")
         };
         let (certificate, key, anchor) = (read("certificate"), read("key"), read("anchor"));
 
@@ -341,10 +268,10 @@ mod tests {
         let (code, said) = answer(|report, cap, len| unsafe {
             xmip_listener_open_v1(
                 Protection::TLS,
-                borrow("127.0.0.1:0"),
-                borrow(&certificate),
-                borrow(&key),
-                borrow(&anchor),
+                Str::new("127.0.0.1:0"),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchor),
                 &raw mut listener,
                 report,
                 cap,
@@ -357,13 +284,19 @@ mod tests {
             answer(|out, cap, len| unsafe { xmip_listener_address_v1(listener, out, cap, len) });
 
         // A browser presenting nothing, checking the host by its address.
-        let trusting = Arc::new(tls::trusting(anchor.as_bytes()).expect("the anchor"));
+        let trusting = Arc::new(
+            tls::trusting(anchor.as_bytes()).expect("the anchor should make a trust store"),
+        );
         let browser = std::thread::spawn(move || {
-            let tcp = std::net::TcpStream::connect(&address).expect("connected");
-            let mut stream = tls::client_with("127.0.0.1", tcp, trusting).expect("tls");
-            stream.write_all(b"GET").expect("asked");
+            let tcp = std::net::TcpStream::connect(&address)
+                .expect("the browser should reach the listener");
+            let mut stream = tls::client_with("127.0.0.1", tcp, trusting)
+                .expect("the browser's handshake should finish");
+            stream.write_all(b"GET").expect("the browser should ask");
             let mut back = [0u8; 2];
-            stream.read_exact(&mut back).expect("answered");
+            stream
+                .read_exact(&mut back)
+                .expect("the browser should be answered");
             back
         });
         let mut session = core::ptr::null_mut();
@@ -387,21 +320,20 @@ mod tests {
         // SAFETY: a live session, `asked` writable.
         let code = unsafe { xmip_session_read_v1(session, asked.as_mut_ptr(), 3, &raw mut length) };
         assert_eq!((code, &asked[..length]), (status::OK, &b"GET"[..]));
-        let ok = b"OK";
-        let lent = Slice {
-            ptr: ok.as_ptr(),
-            len: ok.len(),
-        };
-        // SAFETY: a live session, `lent` readable.
-        assert_eq!(unsafe { xmip_session_write_v1(session, lent) }, status::OK);
-        assert_eq!(&browser.join().expect("the browser"), b"OK");
+        // SAFETY: a live session, the two bytes readable.
+        let written = unsafe { xmip_session_write_v1(session, Slice::new(b"OK")) };
+        assert_eq!(written, status::OK);
+        assert_eq!(
+            &browser.join().expect("the browser should not panic"),
+            b"OK"
+        );
 
-        // SAFETY: live handles, each freed once with nothing in flight.
-        unsafe {
-            xmip_session_close_v1(session);
-            xmip_session_free_v1(session);
-            xmip_listener_stop_v1(listener);
-        }
+        // SAFETY: a live session, nothing in flight on it.
+        unsafe { xmip_session_close_v1(session) };
+        // SAFETY: the closed session, freed once.
+        unsafe { xmip_session_free_v1(session) };
+        // SAFETY: a live listener, nothing in flight on it.
+        unsafe { xmip_listener_stop_v1(listener) };
         let mut none = core::ptr::null_mut();
         // SAFETY: a stopped, live handle.
         let (code, _) = answer(|report, cap, len| unsafe {
@@ -419,10 +351,10 @@ mod tests {
         let (code, said) = answer(|report, cap, len| unsafe {
             xmip_listener_open_v1(
                 7,
-                borrow("127.0.0.1:0"),
-                borrow(""),
-                borrow(""),
-                borrow(""),
+                Str::new("127.0.0.1:0"),
+                Str::empty(),
+                Str::empty(),
+                Str::empty(),
                 &raw mut listener,
                 report,
                 cap,

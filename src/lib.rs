@@ -34,9 +34,12 @@ pub mod ffi;
 pub mod module_probe;
 #[cfg(feature = "node")]
 pub mod operator;
+mod refusal;
 #[cfg(feature = "node")]
 pub mod reports;
 #[cfg(feature = "remote")]
 pub mod surface;
 #[cfg(feature = "remote")]
 mod wire;
+
+pub use refusal::Refusal;

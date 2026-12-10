@@ -118,7 +118,7 @@ fn paths(read: &Publication) -> HashMap<String, FromTo> {
         return HashMap::new();
     };
     let snapshot = read.snapshot();
-    let mut paths = HashMap::new();
+    let mut paths = HashMap::with_capacity(topology.nodes.len());
 
     for node in &topology.nodes {
         if node.scope.is_empty() || paths.contains_key(&node.scope) {

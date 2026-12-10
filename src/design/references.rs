@@ -36,7 +36,8 @@ use route::Subscriber;
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
-use crate::design::field::entry_name;
+use crate::Refusal;
+use crate::design::field::{beneath, named};
 use configure::cluster::NODES;
 use configure::section::SECTIONS;
 
@@ -66,10 +67,10 @@ pub struct Reference {
 ///
 /// # Errors
 /// The reader's words when the text is not TOML.
-pub fn references(cluster: &str) -> Result<Vec<Reference>, String> {
+pub fn references(cluster: &str) -> Result<Vec<Reference>, Refusal> {
     let table: Table = cluster
         .parse()
-        .map_err(|error| format!("{}: {error}", configure::PARSE_FAILED))?;
+        .map_err(|error| Refusal::Malformed(format!("{}: {error}", configure::PARSE_FAILED)))?;
     let mut found = Vec::new();
     for (application, own) in named(Some(&table), SECTIONS) {
         designed(&application, own, &mut found);
@@ -94,7 +95,7 @@ pub fn references(cluster: &str) -> Result<Vec<Reference>, String> {
     correlated::correlated(&table, &mut found);
     for (at, holder) in holders {
         for (binding, entry) in named(Some(holder), "applications") {
-            let section = [at.clone(), path(&["applications", &binding])].concat();
+            let section = beneath(&at, &["applications", &binding]);
             let declaring = applications.iter().find(|(name, _)| *name == binding);
             bound(
                 &section,
@@ -131,26 +132,21 @@ pub fn references(cluster: &str) -> Result<Vec<Reference>, String> {
 /// each bound one, accepts: of the cluster's `[[parties]]` and the node's.
 fn accepting(at: &[String], holder: &Table, cluster: &Table, found: &mut Vec<Reference>) {
     let mut parties: Vec<(Vec<String>, String)> = Vec::new();
-    for (scope, table) in [(Vec::new(), cluster), (at.to_vec(), holder)] {
+    for (scope, table) in [(&[][..], cluster), (at, holder)] {
         for (name, _) in named(Some(table), "parties") {
             if !parties.iter().any(|(_, known)| *known == name) {
-                parties.push(([scope.clone(), path(&["parties"])].concat(), name));
+                parties.push((beneath(scope, &["parties"]), name));
             }
         }
     }
     let names: Vec<String> = parties.iter().map(|(_, name)| name.clone()).collect();
     let mut locations: Vec<(Vec<String>, &Table)> = named(Some(holder), "receive_locations")
-        .map(|(name, own)| {
-            (
-                [at.to_vec(), path(&["receive_locations", &name])].concat(),
-                own,
-            )
-        })
+        .map(|(name, own)| (beneath(at, &["receive_locations", &name]), own))
         .collect();
     for (binding, own) in named(Some(holder), "applications") {
         for (name, bound) in named(Some(own), "receive_locations") {
-            let section = path(&["applications", &binding, "receive_locations", &name]);
-            locations.push(([at.to_vec(), section].concat(), bound));
+            let section = beneath(at, &["applications", &binding, "receive_locations", &name]);
+            locations.push((section, bound));
         }
     }
     for (section, location) in locations {
@@ -164,7 +160,7 @@ fn accepting(at: &[String], holder: &Table, cluster: &Table, found: &mut Vec<Ref
             let target = parties
                 .iter()
                 .find(|(_, known)| Some(known.as_str()) == name)
-                .map(|(list, known)| [list.clone(), vec![known.clone()]].concat());
+                .map(|(list, known)| beneath(list, &[known]));
             found.push(Reference {
                 holder: section.clone(),
                 key: path(&key),
@@ -189,13 +185,12 @@ fn accepting(at: &[String], holder: &Table, cluster: &Table, found: &mut Vec<Ref
 
 /// The references an Application's own design holds.
 fn designed(application: &str, own: &Table, found: &mut Vec<Reference>) {
-    let at = |list: &str| path(&[SECTIONS, application, list]);
     let names = |list: &str| {
         named(Some(own), list)
             .map(|(name, _)| name)
             .collect::<Vec<_>>()
     };
-    let entry = |list: &str, name: &str| [at(list), vec![name.to_string()]].concat();
+    let entry = |list: &str, name: &str| path(&[SECTIONS, application, list, name]);
     let [ports, sends] = [names("receive_ports"), names("send_ports")];
 
     for (location, table) in named(Some(own), "receive_locations") {
@@ -299,10 +294,9 @@ fn bound(
         ("send_ports", "Send Port"),
     ] {
         let declared: Vec<String> = declaring
-            .map(|(_, own)| named(Some(own), list).map(|(name, _)| name).collect())
-            .unwrap_or_default();
+            .map_or_default(|(_, own)| named(Some(own), list).map(|(name, _)| name).collect());
         for (location, entry) in named(Some(binding), list) {
-            let holder = [section.to_vec(), path(&[list, &location])].concat();
+            let holder = beneath(section, &[list, &location]);
             let target = [SECTIONS, application, list];
             found.push(slot(
                 holder.clone(),
@@ -331,7 +325,11 @@ fn slot(
 ) -> Reference {
     let target = name
         .filter(|name| choices.iter().any(|choice| choice == name))
-        .map(|name| [path(list), vec![name.to_string()]].concat());
+        .map(|name| {
+            let mut target = path(list);
+            target.push(name.to_string());
+            target
+        });
     Reference {
         holder,
         key: path(key),
@@ -352,17 +350,7 @@ fn word_of(case: &Subscriber) -> Option<String> {
 }
 
 fn path(steps: &[&str]) -> Vec<String> {
-    steps.iter().map(ToString::to_string).collect()
-}
-
-/// The entries of the list `key` in `table`, by their names.
-fn named<'t>(table: Option<&'t Table>, key: &str) -> impl Iterator<Item = (String, &'t Table)> {
-    table
-        .and_then(|table| table.get(key))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.as_table().map(|own| (entry_name(own), own)))
+    beneath(&[], steps)
 }
 
 #[cfg(test)]
@@ -434,7 +422,7 @@ mod tests {
     fn an_accepted_party_and_a_calls_module_unit_and_attachments_name_their_declarations() {
         let (text, first, _) = written();
         let text = format!(
-            "[[parties]]\nid = \"0192f000-0000-7000-8000-000000000001\"\nname = \"partner\"\n\
+            "[[parties]]\nid = \"0192f000-0000-7000-8000-000000000001\"\nname = \"example\"\n\
              identities = []\n\n\
              [[modules]]\nname = \"orders\"\nstart = true\n[modules.manifest]\n\
              capabilities = []\noffline = true\n[modules.manifest.identity]\nname = \"orders\"\n\
@@ -447,7 +435,7 @@ mod tests {
              [[preparation_steps]]\nname = \"Zip\"\nmodule = \"orders\"\nunit = \"Out\"\n\n\
              {text}\n[[nodes.{first}.receive_locations]]\nname = \"in\"\n\
              address = \"a\"\nprepare = [\"Unzip\"]\n\
-             [nodes.{first}.receive_locations.accept]\nparty = [\"partner\"]\n"
+             [nodes.{first}.receive_locations.accept]\nparty = [\"example\"]\n"
         );
         let found = references(&text).expect("reads");
         let location = ["nodes", &first, "receive_locations", "in"];
@@ -456,7 +444,7 @@ mod tests {
             .iter()
             .find(|r| r.holder == location && r.key == ["accept", "party"] && r.index == Some(0))
             .expect("the accepted Party");
-        assert_eq!(party.target, Some(path(&["parties", "partner"])));
+        assert_eq!(party.target, Some(path(&["parties", "example"])));
         let step = found
             .iter()
             .find(|r| r.holder == location && r.key == ["prepare"] && r.index == Some(0))

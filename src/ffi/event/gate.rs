@@ -9,19 +9,22 @@
 //! mechanism and value — and the attempt's artifact and Contract, it answers
 //! allow, deny, or no opinion. The gate around it, the order of policies and
 //! what no opinion means are `authorize::authorize`'s.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the hosting program's policy is a callback, called with the context it lent"
+)]
 
 use std::ffi::c_void;
 use std::sync::Arc;
 
-use abi::ffi::status;
+use abi::ffi::{Str, status};
 use abi::operate::event::{Authorizer as Decide, decision};
 use authorize::{Attempt, Authorizer, Decision};
 use context::IdentityFacts;
 use xcluster::delivery::hub::Hub;
 use xcore::Layer;
 
-use crate::ffi::text::borrow;
+use crate::ffi::text::Context;
 
 /// The name a denial by the hosting program's policy carries.
 const NAME: &str = "hosting-program";
@@ -31,15 +34,6 @@ struct Hosted {
     decide: Decide,
     context: Context,
 }
-
-/// The program's context, handed back to its callback.
-struct Context(*mut c_void);
-
-// SAFETY: the header makes the context the program's, read only by its own
-// callback, which the program makes safe to call from any thread.
-unsafe impl Send for Context {}
-// SAFETY: as above; the runtime never reads or writes through it.
-unsafe impl Sync for Context {}
 
 impl Authorizer for Hosted {
     fn name(&self) -> &'static str {
@@ -54,19 +48,18 @@ impl Authorizer for Hosted {
         let accountable = identity.accountable();
         let party = accountable
             .party_id
-            .map(|party| party.to_string())
-            .unwrap_or_default();
+            .map_or_default(|party| party.to_string());
         let contract = attempt.contract.as_deref().unwrap_or("");
         // SAFETY: every string borrows a local that outlives the call; the
         // callback and its context are the program's, per the header.
         let answer = unsafe {
             (self.decide)(
-                self.context.0,
-                borrow(&party),
-                borrow(accountable.mechanism.name()),
-                borrow(&accountable.value),
-                borrow(&attempt.artifact),
-                borrow(contract),
+                self.context.get(),
+                Str::new(&party),
+                Str::new(accountable.mechanism.name()),
+                Str::new(&accountable.value),
+                Str::new(&attempt.artifact),
+                Str::new(contract),
             )
         };
         match answer {
@@ -91,25 +84,19 @@ pub unsafe extern "C" fn xmip_event_authorize_v1(
     decide: Option<Decide>,
     context: *mut c_void,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        event_authorize(decide, context)
+    abi::guarded(status::PANIC, || {
+        let policies: Vec<Arc<dyn Authorizer>> = decide
+            .map(|decide| {
+                Arc::new(Hosted {
+                    decide,
+                    context: Context::new(context),
+                }) as Arc<dyn Authorizer>
+            })
+            .into_iter()
+            .collect();
+        Hub::process().authorize_by(policies);
+        status::OK
     })
-}
-
-/// [`xmip_event_authorize_v1`] within its guard.
-unsafe fn event_authorize(decide: Option<Decide>, context: *mut c_void) -> i32 {
-    let policies: Vec<Arc<dyn Authorizer>> = decide
-        .map(|decide| {
-            Arc::new(Hosted {
-                decide,
-                context: Context(context),
-            }) as Arc<dyn Authorizer>
-        })
-        .into_iter()
-        .collect();
-    Hub::process().authorize_by(policies);
-    status::OK
 }
 
 /// What every test of section 11 stands on: a node serving in this process
@@ -121,7 +108,6 @@ pub(crate) mod allowed {
 
     use super::*;
     use crate::ffi::text::scope_text;
-    use abi::ffi::Str;
     use party::{Identity, Party};
     use runtime::parties::Parties;
     use xcore::PartyId;
@@ -133,7 +119,14 @@ pub(crate) mod allowed {
     /// Its name, as a node's `[[parties]]` declares it.
     pub(crate) const NAME: &str = "runtime-tests";
 
-    extern "C" fn decide(_: *mut c_void, party: Str, _: Str, _: Str, _: Str, _: Str) -> i32 {
+    extern "C" fn decide(
+        _: *mut c_void,
+        party: Str<'_>,
+        _: Str<'_>,
+        _: Str<'_>,
+        _: Str<'_>,
+        _: Str<'_>,
+    ) -> i32 {
         // SAFETY: the runtime hands a string it borrows for the call.
         let party = unsafe { scope_text(party) }.unwrap_or("");
         if party == PARTY {
@@ -148,8 +141,9 @@ pub(crate) mod allowed {
     /// account the operating system says the tests run as.
     pub(crate) fn serving() {
         static SERVING: LazyLock<Arc<Parties>> = LazyLock::new(|| {
-            let account = runtime::plane::local::running_as().expect("the system names it");
-            let id: PartyId = PARTY.parse().expect("a UUID");
+            let account = runtime::plane::local::running_as()
+                .expect("the operating system should name the account the tests run as");
+            let id: PartyId = PARTY.parse().expect("the test Party should be a UUID");
             let party = Party::new(id, None, NAME)
                 .with(Identity::receiving(stand_in::peer_credentials(), account));
             let parties = Arc::new(Parties(vec![party]));

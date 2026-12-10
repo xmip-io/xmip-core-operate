@@ -1,16 +1,18 @@
 //! The fixed words, lent for the life of the library: a phrase, the word an
 //! act crosses as, what came of an act, what a status code means and the
 //! two boundaries this build speaks.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export writes a static word where a surface told it to"
+)]
 
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use abi::boundaries::Boundaries;
 use abi::ffi::{Str, status};
 use abi::operate::words::{self, phrase};
 use abi::status_meaning::StatusMeaning;
 
-use crate::ffi::text::borrow;
 use crate::surface::acted::ActOutcome;
 use crate::surface::english;
 
@@ -19,7 +21,7 @@ use crate::surface::english;
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_phrase_v1(which: i32, out: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_phrase_v1(which: i32, out: *mut Str<'_>) -> i32 {
     abi::guarded(status::PANIC, || {
         let said = match which {
             phrase::NOTHING_RECORDED => english::mood_or_nothing(None),
@@ -28,7 +30,7 @@ pub unsafe extern "C" fn xmip_phrase_v1(which: i32, out: *mut Str) -> i32 {
             _ => return status::INVALID,
         };
         // SAFETY: `out` is writable per the contract.
-        unsafe { out.write(borrow(said)) };
+        unsafe { out.write(Str::new(said)) };
         status::OK
     })
 }
@@ -39,7 +41,7 @@ pub unsafe extern "C" fn xmip_phrase_v1(which: i32, out: *mut Str) -> i32 {
 /// # Safety
 /// `out` and `word` are writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_act_outcome_v1(code: i32, out: *mut i32, word: *mut Str) -> i32 {
+pub unsafe extern "C" fn xmip_act_outcome_v1(code: i32, out: *mut i32, word: *mut Str<'_>) -> i32 {
     abi::guarded(status::PANIC, || {
         let outcome = ActOutcome::of_status(code);
         let number = match outcome {
@@ -47,11 +49,10 @@ pub unsafe extern "C" fn xmip_act_outcome_v1(code: i32, out: *mut i32, word: *mu
             ActOutcome::Asked => words::outcome::ASKED,
             ActOutcome::Refused => words::outcome::REFUSED,
         };
-        // SAFETY: both are writable per the contract.
-        unsafe {
-            out.write(number);
-            word.write(borrow(outcome.word()));
-        }
+        // SAFETY: `out` is writable per the contract.
+        unsafe { out.write(number) };
+        // SAFETY: `word` is writable per the contract.
+        unsafe { word.write(Str::new(outcome.word())) };
         status::OK
     })
 }
@@ -61,13 +62,16 @@ pub unsafe extern "C" fn xmip_act_outcome_v1(code: i32, out: *mut i32, word: *mu
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_status_meaning_v1(code: i32, out: *mut words::StatusMeaning) -> i32 {
+pub unsafe extern "C" fn xmip_status_meaning_v1(
+    code: i32,
+    out: *mut words::StatusMeaning<'_>,
+) -> i32 {
     abi::guarded(status::PANIC, || {
         let meaning = StatusMeaning::of(code);
         let said = words::StatusMeaning {
             known: u8::from(meaning.known),
-            name: borrow(meaning.name),
-            meaning: borrow(meaning.meaning),
+            name: Str::new(meaning.name),
+            meaning: Str::new(meaning.meaning),
             retryable: u8::from(meaning.retryable),
             terminal: u8::from(meaning.terminal),
         };
@@ -83,17 +87,17 @@ pub unsafe extern "C" fn xmip_status_meaning_v1(code: i32, out: *mut words::Stat
 /// # Safety
 /// `out` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xmip_boundaries_v1(out: *mut words::Boundaries) -> i32 {
-    static CURRENT: OnceLock<Boundaries> = OnceLock::new();
+pub unsafe extern "C" fn xmip_boundaries_v1(out: *mut words::Boundaries<'_>) -> i32 {
+    static CURRENT: LazyLock<Boundaries> = LazyLock::new(Boundaries::current);
 
     abi::guarded(status::PANIC, || {
-        let current = CURRENT.get_or_init(Boundaries::current);
+        let current = &*CURRENT;
         let said = words::Boundaries {
             module_version: current.module_version,
-            module_entrypoint: borrow(current.module_entrypoint),
-            module_library_file_name: borrow(&current.module_library_file_name),
+            module_entrypoint: Str::new(current.module_entrypoint),
+            module_library_file_name: Str::new(&current.module_library_file_name),
             operate_version: current.operate_version,
-            operate_entrypoint: borrow(current.operate_entrypoint),
+            operate_entrypoint: Str::new(current.operate_entrypoint),
         };
         // SAFETY: `out` is writable per the contract.
         unsafe { out.write(said) };
@@ -102,14 +106,9 @@ pub unsafe extern "C" fn xmip_boundaries_v1(out: *mut words::Boundaries) -> i32 
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-
-    pub(crate) fn text(said: Str) -> String {
-        // SAFETY: the export lent `len` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(said.ptr, said.len) };
-        String::from_utf8(bytes.to_vec()).expect("UTF-8")
-    }
+    use crate::ffi::text::lent as text;
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
@@ -124,16 +123,12 @@ pub(crate) mod tests {
         let mut said = Str::empty();
 
         // SAFETY: a writable string.
-        assert_eq!(
-            unsafe { xmip_phrase_v1(phrase::NOTHING_RECORDED, &raw mut said) },
-            0
-        );
+        let phrased = unsafe { xmip_phrase_v1(phrase::NOTHING_RECORDED, &raw mut said) };
+        assert_eq!(phrased, 0);
         assert_eq!(text(said), "nothing recorded");
         // SAFETY: as above.
-        assert_eq!(
-            unsafe { xmip_phrase_v1(99, &raw mut said) },
-            status::INVALID
-        );
+        let unknown = unsafe { xmip_phrase_v1(99, &raw mut said) };
+        assert_eq!(unknown, status::INVALID);
 
         let mut outcome = -1;
         // SAFETY: a writable number and string.

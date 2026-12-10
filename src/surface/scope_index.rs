@@ -197,7 +197,9 @@ impl ScopeIndex {
             if self.entries[parent].children.len() < 2 {
                 continue;
             }
-            let children = self.entries[parent].children.clone();
+            // Taken while ordered: how a child stands reads its own leaves and
+            // label, never its parent's children.
+            let children = std::mem::take(&mut self.entries[parent].children);
             let ordered =
                 scope_tree::worst_first_by(&children, |&child| self.standing(&self.entries[child]));
             self.entries[parent].children = ordered;
@@ -228,8 +230,13 @@ impl ScopeIndex {
         if scope == ROOT {
             return self.entries.first();
         }
-        let normal = scope_tree::join(&scope_tree::parts(scope));
-        self.at.get(&normal).map(|&at| &self.entries[at])
+        // A scope spelled as the tree spells it is found as it is; only
+        // another spelling is joined anew.
+        let at = match self.at.get(scope) {
+            Some(&at) => at,
+            None => *self.at.get(&scope_tree::join(&scope_tree::parts(scope)))?,
+        };
+        Some(&self.entries[at])
     }
 }
 

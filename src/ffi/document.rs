@@ -4,9 +4,12 @@
 //! remote build carries them, so the phone reads its document too.
 //!
 //! In `ffi/`, the one folder of this crate that may hold unsafe code
-//! (ADR-0050, amendment 2026-11-16): each reads the text a surface handed over
-//! and writes its answer where it was told.
-#![allow(unsafe_code)]
+//! (ADR-0050, amendment 2026-11-16).
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::Str;
 
@@ -20,8 +23,8 @@ use crate::ffi::text::answer;
 /// `out_len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_document_read_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -40,8 +43,8 @@ pub unsafe extern "C" fn xmip_document_read_v1(
 /// As [`xmip_document_read_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_document_write_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -60,20 +63,23 @@ pub unsafe extern "C" fn xmip_document_write_v1(
 /// As [`xmip_document_read_v1`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_document_set_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the header's contract, passed on whole.
-    unsafe { answer(input, argument, out, cap, out_len, document::set) }
+    unsafe {
+        answer(input, argument, out, cap, out_len, |text, edit| {
+            document::set(text, edit)
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::text::borrow;
     use abi::ffi::status;
 
     #[test]
@@ -95,8 +101,8 @@ mod tests {
         // writable length, as the header requires.
         let code = unsafe {
             export(
-                borrow(input),
-                borrow(argument),
+                Str::new(input),
+                Str::new(argument),
                 out.as_mut_ptr(),
                 out.len(),
                 &raw mut len,
@@ -104,11 +110,14 @@ mod tests {
         };
 
         out.truncate(len);
-        (code, String::from_utf8(out).expect("UTF-8"))
+        (
+            code,
+            String::from_utf8(out).expect("the answer should be UTF-8"),
+        )
     }
 
     #[test]
-    fn a_document_crosses_as_json_and_back_and_a_refusal_is_invalid() {
+    fn a_document_crosses_as_json_and_back_and_a_refusal_is_malformed() {
         let (code, json) = called(xmip_document_read_v1, "[a]\nb = 1\n", "");
         assert_eq!((code, json.as_str()), (status::OK, r#"{"a":{"b":1}}"#));
 
@@ -123,7 +132,7 @@ mod tests {
         assert_eq!((code, text.as_str()), (status::OK, "[a]\nb = 2\n"));
 
         let (code, refusal) = called(xmip_document_read_v1, "[a", "");
-        assert_eq!(code, status::INVALID);
+        assert_eq!(code, status::MALFORMED);
         assert!(refusal.starts_with(configure::PARSE_FAILED), "{refusal}");
     }
 }

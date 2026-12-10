@@ -64,26 +64,34 @@ impl ListOrder {
 
     /// The places in `entries` of those `chosen` takes, in this order: each
     /// by `key` in the column, then by `then`, ascending, ties kept as they
-    /// came. A surface across the C ABI keeps the entries it read and is
-    /// answered by place (`ffi::words`).
-    pub fn places<T, K: Ord>(
+    /// came. Each entry's key is made once. A surface across the C ABI keeps
+    /// the entries it read and is answered by place (`ffi::words`).
+    pub fn places<'e, T, K: Ord>(
         &self,
-        entries: &[T],
+        entries: &'e [T],
         chosen: impl Fn(&T) -> bool,
         key: impl Fn(&T, &str) -> Key,
-        then: impl Fn(&T) -> K,
+        then: impl Fn(&'e T) -> K,
     ) -> Vec<usize> {
-        let mut places: Vec<usize> = (0..entries.len())
-            .filter(|&at| chosen(&entries[at]))
+        let mut keyed: Vec<(Key, usize)> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| chosen(entry))
+            .map(|(at, entry)| (key(entry, &self.column), at))
             .collect();
-        places.sort_by(|&a, &b| {
-            let (a, b) = (&entries[a], &entries[b]);
-            let by = key(a, &self.column).cmp(&key(b, &self.column));
+        keyed.sort_by(|(a_key, a), (b_key, b)| {
+            let by = a_key.cmp(b_key);
             let by = if self.descending { by.reverse() } else { by };
-            by.then_with(|| then(a).cmp(&then(b)))
+            by.then_with(|| then(&entries[*a]).cmp(&then(&entries[*b])))
         });
-        places
+        keyed.into_iter().map(|(_, at)| at).collect()
     }
+}
+
+/// The entries of `entries` at `places`, in their order: what a query that
+/// answers by place answers by value.
+pub(crate) fn taken<T: Clone>(entries: &[T], places: &[usize]) -> Vec<T> {
+    places.iter().map(|&at| entries[at].clone()).collect()
 }
 
 /// Whether `entry` stands where `location` names, at or beneath it; every
@@ -113,7 +121,7 @@ pub fn patterned(candidates: &[&str], pattern: Option<&str>) -> bool {
 pub fn cluster(node: &str) -> String {
     crate::surface::scope_tree::parts(node)
         .first()
-        .map_or_else(String::new, |cluster| (*cluster).to_string())
+        .map_or_default(|cluster| (*cluster).to_string())
 }
 
 #[cfg(test)]

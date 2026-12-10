@@ -5,15 +5,20 @@
 //! Android Keystore, the Secure Enclave, Windows CNG behind it. The signer
 //! is `tls::Sign`, once; this lays the callback out as one and decides
 //! nothing.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "a surface's keeper is a callback, called with the context it lent, and the export \
+              writes the handle where it was told"
+)]
 
 use std::sync::Arc;
 
 use abi::ffi::{Slice, Str, status};
 use abi::operate::remote::{Remote as RemoteHandle, SignFn};
 
+use crate::Refusal;
 use crate::ffi::remote::{handed, hosted_clock};
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{Context, texts};
 use runtime::plane::Remote;
 
 /// Room for a signature, and for a keeper's sentence where it refuses: a
@@ -23,24 +28,20 @@ const ROOM: usize = 512;
 /// The surface's callback and the context it is called with.
 struct Keeper {
     sign: SignFn,
-    context: usize,
+    context: Context,
 }
 
 impl tls::Sign for Keeper {
     fn sign(&self, message: &[u8]) -> tls::Result<Vec<u8>> {
         let mut room = [0u8; ROOM];
         let mut length = 0usize;
-        let lent = Slice {
-            ptr: message.as_ptr(),
-            len: message.len(),
-        };
         // SAFETY: the surface promised, opening the handle, that `sign`
         // may be called with `context` from any thread until the handle is
         // freed; `room` and `length` are live and writable.
         let code = unsafe {
             (self.sign)(
-                self.context as *mut core::ffi::c_void,
-                lent,
+                self.context.get(),
+                Slice::new(message),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -57,8 +58,8 @@ impl tls::Sign for Keeper {
     }
 }
 
-/// The signer a surfaces `sign` callback is, called with `context`:
-/// every signature a handshake needs asked of its keeper. Section 28.2s
+/// The signer a surface's `sign` callback is, called with `context`:
+/// every signature a handshake needs asked of its keeper. Section 28.2's
 /// kept surface signs through it too.
 ///
 /// # Safety
@@ -67,7 +68,7 @@ impl tls::Sign for Keeper {
 pub(crate) unsafe fn kept(sign: SignFn, context: *mut core::ffi::c_void) -> Arc<dyn tls::Sign> {
     Arc::new(Keeper {
         sign,
-        context: context as usize,
+        context: Context::new(context),
     })
 }
 
@@ -83,9 +84,9 @@ pub(crate) unsafe fn kept(sign: SignFn, context: *mut core::ffi::c_void) -> Arc<
 /// `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_remote_open_kept_v1(
-    address: Str,
-    certificate: Str,
-    anchors: Str,
+    address: Str<'_>,
+    certificate: Str<'_>,
+    anchors: Str<'_>,
     sign: SignFn,
     context: *mut core::ffi::c_void,
     out: *mut *mut RemoteHandle,
@@ -93,54 +94,23 @@ pub unsafe extern "C" fn xmip_remote_open_kept_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        remote_open_kept(
-            address,
-            certificate,
-            anchors,
-            sign,
-            context,
-            out,
-            report,
-            cap,
-            out_len,
-        )
+    abi::guarded(status::PANIC, || {
+        let strings = [address, certificate, anchors];
+        // SAFETY: the strings point at their stated lengths per the contract.
+        let Some([address, certificate, anchors]) = (unsafe { texts(strings) }) else {
+            return status::MALFORMED;
+        };
+        // SAFETY: per the contract above, `sign` may be called with `context`
+        // until the handle is freed, which outlives the signer.
+        let keeper = unsafe { kept(sign, context) };
+        let opened = tls::Identity::from_signer(certificate.as_bytes(), keeper, anchors.as_bytes())
+            .map_err(|failed| failed.message)
+            .and_then(|identity| Remote::open(address, &identity, hosted_clock()))
+            .map_err(Refusal::Invalid);
+        // SAFETY: `out` is writable; `report` has room for `cap` bytes and
+        // `out_len` is writable, per the contract.
+        unsafe { handed(opened, out, report, cap, out_len) }
     })
-}
-
-/// [`xmip_remote_open_kept_v1`] within its guard.
-#[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
-unsafe fn remote_open_kept(
-    address: Str,
-    certificate: Str,
-    anchors: Str,
-    sign: SignFn,
-    context: *mut core::ffi::c_void,
-    out: *mut *mut RemoteHandle,
-    report: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: per the contract above.
-    let texts = unsafe {
-        (
-            scope_text(address),
-            scope_text(certificate),
-            scope_text(anchors),
-        )
-    };
-    let (Some(address), Some(certificate), Some(anchors)) = texts else {
-        return status::MALFORMED;
-    };
-    // SAFETY: per the contract above, `sign` may be called with `context`
-    // until the handle is freed, which outlives the signer.
-    let keeper = unsafe { kept(sign, context) };
-    let opened = tls::Identity::from_signer(certificate.as_bytes(), keeper, anchors.as_bytes())
-        .map_err(|failed| failed.message)
-        .and_then(|identity| Remote::open(address, &identity, hosted_clock()));
-    // SAFETY: per the contract above.
-    unsafe { handed(opened, out, report, cap, out_len) }
 }
 
 #[cfg(all(test, feature = "node"))]
@@ -152,13 +122,12 @@ mod tests {
     use crate::ffi::served::{
         xmip_operate_serve_stop_v1, xmip_operate_serve_v2, xmip_operate_served_address_v1,
     };
-    use crate::ffi::text::borrow;
     use runtime::fixture::Authority;
 
     /// The keeper a test stands in: a key this side holds, or none.
     unsafe extern "C" fn keeper(
         context: *mut core::ffi::c_void,
-        message: Slice,
+        message: Slice<'_>,
         out: *mut u8,
         cap: usize,
         out_len: *mut usize,
@@ -166,7 +135,7 @@ mod tests {
         // SAFETY: the test lends a live key, or null, as the context.
         let key = unsafe { context.cast::<provision::KeyPair>().as_ref() };
         // SAFETY: the runtime lends the message for the call.
-        let message = unsafe { core::slice::from_raw_parts(message.ptr, message.len) };
+        let message = unsafe { crate::ffi::text::slice_bytes(message) };
         let (code, bytes) = match key.map(|key| key.sign(message)) {
             Some(Ok(signature)) => (status::OK, signature),
             _ => (status::AUTH, b"the user said no".to_vec()),
@@ -191,14 +160,14 @@ mod tests {
         // SAFETY: every pointer is to live storage of its stated size.
         let code = unsafe {
             xmip_operate_serve_v2(
-                borrow("127.0.0.1:0"),
-                borrow(&certificate),
-                borrow(&key),
-                borrow(&anchors),
-                borrow("CN=phone"),
-                borrow(""),
-                borrow(""),
-                borrow("keeper-exports-test"),
+                Str::new("127.0.0.1:0"),
+                Str::new(&certificate),
+                Str::new(&key),
+                Str::new(&anchors),
+                Str::new("CN=phone"),
+                Str::empty(),
+                Str::empty(),
+                Str::new("keeper-exports-test"),
                 &raw mut served,
                 report.as_mut_ptr(),
                 report.len(),
@@ -219,48 +188,54 @@ mod tests {
         let address = String::from_utf8_lossy(&address[..length]).to_string();
 
         let (chain, key, anchors) = authority.pem("phone");
-        let kept = provision::KeyPair::from_pem(&key).expect("the keeper's key");
+        let kept = provision::KeyPair::from_pem(&key).expect("the keeper's key should read");
         let act = |context: *mut core::ffi::c_void| {
             let mut remote: *mut RemoteHandle = std::ptr::null_mut();
             let mut said = vec![0u8; 4096];
             let mut length = 0usize;
             // SAFETY: as above; the context outlives the handle.
-            unsafe {
-                let code = xmip_remote_open_kept_v1(
-                    borrow(&address),
-                    borrow(&chain),
-                    borrow(&anchors),
+            let code = unsafe {
+                xmip_remote_open_kept_v1(
+                    Str::new(&address),
+                    Str::new(&chain),
+                    Str::new(&anchors),
                     keeper,
                     context,
                     &raw mut remote,
                     said.as_mut_ptr(),
                     said.len(),
                     &raw mut length,
-                );
-                assert_eq!(code, status::OK);
-                let code = xmip_remote_act_v1(
+                )
+            };
+            assert_eq!(code, status::OK);
+            let node = runtime::fixture::absent_node();
+            // SAFETY: `remote` is the live handle opened above; every other
+            // pointer is to live storage of its stated size.
+            let code = unsafe {
+                xmip_remote_act_v1(
                     remote,
                     0,
-                    borrow(&runtime::fixture::absent_node()),
+                    Str::new(&node),
                     action::SUBSCRIPTION.actions[0].id.wire(),
-                    borrow(r#"[{"target":"orders","expected":""}]"#),
+                    Str::new(r#"[{"target":"orders","expected":""}]"#),
                     said.as_mut_ptr(),
                     said.len(),
                     &raw mut length,
-                );
-                xmip_remote_free_v1(remote);
-                let said = String::from_utf8_lossy(&said[..length]).to_string();
-                match serde_json::from_str::<serde_json::Value>(&said) {
-                    Ok(answer) if code == status::OK => (
-                        i32::try_from(answer["results"][0]["status"].as_i64().unwrap_or_default())
-                            .unwrap_or_default(),
-                        answer["results"][0]["said"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_string(),
-                    ),
-                    _ => (code, said),
-                }
+                )
+            };
+            // SAFETY: `remote` is live, and freed once.
+            unsafe { xmip_remote_free_v1(remote) };
+            let said = String::from_utf8_lossy(&said[..length]).to_string();
+            match serde_json::from_str::<serde_json::Value>(&said) {
+                Ok(answer) if code == status::OK => (
+                    i32::try_from(answer["results"][0]["status"].as_i64().unwrap_or_default())
+                        .unwrap_or_default(),
+                    answer["results"][0]["said"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                ),
+                _ => (code, said),
             }
         };
 

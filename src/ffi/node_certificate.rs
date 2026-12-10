@@ -3,13 +3,19 @@
 //! template puts on a machine of its own (ADR-0015, amendment 2026-10-21):
 //! `provision::node::issue_into`. A forwarder only: the rules are the
 //! capability's. A node's build only, as section 19's signing.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "the export reads the texts a surface handed over and writes its answer where it \
+              was told"
+)]
+
+use std::path::Path;
 
 use abi::ffi::{Str, status};
 use serde_json::json;
 
-use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::Refusal;
+use crate::ffi::text::{tell, texts};
 
 /// The authority kept in the folder `authority` — made there, called
 /// `name`, where none is kept — and a fresh key and certificate for the node
@@ -24,80 +30,58 @@ use crate::ffi::text::scope_text;
 /// room for `cap` bytes and `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_node_issue_v1(
-    authority: Str,
-    name: Str,
-    node: Str,
-    names: Str,
-    folder: Str,
+    authority: Str<'_>,
+    name: Str<'_>,
+    node: Str<'_>,
+    names: Str<'_>,
+    folder: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    // SAFETY: the caller's contract is this export's, passed on whole.
-    abi::guarded(status::PANIC, || unsafe {
-        node_issue(authority, name, node, names, folder, out, cap, out_len)
+    abi::guarded(status::PANIC, || {
+        let strings = [authority, name, node, names, folder];
+        // SAFETY: the caller upholds the header's contract on every string.
+        let Some([authority, name, node, names, folder]) = (unsafe { texts(strings) }) else {
+            return status::MALFORMED;
+        };
+        let issued = issued(Path::new(authority), name, node, names, Path::new(folder));
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
+        unsafe { tell(issued, out, cap, out_len) }
     })
 }
 
-/// [`xmip_node_issue_v1`] within its guard.
-#[expect(clippy::too_many_arguments, reason = "the export's own parameters")]
-unsafe fn node_issue(
-    authority: Str,
-    name: Str,
-    node: Str,
-    names: Str,
-    folder: Str,
-    out: *mut u8,
-    cap: usize,
-    out_len: *mut usize,
-) -> i32 {
-    // SAFETY: the caller upholds the header's contract on every string.
-    let read = [authority, name, node, names, folder].map(|text| unsafe { scope_text(text) });
-    let [
-        Some(authority),
-        Some(name),
-        Some(node),
-        Some(names),
-        Some(folder),
-    ] = read
-    else {
-        return status::MALFORMED;
-    };
+/// `provision::node::issue_into`, its three files' paths as the header's
+/// JSON.
+fn issued(
+    authority: &Path,
+    name: &str,
+    node: &str,
+    names: &str,
+    folder: &Path,
+) -> Result<String, Refusal> {
     let names: Vec<String> = names
         .split(',')
         .map(str::trim)
         .filter(|one| !one.is_empty())
         .map(str::to_string)
         .collect();
-    let issued = provision::node::issue_into(
-        std::path::Path::new(authority),
-        name,
-        node,
-        &names,
-        std::path::Path::new(folder),
-        provision::now(),
-    );
-    let (code, text) = match issued {
-        Ok(written) => (
-            status::OK,
-            json!({
-                "certificate": written.certificate.display().to_string(),
-                "key": written.key.display().to_string(),
-                "anchors": written.anchor.display().to_string(),
-            })
-            .to_string(),
-        ),
-        Err(refused) => (status::INVALID, refused.message),
-    };
-    // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-    unsafe { refuse(&text, out, cap, out_len) };
-    code
+    let written =
+        provision::node::issue_into(authority, name, node, &names, folder, provision::now())
+            .map_err(|refused| Refusal::Invalid(refused.message))?;
+    Ok(json!({
+        "certificate": written.certificate.display().to_string(),
+        "key": written.key.display().to_string(),
+        "anchors": written.anchor.display().to_string(),
+    })
+    .to_string())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
-    use crate::ffi::text::borrow;
 
     #[test]
     fn a_node_is_issued_into_a_folder_and_one_unnamed_is_refused() {
@@ -109,11 +93,11 @@ mod tests {
         // SAFETY: every string is borrowed for the call and the room is ours.
         let code = unsafe {
             xmip_node_issue_v1(
-                borrow(&authority),
-                borrow("test authority"),
-                borrow("node"),
-                borrow("node.example, cluster.example"),
-                borrow(&folder),
+                Str::new(&authority),
+                Str::new("test authority"),
+                Str::new("node"),
+                Str::new("node.example, cluster.example"),
+                Str::new(&folder),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,
@@ -121,20 +105,23 @@ mod tests {
         };
         let answer = String::from_utf8_lossy(&room[..length]).to_string();
         assert_eq!(code, status::OK, "{answer}");
-        let written: serde_json::Value = serde_json::from_str(&answer).expect("JSON");
+        let written: serde_json::Value =
+            serde_json::from_str(&answer).expect("an issue should answer JSON");
         for file in ["certificate", "key", "anchors"] {
-            let path = written[file].as_str().expect("a path");
-            assert!(std::path::Path::new(path).exists(), "{file} at {path}");
+            let path = written[file]
+                .as_str()
+                .expect("the answer should name each file");
+            assert_matches!(std::fs::exists(path), Ok(true), "{file} at {path}");
         }
 
         // SAFETY: as above.
         let refused = unsafe {
             xmip_node_issue_v1(
-                borrow(&authority),
-                borrow("test authority"),
-                borrow(" "),
-                borrow(""),
-                borrow(&folder),
+                Str::new(&authority),
+                Str::new("test authority"),
+                Str::new(" "),
+                Str::empty(),
+                Str::new(&folder),
                 room.as_mut_ptr(),
                 room.len(),
                 &raw mut length,

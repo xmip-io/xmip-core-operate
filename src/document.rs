@@ -8,13 +8,15 @@
 use serde_json::{Map, Number, Value as Json};
 use toml::{Table, Value};
 
+use crate::Refusal;
+
 /// `text`, TOML, as a JSON object: tables as objects, arrays as arrays, a
 /// date or time as its TOML text.
 ///
 /// # Errors
 /// The text is not TOML, in the reader's words.
-pub fn read(text: &str) -> Result<String, String> {
-    let table = configure::document::read(text)?;
+pub fn read(text: &str) -> Result<String, Refusal> {
+    let table = configure::document::read(text).map_err(Refusal::Malformed)?;
     Ok(Json::Object(object(&table)).to_string())
 }
 
@@ -22,8 +24,8 @@ pub fn read(text: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// It is not a JSON object, it holds a null, or TOML cannot write it.
-pub fn write(json: &str) -> Result<String, String> {
-    configure::document::write(&table_of(json)?)
+pub fn write(json: &str) -> Result<String, Refusal> {
+    configure::document::write(&table_of(json)?).map_err(Refusal::Invalid)
 }
 
 /// `json`, a JSON object, as the TOML table it writes: what a host's own
@@ -31,9 +33,9 @@ pub fn write(json: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// It is not a JSON object, or it holds a null.
-pub(crate) fn table_of(json: &str) -> Result<Table, String> {
+pub(crate) fn table_of(json: &str) -> Result<Table, Refusal> {
     let Json::Object(document) = parsed(json)? else {
-        return Err("a document is a JSON object".to_string());
+        return Err(malformed("a document is a JSON object"));
     };
     table(&document)
 }
@@ -45,9 +47,9 @@ pub(crate) fn table_of(json: &str) -> Result<Table, String> {
 /// # Errors
 /// The edit is not that object, its value holds a null, or
 /// `configure::document::set` refuses the text.
-pub fn set(text: &str, edit: &str) -> Result<String, String> {
+pub fn set(text: &str, edit: &str) -> Result<String, Refusal> {
     let Json::Object(edit) = parsed(edit)? else {
-        return Err("an edit is a JSON object".to_string());
+        return Err(malformed("an edit is a JSON object"));
     };
     let names = match edit.get("table") {
         None => Vec::new(),
@@ -55,22 +57,28 @@ pub fn set(text: &str, edit: &str) -> Result<String, String> {
             .iter()
             .map(|name| name.as_str().map(str::to_string))
             .collect::<Option<Vec<_>>>()
-            .ok_or("an edit's table is its keys, each a string")?,
-        Some(_) => return Err("an edit's table is an array of keys".to_string()),
+            .ok_or_else(|| malformed("an edit's table is its keys, each a string"))?,
+        Some(_) => return Err(malformed("an edit's table is an array of keys")),
     };
     let Some(Json::String(key)) = edit.get("key") else {
-        return Err("an edit names its key, a string".to_string());
+        return Err(malformed("an edit names its key, a string"));
     };
     let value = match edit.get("value") {
         None | Some(Json::Null) => None,
         Some(given) => Some(value(given)?),
     };
 
-    configure::document::set(text, &names, key, value.as_ref())
+    configure::document::set(text, &names, key, value.as_ref()).map_err(Refusal::Invalid)
 }
 
-fn parsed(json: &str) -> Result<Json, String> {
-    serde_json::from_str(json).map_err(|error| format!("not JSON: {error}"))
+/// A text handed over that does not read as the document or edit it
+/// should be, in `said`.
+fn malformed(said: &str) -> Refusal {
+    Refusal::Malformed(said.to_string())
+}
+
+fn parsed(json: &str) -> Result<Json, Refusal> {
+    serde_json::from_str(json).map_err(|error| Refusal::Malformed(format!("not JSON: {error}")))
 }
 
 fn object(table: &Table) -> Map<String, Json> {
@@ -95,20 +103,24 @@ fn json(value: &Value) -> Json {
     }
 }
 
-fn table(object: &Map<String, Json>) -> Result<Table, String> {
+fn table(object: &Map<String, Json>) -> Result<Table, Refusal> {
     object
         .iter()
         .map(|(key, given)| Ok((key.clone(), value(given)?)))
         .collect()
 }
 
-fn value(given: &Json) -> Result<Value, String> {
+fn value(given: &Json) -> Result<Value, Refusal> {
     Ok(match given {
-        Json::Null => return Err("TOML has no null: leave the key out".to_string()),
+        Json::Null => return Err(malformed("TOML has no null: leave the key out")),
         Json::Bool(flag) => Value::Boolean(*flag),
         Json::Number(number) => match number.as_i64() {
             Some(whole) => Value::Integer(whole),
-            None => Value::Float(number.as_f64().ok_or("a number TOML cannot hold")?),
+            None => Value::Float(
+                number
+                    .as_f64()
+                    .ok_or_else(|| malformed("a number TOML cannot hold"))?,
+            ),
         },
         Json::String(text) => Value::String(text.clone()),
         Json::Array(items) => Value::Array(items.iter().map(value).collect::<Result<_, _>>()?),
@@ -139,7 +151,7 @@ mod tests {
 
     #[test]
     fn text_that_is_not_toml_is_refused_in_the_readers_words() {
-        let refused = read("[Xmip\nSurface =").expect_err("not TOML");
+        let refused = read("[Xmip\nSurface =").expect_err("not TOML").to_string();
 
         assert!(refused.starts_with(configure::PARSE_FAILED), "{refused}");
     }
@@ -162,6 +174,7 @@ mod tests {
         assert!(
             write(r#"{"a":null}"#)
                 .expect_err("null")
+                .to_string()
                 .contains("no null")
         );
     }

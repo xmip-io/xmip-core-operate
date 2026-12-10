@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use xcore::settings::Settings;
 
+use crate::design::field::{NAMED_BY, beneath};
 use crate::design::keys::{Key, of_table};
 use crate::design::references::Reference;
 use crate::design::views::{Entry, Views};
@@ -56,9 +57,9 @@ pub(crate) fn offered(
         .iter()
         .filter_map(|field| field.key.first().map(String::as_str))
         .collect();
-    let table = table_of(entry, written);
+    let table = table_of(&entry.section, written);
 
-    if tuned(&table) {
+    if tuned(table) {
         return tuning
             .into_iter()
             .flat_map(|declared| declared.settings.iter())
@@ -74,18 +75,17 @@ pub(crate) fn offered(
             .collect();
     }
 
-    of_table(&table)
+    of_table(table)
         .into_iter()
         .filter_map(|key| {
             let mut elements = Vec::new();
             if key.kind == "list" {
                 // A list of entries, each named, is added as an entry; a list
                 // of unnamed tables is added to element by element.
-                let within = [table.clone(), vec![key.key.clone()]].concat();
-                let held = of_table(&within);
+                let held = of_table(&beneath(table, &[key.key.as_str()]));
                 if held
                     .iter()
-                    .any(|inner| crate::design::field::NAMED_BY.contains(&inner.key.as_str()))
+                    .any(|inner| NAMED_BY.contains(&inner.key.as_str()))
                 {
                     return None;
                 }
@@ -136,13 +136,14 @@ fn choices(entry: &Entry, key: &Key, references: &[Reference], roles: &[&str]) -
     words.iter().map(ToString::to_string).collect()
 }
 
-/// The table `entry` is, by the keys its header writes, as [`of_table`]
-/// lists keys by; its section where the file writes it nowhere yet.
-fn table_of(entry: &Entry, written: &[Written]) -> Vec<String> {
+/// The table the entry of `section` is, by the keys its header writes, as
+/// [`of_table`] lists keys by; its section where the file writes it nowhere
+/// yet.
+fn table_of<'a>(section: &'a [String], written: &'a [Written]) -> &'a [String] {
     written
         .iter()
-        .find(|table| table.section == entry.section)
-        .map_or_else(|| entry.section.clone(), |table| table.table.clone())
+        .find(|table| table.section == section)
+        .map_or(section, |table| table.table.as_slice())
 }
 
 /// Whether `table` is a `[tuning]`, whose keys the runtime declares.
@@ -155,19 +156,19 @@ fn tuned(table: &[String]) -> bool {
 /// `[tuning]` the runtime's `tuning`. A key no declaration explains is
 /// left without.
 fn explain(entry: &mut Entry, written: &[Written], tuning: Option<&Settings>) {
-    let table = table_of(entry, written);
+    let table = table_of(&entry.section, written);
     for field in &mut entry.fields {
         let Some((key, within)) = field.key.split_last() else {
             continue;
         };
-        field.meaning = if tuned(&table) {
+        field.meaning = if tuned(table) {
             tuning
                 .into_iter()
                 .flat_map(|declared| declared.settings.iter())
                 .find(|setting| within.is_empty() && key == setting.name)
                 .map(|setting| setting.meaning)
         } else {
-            of_table(&[table.as_slice(), within].concat())
+            of_table(&[table, within].concat())
                 .into_iter()
                 .find(|declared| &declared.key == key)
                 .and_then(|declared| declared.meaning)
@@ -204,7 +205,7 @@ mod tests {
         let (text, first, _) = written();
         let text = format!(
             "{text}\n[[parties]]\nid = \"0192f000-0000-7000-8000-000000000001\"\n\
-             name = \"partner\"\nidentities = []\n"
+             name = \"example\"\nidentities = []\n"
         );
         let views = Views::of(&text)
             .expect("reads")

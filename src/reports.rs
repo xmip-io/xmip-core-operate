@@ -156,9 +156,12 @@ pub fn carried() {
     static CARRIED: Once = Once::new();
     CARRIED.call_once(|| {
         for report in own() {
-            // Refused only where a module carried one of its name first:
-            // the module's stands, as a second of one name never does.
-            let _refused = runtime::report::carry(report);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "refused only where a module carried one of its name first: the \
+                          module's stands, as a second of one name never does"
+            )]
+            let _ = runtime::report::carry(report);
         }
     });
 }

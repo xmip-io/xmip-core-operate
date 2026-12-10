@@ -1,13 +1,19 @@
 //! A run's line and what it started each node with, and a node's
 //! declaration as a surface says it, each from its JSON in section 10's
 //! shape: `operate::surface::run_header`'s and `node_capability`'s.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::Str;
 use observe::Run;
-use serde_json::{Value, json};
+use serde::Deserialize;
+use serde_json::json;
 
-use crate::ffi::text::answer;
+use crate::Refusal;
+use crate::ffi::text::{answer, json_of, object};
 use crate::surface::node_capability::NodeCapability;
 use crate::surface::run_header::RunHeader;
 
@@ -22,8 +28,8 @@ use crate::surface::run_header::RunHeader;
 /// room for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_run_said_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -36,11 +42,10 @@ pub unsafe extern "C" fn xmip_run_said_v1(
     }
 }
 
-fn run_said(input: &str) -> Result<String, String> {
-    let run: Run =
-        serde_json::from_str(input).map_err(|failure| format!("not a run: {failure}"))?;
+fn run_said(input: &str) -> Result<String, Refusal> {
+    let run: Run = json_of(input, "not a run: ")?;
     let header = RunHeader::from(Some(&run));
-    let started: Vec<Value> = run
+    let started = run
         .roles
         .iter()
         .map(|entry| {
@@ -55,21 +60,28 @@ fn run_said(input: &str) -> Result<String, String> {
         })
         .collect();
 
-    Ok(json!({ "said": header.said(), "line": header.line(), "started": started }).to_string())
+    let said = object([
+        ("said", json!(header.said())),
+        ("line", json!(header.line())),
+        ("started", started),
+    ]);
+    Ok(said.to_string())
 }
 
 /// `xmip_capability_said_v1`: a node's declaration `input` —
-/// `{"node", "roles", "capabilities", "published", "refusal"}` — as a
-/// surface says it: `{"said", "words", "line", "purpose", "stages",
-/// "named", "origin"}`, `named` its Node capabilities in one phrase.
+/// `{"node", "roles", "capabilities", "published", "refusal"}`, and its
+/// `evidence` where a surface has it; `refusal` left out where there is
+/// none — as a surface says it: `{"said", "words", "line", "purpose",
+/// "stages", "named", "origin"}`, `named` its Node capabilities in one
+/// phrase.
 ///
 /// # Safety
 /// As section 10's shape: both texts readable for their lengths; `out` has
 /// room for `cap` bytes; `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_capability_said_v1(
-    input: Str,
-    argument: Str,
+    input: Str<'_>,
+    argument: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -82,29 +94,29 @@ pub unsafe extern "C" fn xmip_capability_said_v1(
     }
 }
 
-fn capability_said(input: &str) -> Result<String, String> {
-    let given: Value =
-        serde_json::from_str(input).map_err(|failure| format!("not a declaration: {failure}"))?;
-    let text = |key: &str| given[key].as_str().unwrap_or_default().to_string();
-    let words = |key: &str| -> Vec<String> {
-        given[key]
-            .as_array()
-            .map(|words| {
-                words
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
+/// A node's declaration as a surface hands it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Declared {
+    node: String,
+    roles: Vec<String>,
+    capabilities: Vec<String>,
+    published: bool,
+    #[serde(default)]
+    evidence: String,
+    #[serde(default)]
+    refusal: String,
+}
+
+fn capability_said(input: &str) -> Result<String, Refusal> {
+    let given: Declared = json_of(input, "not a declaration: ")?;
     let capability = NodeCapability {
-        node: text("node"),
-        roles: words("roles"),
-        capabilities: words("capabilities"),
-        published: given["published"].as_bool().unwrap_or(false),
-        evidence: text("evidence"),
-        refusal: text("refusal"),
+        node: given.node,
+        roles: given.roles,
+        capabilities: given.capabilities,
+        published: given.published,
+        evidence: given.evidence,
+        refusal: given.refusal,
     };
 
     Ok(json!({
@@ -122,7 +134,9 @@ fn capability_said(input: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use abi::ffi::status;
     use abi::operate::words::SaidFn;
+    use serde_json::Value;
 
     #[test]
     fn the_exports_have_the_shape_the_binding_declares() {
@@ -138,7 +152,7 @@ mod tests {
             .nodes
             .iter()
             .find(|node| &node.name != a)
-            .expect("a second node")
+            .expect("the test cluster should have a second node")
             .name;
         let run = json!({
             "cluster": test.name, "tests": ["t"], "nodes": [a, b],
@@ -146,7 +160,8 @@ mod tests {
             "capabilities": [format!("{a}=online")], "stress": "light",
         })
         .to_string();
-        let said: Value = serde_json::from_str(&run_said(&run).expect("said")).expect("JSON");
+        let said: Value = serde_json::from_str(&run_said(&run).expect("the run should be said"))
+            .expect("the answer should be JSON");
 
         assert_eq!(
             said["line"],
@@ -168,12 +183,22 @@ mod tests {
             "published": true
         })
         .to_string();
-        let said: Value =
-            serde_json::from_str(&capability_said(&declared).expect("said")).expect("JSON");
+        let said: Value = serde_json::from_str(
+            &capability_said(&declared).expect("the declaration should be said"),
+        )
+        .expect("the answer should be JSON");
         assert_eq!(said["line"], "receiving · online, erp-direct");
         assert_eq!(said["named"], "online, erp-direct");
         assert_eq!(said["origin"], "published by the node");
         assert_eq!(said["stages"], json!(["receive"]));
-        assert!(run_said("not json").is_err());
+        assert_eq!(
+            run_said("not json").map_err(|refusal| refusal.status()),
+            Err(status::MALFORMED)
+        );
+
+        let unnamed = json!({ "roles": [], "capabilities": [], "published": false });
+        let refusal = capability_said(&unnamed.to_string())
+            .expect_err("a declaration naming no node should be refused");
+        assert!(refusal.to_string().contains("node"), "{refusal}");
     }
 }

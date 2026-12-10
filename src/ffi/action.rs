@@ -4,15 +4,21 @@
 //! bar from, and the preview an operator confirms: both `xmip-core-action`'s
 //! static data and rules, laid out as JSON. Pure: no handle, any thread,
 //! before, during and without a node.
-#![allow(unsafe_code)]
+#![expect(
+    unsafe_code,
+    reason = "each export reads the text a surface handed over and writes its answer where it \
+              was told"
+)]
 
 use abi::ffi::{Str, status};
 use action::preview::{Found, preview};
 use action::{Action, ActionId, ObjectType, TYPES};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{json_of, object, scope_text, tell};
 
 /// One action as the descriptor says it.
 fn declared(action: &Action) -> Value {
@@ -36,23 +42,21 @@ fn declared(action: &Action) -> Value {
 
 /// One type and its actions as the descriptor says them.
 fn typed(of: &ObjectType) -> Value {
-    let actions: Vec<Value> = of.actions.iter().map(declared).collect();
-    json!({
-        "number": of.number,
-        "word": of.word,
-        "name": of.name,
-        "called": of.called,
-        "audited": of.audited,
-        "key": of.key,
-        "actions": actions,
-    })
+    object([
+        ("number", json!(of.number)),
+        ("word", json!(of.word)),
+        ("name", json!(of.name)),
+        ("called", json!(of.called)),
+        ("audited", json!(of.audited)),
+        ("key", json!(of.key)),
+        ("actions", of.actions.iter().map(declared).collect()),
+    ])
 }
 
 /// The descriptor: every type Xmip declares and its actions.
 #[must_use]
 pub fn descriptor() -> String {
-    let types: Vec<Value> = TYPES.iter().map(|of| typed(of)).collect();
-    json!({ "types": types }).to_string()
+    object([("types", TYPES.iter().map(|of| typed(of)).collect())]).to_string()
 }
 
 /// `xmip_action_types_v1`: every type Xmip declares and its actions, as
@@ -73,65 +77,86 @@ pub unsafe extern "C" fn xmip_action_types_v1(
     })
 }
 
+/// What a preview is asked with: the action by its identifier, and each
+/// object it would act on.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Asked {
+    action: Option<u32>,
+    #[serde(default)]
+    objects: Vec<Object>,
+}
+
+/// One object a preview is asked on: the node that owns it, what it is
+/// called there and the state it was found in, any left out empty.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Object {
+    node: String,
+    target: String,
+    state: String,
+}
+
 /// The preview `input` asks for — `{"action","objects":[{"node","target",
 /// "state"}]}` — as section 30 lays it out.
 ///
 /// # Errors
 ///
-/// Why it does not read: not JSON, or no action Xmip declares.
-pub fn previewed(input: &str) -> Result<String, String> {
-    let asked: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
-    let action = asked["action"]
-        .as_u64()
-        .and_then(|wire| u32::try_from(wire).ok())
+/// [`Refusal::Malformed`] for input that is not JSON of that shape, naming
+/// what does not read; [`Refusal::Invalid`] for no action named, or none
+/// Xmip declares.
+pub fn previewed(input: &str) -> Result<String, Refusal> {
+    let asked: Asked = json_of(input, "")?;
+    let action = asked
+        .action
         .map(ActionId::from_wire)
         .ok_or("REFUSED: name an action by its identifier")?;
-    let objects = asked["objects"].as_array().map_or(&[][..], Vec::as_slice);
-    let text = |one: &Value, key: &str| one[key].as_str().unwrap_or_default().to_string();
-    let named: Vec<[String; 3]> = objects
+    let found: Vec<Found<'_>> = asked
+        .objects
         .iter()
-        .map(|one| [text(one, "node"), text(one, "target"), text(one, "state")])
-        .collect();
-    let found: Vec<Found<'_>> = named
-        .iter()
-        .map(|[_, target, state]| Found { target, state })
+        .map(|one| Found {
+            target: &one.target,
+            state: &one.state,
+        })
         .collect();
     let seen = preview(action, &found).ok_or("REFUSED: no action Xmip declares")?;
-    let each: Vec<Value> = named
+    let each = asked
+        .objects
         .iter()
         .zip(&seen.objects)
-        .map(|([node, target, _], applies)| {
+        .map(|(one, applies)| {
             json!({
-                "node": node,
-                "target": target,
+                "node": one.node,
+                "target": one.target,
                 "applies": applies.is_ok(),
-                "said": applies.as_ref().err().cloned().unwrap_or_default(),
+                "said": applies.as_ref().err().map_or("", String::as_str),
             })
         })
         .collect();
-    Ok(json!({
-        "action": action.wire(),
-        "type": seen.of.name,
-        "kind": seen.action.kind.word(),
-        "kind_number": seen.action.kind.number(),
-        "name": seen.action.name,
-        "asks": seen.asks,
-        "acts": seen.acts(),
-        "objects": each,
-    })
-    .to_string())
+    let previewed = object([
+        ("action", json!(action.wire())),
+        ("type", json!(seen.of.name)),
+        ("kind", json!(seen.action.kind.word())),
+        ("kind_number", json!(seen.action.kind.number())),
+        ("name", json!(seen.action.name)),
+        ("asks", json!(seen.asks)),
+        ("acts", json!(seen.acts())),
+        ("objects", each),
+    ]);
+    Ok(previewed.to_string())
 }
 
 /// `xmip_action_preview_v1`: what an operator sees before confirming an
-/// action on objects, as JSON. `XMIP_E_INVALID` with the refusal for no
-/// action Xmip declares or an input that does not read.
+/// action on objects, as JSON. `XMIP_E_MALFORMED` with what does not read
+/// for input that is not the header's JSON; `XMIP_E_INVALID` with the
+/// refusal for no action named, or none Xmip declares.
 ///
 /// # Safety
 /// `input` points at its stated length; `out` has room for `cap` bytes;
 /// `out_len` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_action_preview_v1(
-    input: Str,
+    input: Str<'_>,
     out: *mut u8,
     cap: usize,
     out_len: *mut usize,
@@ -141,13 +166,8 @@ pub unsafe extern "C" fn xmip_action_preview_v1(
         let Some(input) = (unsafe { scope_text(input) }) else {
             return status::MALFORMED;
         };
-        let (code, text) = match previewed(input) {
-            Ok(answer) => (status::OK, answer),
-            Err(refusal) => (status::INVALID, refusal),
-        };
         // SAFETY: per the contract above.
-        unsafe { refuse(&text, out, cap, out_len) };
-        code
+        unsafe { tell(previewed(input), out, cap, out_len) }
     })
 }
 
@@ -165,16 +185,19 @@ mod tests {
 
     #[test]
     fn the_descriptor_carries_every_type_and_its_actions_by_identifier() {
-        let described: Value = serde_json::from_str(&descriptor()).expect("JSON");
-        let types = described["types"].as_array().expect("types");
+        let described: Value =
+            serde_json::from_str(&descriptor()).expect("the descriptor should be JSON");
+        let types = described["types"]
+            .as_array()
+            .expect("the descriptor should list its types");
         assert_eq!(types.len(), TYPES.len());
         let journey = types
             .iter()
             .find(|one| one["word"] == "journey")
-            .expect("a Journey");
+            .expect("the descriptor should carry a Journey");
         let names: Vec<&str> = journey["actions"]
             .as_array()
-            .expect("actions")
+            .expect("a Journey should list its actions")
             .iter()
             .filter_map(|one| one["name"].as_str())
             .collect();
@@ -192,18 +215,35 @@ mod tests {
                 { "node": "n", "target": "Billing", "state": "paused" },
             ],
         });
-        let seen: Value =
-            serde_json::from_str(&previewed(&input.to_string()).expect("read")).expect("JSON");
+        let seen: Value = serde_json::from_str(
+            &previewed(&input.to_string()).expect("a declared action should preview"),
+        )
+        .expect("a preview should be JSON");
         assert_eq!(seen["acts"], 1);
         assert_eq!(seen["objects"][0]["applies"], true);
         assert_eq!(seen["objects"][1]["applies"], false);
-        assert!(
-            !seen["objects"][1]["said"]
-                .as_str()
-                .unwrap_or_default()
-                .is_empty()
-        );
+        assert_ne!(seen["objects"][1]["said"].as_str().unwrap_or_default(), "");
         let none = json!({ "action": 0x0001_0063_u32, "objects": [] });
-        assert!(previewed(&none.to_string()).is_err());
+        let refused = previewed(&none.to_string())
+            .expect_err("an action Xmip does not declare should be refused");
+        assert_eq!(refused.status(), status::INVALID);
+    }
+
+    #[test]
+    fn a_preview_that_does_not_read_is_malformed_and_names_what() {
+        let refused = previewed(r#"{"action":1,"objects":[{"node":"n","colour":"red"}]}"#)
+            .expect_err("an object member no preview reads should be refused");
+        assert_eq!(refused.status(), status::MALFORMED);
+        assert!(refused.to_string().contains("colour"), "{refused}");
+
+        let refused = previewed("not json").expect_err("text that is no JSON should be refused");
+        assert_eq!(refused.status(), status::MALFORMED);
+
+        let refused = previewed(r#"{"objects":[]}"#)
+            .expect_err("a preview naming no action should be refused");
+        assert_eq!(
+            (refused.status(), refused.to_string().as_str()),
+            (status::INVALID, "REFUSED: name an action by its identifier")
+        );
     }
 }

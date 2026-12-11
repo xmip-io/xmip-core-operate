@@ -88,7 +88,7 @@ public sealed class RuntimeSecureSurface
 
         if (status != XmipStatus.Ok)
         {
-            refusal = status == XmipStatus.Invalid ? text : $"the runtime answered with {status}";
+            refusal = NativeAnswer.Refused(status, text);
             return false;
         }
 

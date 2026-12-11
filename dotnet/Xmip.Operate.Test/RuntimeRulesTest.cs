@@ -1,29 +1,28 @@
 using System.Text.Json;
 using Xmip.Abi.Operate;
+using Xmip.Surface;
 
 namespace Xmip.Operate.Test;
 
 /// <summary>
 /// <see cref="RuntimeRules"/> crosses section 7 of <c>xmip_operate.h</c> to
-/// the runtime this estate built — the library the model's project copies
-/// beside every test assembly — and brings back what the owning crate says.
-/// The rules themselves are tested once, in Rust, where they are written
-/// (<c>observe</c>'s <c>scope.rs</c> and <c>health.rs</c>, <c>node</c>'s
-/// <c>stage.rs</c>); these prove the crossing: strings in and out, the fill
-/// shape, a refusal carried whole and every mood.
+/// the runtime this estate built (<see cref="Library"/>) and brings back what
+/// the owning crate says. The rules themselves are tested once, in Rust,
+/// where they are written (<c>observe</c>'s <c>scope.rs</c> and
+/// <c>health.rs</c>, <c>node</c>'s <c>stage.rs</c>); these prove the
+/// crossing: strings in and out, the fill shape, a refusal carried whole and
+/// every mood.
 /// </summary>
 public sealed class RuntimeRulesTest
 {
     private static readonly Lazy<RuntimeRules> s_loaded = new(() =>
     {
-        string[] beside = Directory.GetFiles(AppContext.BaseDirectory, "*xmip_core_operate.*");
-
         Assert.True(
-            beside.Length == 1,
-            $"no runtime beside {AppContext.BaseDirectory}: cargo build in " +
-            "module/core/operation/operate, then build this project");
+            File.Exists(Library),
+            $"no runtime at {Library}: cargo build in module/core/operation/operate, "
+                + $"then build this project, or set {RuntimeLibrary.EnvironmentVariable}");
 
-        if (!RuntimeRules.TryLoad(beside[0], out RuntimeRules? rules, out string? reason))
+        if (!RuntimeRules.TryLoad(Library, out RuntimeRules? rules, out string? reason))
         {
             throw new InvalidOperationException(reason);
         }
@@ -35,6 +34,16 @@ public sealed class RuntimeRulesTest
             .AuthorizeBy(RuntimeEventsTest.Allowed);
         return rules;
     });
+
+    /// <summary>The runtime this estate built, where the one rule finds it
+    /// (<see cref="RuntimeLibrary"/>): <c>XMIP_RUNTIME_LIBRARY</c> first, as
+    /// the landing sets it, else the library the model's project copies beside
+    /// this assembly. A process calls one runtime library
+    /// (<see cref="NativeRuntime"/>), and the test cluster's reader finds it by
+    /// the same rule, so every test here loads this one.</summary>
+    internal static string Library { get; } = RuntimeLibrary.Choose(
+        Environment.GetEnvironmentVariable(RuntimeLibrary.EnvironmentVariable),
+        RuntimeLibrary.Beside);
 
     /// <summary>The runtime this estate built, loaded once for every test
     /// that crosses to it.</summary>

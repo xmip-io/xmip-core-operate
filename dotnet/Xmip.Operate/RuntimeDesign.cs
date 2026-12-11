@@ -147,11 +147,11 @@ public sealed class RuntimeDesign
             out refusal);
     }
 
-    // The header's one shape: OK with the answer; INVALID, or MALFORMED for
-    // text that does not read, with the refusal; the true length in out_len
-    // whether or not it fit; sections 10, 20, 27 and 28. Both refusals are
-    // expected outcomes, so false; any other status — INTERNAL, a defect —
-    // throws.
+    // The header's one shape: OK with the answer; a refusal with its own
+    // status and the runtime's words, MALFORMED for text that does not read
+    // and NOT_FOUND for a file that is not there among them; the true length
+    // in out_len whether or not it fit; sections 10, 20, 27 and 28. A refusal
+    // is an expected outcome, so false; INTERNAL or PANIC, a defect, throws.
     internal static bool TryCall(
         RuntimeExports.TextAnswer export,
         string input,
@@ -168,10 +168,10 @@ public sealed class RuntimeDesign
                 state.Input, state.Argument, into, (nuint)into.Length, out length),
             static (_, status, said) => (status, Encoding.UTF8.GetString(said)));
 
-        if (status is not (XmipStatus.Ok or XmipStatus.Invalid or XmipStatus.Malformed))
+        if (status.IsTerminal)
         {
             throw new InvalidOperationException(
-                $"the runtime answered a document with {status}");
+                $"the runtime answered a document with {status}: {said}");
         }
 
         if (status == XmipStatus.Ok)
@@ -182,7 +182,7 @@ public sealed class RuntimeDesign
         }
 
         answer = null;
-        refusal = said;
+        refusal = NativeAnswer.Refused(status, said);
         return false;
     }
 

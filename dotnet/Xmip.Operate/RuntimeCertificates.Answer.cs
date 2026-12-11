@@ -42,11 +42,6 @@ public sealed partial class RuntimeCertificates
             state, Answered, ask, static (_, status, said) => (status, said.ToArray()));
     }
 
-    private static string Refusal(XmipStatus status, string text)
-    {
-        return status == XmipStatus.Invalid ? text : $"the runtime answered with {status}";
-    }
-
     // The answer where the call answered OK, else what it refused with.
     private static bool Answer(
         XmipStatus status,
@@ -62,7 +57,7 @@ public sealed partial class RuntimeCertificates
         }
 
         answer = null;
-        refusal = Refusal(status, text);
+        refusal = NativeAnswer.Refused(status, text);
         return false;
     }
 

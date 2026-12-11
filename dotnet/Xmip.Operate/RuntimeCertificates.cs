@@ -131,7 +131,7 @@ public sealed partial class RuntimeCertificates
         }
 
         information = null;
-        refusal = Refusal(status, Encoding.UTF8.GetString(bytes));
+        refusal = NativeAnswer.Refused(status, Encoding.UTF8.GetString(bytes));
         return false;
     }
 

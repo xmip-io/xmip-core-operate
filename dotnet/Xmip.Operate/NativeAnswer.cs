@@ -82,4 +82,12 @@ internal static class NativeAnswer
             }
         }
     }
+
+    /// <summary>What a refusal of the runtime's says: the words it writes
+    /// with every refusal, each kind under its own status (section 3), else
+    /// the status where it wrote none.</summary>
+    internal static string Refused(XmipStatus status, string said)
+    {
+        return said.Length > 0 ? said : $"the runtime answered with {status}";
+    }
 }

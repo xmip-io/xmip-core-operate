@@ -48,7 +48,7 @@ public sealed class NativeRuntimeTest
     [Fact]
     public void ADesktopLoadsTheBuiltLibraryFromACopy()
     {
-        string built = Path.Combine(AppContext.BaseDirectory, NativeRuntime.FileName);
+        string built = RuntimeRulesTest.Library;
 
         Assert.True(File.Exists(built), $"no runtime at {built}: run cargo build first");
         Assert.True(NativeRuntime.TryLoad(built, out nint library, out string? reason), reason);
@@ -58,7 +58,7 @@ public sealed class NativeRuntimeTest
     [Fact]
     public void TheSamePathLoadsTheLibraryAlreadyLoaded()
     {
-        string built = Path.Combine(AppContext.BaseDirectory, NativeRuntime.FileName);
+        string built = RuntimeRulesTest.Library;
 
         Assert.True(NativeRuntime.TryLoad(built, out nint first, out string? reason), reason);
         Assert.True(NativeRuntime.TryLoad(built, out nint again, out reason), reason);
@@ -68,7 +68,7 @@ public sealed class NativeRuntimeTest
     [Fact]
     public void ASecondPathIsRefusedInWords()
     {
-        string built = Path.Combine(AppContext.BaseDirectory, NativeRuntime.FileName);
+        string built = RuntimeRulesTest.Library;
         using TestFolder folder = new("operate-second");
         string other = folder.Inside(NativeRuntime.FileName);
 

@@ -84,8 +84,6 @@ public sealed class RuntimeDatabases
     /// in <paramref name="upgrade"/>; or false with the runtime's sentence in
     /// <paramref name="refusal"/>.
     /// </summary>
-    [SuppressMessage("Style", "IDE0072:Add missing cases",
-        Justification = "XmipStatus is extensible: a module may add values.")]
     public bool TryUpgrade(
         string server,
         uint from,
@@ -101,14 +99,11 @@ public sealed class RuntimeDatabases
             Scripted,
             static (state, into, out length) => RuntimeExports.DatabaseUpgrade(
                 state.Server, state.From, state.To, into, (nuint)into.Length, out length),
-            static (state, status, json) => status switch
-            {
-                XmipStatus.Ok => (Answered(
+            static (state, status, json) => status == XmipStatus.Ok
+                ? (Answered(
                     state.Server,
-                    OperateJson.Read(json, OperateJson.Default.DatabaseUpgradeWire)), null),
-                XmipStatus.Invalid => (null, Encoding.UTF8.GetString(json)),
-                _ => (null, $"the runtime answered with {status}"),
-            });
+                    OperateJson.Read(json, OperateJson.Default.DatabaseUpgradeWire)), null)
+                : (null, NativeAnswer.Refused(status, Encoding.UTF8.GetString(json))));
 
         if (answered is not null)
         {

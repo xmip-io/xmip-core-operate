@@ -53,6 +53,10 @@ pub extern "system" fn DllMain(module: *mut c_void, reason: u32, _reserved: *mut
 
 /// Pin the module holding `address` for the rest of the process: unloading
 /// it afterwards releases a reference and never unmaps it. True when pinned.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "DllMain loads the library pinned or not, so its caller may let the answer go"
+)]
 pub fn stay_resident(address: *const c_void) -> bool {
     let mut module = core::ptr::null_mut();
     // SAFETY: with FROM_ADDRESS the name is only an address, never read as

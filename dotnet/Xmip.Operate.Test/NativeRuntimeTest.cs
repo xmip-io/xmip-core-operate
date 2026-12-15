@@ -79,5 +79,6 @@ public sealed class NativeRuntimeTest
         Assert.Equal(0, library);
         Assert.Contains("is not the runtime library this process calls", reason,
             StringComparison.Ordinal);
+        Assert.True(File.Exists(other), "the caller's source copy is kept");
     }
 }

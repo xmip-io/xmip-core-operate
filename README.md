@@ -119,6 +119,9 @@ names every case: `SecureSurfaceAccepted` (`Accepted`, `Refused`,
 Windows. `NativeRuntime` loads the runtime's library, the one way every
 caller loads it: on a desktop a copy, on Android by its name, on iOS from the
 main program (ADR-0014, amendment 2026-10-14).
+Desktop copies carry an ownership marker. Windows cleanup removes marked
+copies once their libraries are no longer held, keeping the marker while a
+library remains in use.
 
 `RuntimeRules` is section 7 bound once: scope containment, a scope's
 parts and the node and stage it is on, the stage words and the facts of a stage, the role words, a declaration's parse and the stages a role serves,

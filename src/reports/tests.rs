@@ -111,7 +111,7 @@ fn what_a_report_covers_is_said_of_the_report_and_never_of_who_named_it() {
 }
 
 #[test]
-fn xmips_own_are_carried_into_the_runtime_once_and_listed_first() {
+fn xmips_own_are_carried_into_the_runtime_once_and_listed_by_name() {
     super::carried();
     super::carried();
     let folder = file::temporary::Folder::new("operate-reports-carried");
@@ -131,5 +131,7 @@ fn xmips_own_are_carried_into_the_runtime_once_and_listed_first() {
         .filter_map(|entry| entry["name"].as_str())
         .collect();
     let own = own();
-    assert_eq!(listed[..own.len()], names(&own)[..], "once, in order");
+    let mut expected = names(&own);
+    expected.sort_unstable();
+    assert_eq!(listed, expected, "once, by name");
 }

@@ -187,7 +187,7 @@ mod tests {
         }
         let address = String::from_utf8_lossy(&address[..length]).to_string();
 
-        let (chain, key, anchors) = authority.pem("phone");
+        let (chain, key, anchors) = authority.pem_p256("phone");
         let kept = provision::KeyPair::from_pem(&key).expect("the keeper's key should read");
         let act = |context: *mut core::ffi::c_void| {
             let mut remote: *mut RemoteHandle = std::ptr::null_mut();

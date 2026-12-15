@@ -33,5 +33,6 @@ public sealed class OperatorTest
 
         Assert.False(loaded);
         Assert.Contains("could not be loaded", reason, StringComparison.Ordinal);
+        Assert.True(File.Exists(bogus), "the caller's file is kept after refusing it");
     }
 }

@@ -24,14 +24,15 @@
 use std::sync::Once;
 
 use abi::operate::{audit, dead_message};
-use report::{Data, FirewallReport, Listed, Regulation, RegulationReport, Regulations, Report};
+use report::{Data, Listed, Regulation, RegulationReport, Regulations, Report};
 use report_capacity::CapacityReport;
 use report_expiring::ExpiringReport;
+use report_firewall::FirewallReport;
 use report_parties::PartiesReport;
 use report_throughput::ThroughputReport;
 
-/// Xmip's own Reports of data that already exists, in the order the list
-/// shows them: the two a reader of its own presents, then those section 25
+/// Xmip's own Reports of data that already exists, in composition order:
+/// the two a reader of its own presents, then those section 25
 /// reads itself, as no view presents them — the first two what the
 /// running node publishes now, the last two its configuration.
 const QUICK: [Listed; 6] = [
@@ -71,7 +72,7 @@ const QUICK: [Listed; 6] = [
 ];
 
 /// Xmip's own Reports a Quest probes for after the Regulation and the
-/// Firewall & Proxy Reports, in the order the list shows them: the three
+/// Firewall & Proxy Reports, in composition order: the three
 /// reading a cluster's file whole (ADR-0072, amendment 2026-12-09),
 /// Security, taking in each identity context and the isolation rules
 /// evaluated on it (ADR-0022 clause 5), Resilience, what Redundancy and
@@ -136,9 +137,10 @@ pub fn regulations() -> Regulations {
     regulations
 }
 
-/// Xmip's own, in the order the list shows them: the quick ones, then the
+/// Xmip's own, in composition order: the quick ones, then the
 /// Regulation Report over [`regulations`] and the Firewall & Proxy Report
 /// (ADR-0072, amendments 2026-12-08 and 2026-12-10), then the other Quests.
+/// The shared listing answer orders these alphabetically by name.
 #[must_use]
 pub fn own() -> Vec<Box<dyn Report>> {
     let listed = |listed: &Listed| Box::new(*listed) as Box<dyn Report>;

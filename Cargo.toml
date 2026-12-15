@@ -44,6 +44,7 @@ declaration = { workspace = true, optional = true }
 # cluster's file whole, is a module of its own beneath it, a technology the
 # runtime, a platform service, cannot depend on.
 report = { workspace = true, optional = true }
+report-firewall = { workspace = true, optional = true }
 report-parties = { workspace = true, optional = true }
 report-expiring = { workspace = true, optional = true }
 report-throughput = { workspace = true, optional = true }
@@ -210,6 +211,7 @@ node = [
     "dep:report-expiring",
     "dep:report-throughput",
     "dep:report-capacity",
+    "dep:report-firewall",
     "dep:report-security",
     "dep:report-resilience",
     "dep:report-application-dependency",

@@ -49,9 +49,9 @@ namespace Xmip.Operate;
 /// </remarks>
 public static class NativeRuntime
 {
-    // What CreateTempSubdirectory's folders start with, and the folder the
-    // copies shared before 2026-12-09, which the sweep takes too.
+    // The prefix of a private copy's folder and the marker that owns it.
     private const string Copies = "xmip-operate";
+    private const string Ownership = ".xmip-runtime-copy";
 
     private static readonly Lock s_gate = new();
 
@@ -213,6 +213,7 @@ public static class NativeRuntime
             // is removed, which a held copy refuses on Windows. Only the copy
             // throws here; the load answers.
             using FileStream guard = Copied(path, copy);
+            File.WriteAllText(Path.Combine(folder.FullName, Ownership), string.Empty);
             loaded = NativeLibrary.TryLoad(copy, out library);
         }
         catch (Exception unread) when (unread is IOException or UnauthorizedAccessException)
@@ -261,15 +262,15 @@ public static class NativeRuntime
         }
     }
 
-    // Every process's folder of copies whose copy nobody holds. A folder with
-    // no file yet is a process between making it and writing its copy, and is
-    // left to it.
+    // Every process's marked folder of copies whose copy nobody holds. The
+    // marker is written with the copy held, so another sweep cannot remove
+    // a folder between its creation and loading its library.
     private static void Sweep()
     {
         foreach (string earlier in Directory.EnumerateDirectories(
             Path.GetTempPath(), Copies + "*"))
         {
-            if (Directory.EnumerateFiles(earlier).Any())
+            if (File.Exists(Path.Combine(earlier, Ownership)))
             {
                 Remove(earlier);
             }
@@ -283,25 +284,31 @@ public static class NativeRuntime
     {
         bool kept = false;
 
-        foreach (string copy in Directory.EnumerateFiles(folder))
-        {
-            try
-            {
-                File.Delete(copy);
-            }
-            catch (Exception held) when (held is IOException or UnauthorizedAccessException)
-            {
-                kept = true;
-            }
-        }
-
-        if (kept)
-        {
-            return;
-        }
-
         try
         {
+            foreach (string copy in Directory.EnumerateFiles(folder))
+            {
+                if (Path.GetFileName(copy) == Ownership)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(copy);
+                }
+                catch (Exception held) when (held is IOException or UnauthorizedAccessException)
+                {
+                    kept = true;
+                }
+            }
+
+            if (kept)
+            {
+                return;
+            }
+
+            File.Delete(Path.Combine(folder, Ownership));
             Directory.Delete(folder);
         }
         catch (Exception held) when (held is IOException or UnauthorizedAccessException)

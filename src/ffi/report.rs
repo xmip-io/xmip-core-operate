@@ -132,7 +132,7 @@ mod tests {
             "every regulation a surface offers, each a module's, once"
         );
         let crossing =
-            named(::report::firewall::NAME).expect("the Firewall & Proxy Report should be listed");
+            named(report_firewall::NAME).expect("the Firewall & Proxy Report should be listed");
         assert!(crossing["parameter"].is_null(), "{said}");
         assert_eq!(crossing["available"], true, "{said}");
     }
@@ -292,7 +292,7 @@ mod tests {
 
     /// The Reports reading a cluster's file whole (ADR-0072, amendment
     /// 2026-12-09), each a module this library lists among Xmip's own, are
-    /// listed after the Firewall & Proxy Report and open through the export
+    /// listed by name and open through the export
     /// on the test cluster's file, for one of its nodes, each with a row at
     /// least.
     #[test]
@@ -320,14 +320,10 @@ mod tests {
             .flatten()
             .filter_map(|entry| entry["name"].as_str())
             .collect();
-        let firewall = names.iter().position(|name| *name == "Firewall & Proxy");
-        let at = firewall.expect("the Firewall & Proxy Report is listed");
-        assert_eq!(
-            names[at..at + 4],
-            ["Firewall & Proxy", "Security", "Resilience", "Dependency"]
-        );
+        assert!(names.contains(&"Firewall & Proxy"));
         let cluster = configure::fixture::test_cluster();
         for name in ["Security", "Resilience", "Dependency"] {
+            assert!(names.contains(&name), "the {name} Report is listed");
             let arguments = serde_json::json!({
                 "report": name, "configuration": cluster.path.display().to_string(),
                 "node": cluster.node(0).name, "program": "xmip",

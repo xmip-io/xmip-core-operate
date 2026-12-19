@@ -22,6 +22,12 @@ internal static partial class RuntimeExports
     internal static safe partial XmipStatus ClusterViews(
         string cluster, string argument, Span<byte> answer, nuint capacity, out nuint length);
 
+    [LibraryImport(Library, EntryPoint = OperateAbi.ClusterTopologyEntrypoint,
+        StringMarshalling = StringMarshalling.Custom,
+        StringMarshallingCustomType = typeof(XmipStrMarshaller))]
+    internal static safe partial XmipStatus ClusterTopology(
+        string cluster, string file, Span<byte> answer, nuint capacity, out nuint length);
+
     [LibraryImport(Library, EntryPoint = OperateAbi.FilterStructureEntrypoint,
         StringMarshalling = StringMarshalling.Custom,
         StringMarshallingCustomType = typeof(XmipStrMarshaller))]

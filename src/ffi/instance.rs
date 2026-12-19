@@ -59,6 +59,7 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
     let ran = duration_nanos(one, now);
     json!({
         "instance": one.instance,
+        "expected_completion_unix_nanos": one.expected_completion_unix_nanos,
         "uri": uri.uri,
         "uri_steps": steps(&uri),
         "state": one.state,
@@ -93,7 +94,18 @@ fn instance(list: &WorkProcessInstances, one: &WorkProcessInstance, now: i64) ->
 }
 
 /// A list of each Definition's Instances as the header writes it.
+#[cfg(feature = "node")]
 pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) -> String {
+    listed_with(lists, &[])
+}
+
+fn listed_with<'a>(
+    lists: impl Iterator<Item = &'a WorkProcessInstances>,
+    populations: &[observe::process_lifecycle::ProcessPopulation],
+) -> String {
+    let lists: Vec<&WorkProcessInstances> = lists.collect();
+    let lifecycle =
+        crate::surface::process_monitor::ProcessMonitor::with_populations(&lists, populations);
     let now = observe::now_unix_nanos();
     let written = |list: &WorkProcessInstances| {
         let uri = InstanceUri::definition(list);
@@ -107,11 +119,20 @@ pub(crate) fn listed<'a>(lists: impl Iterator<Item = &'a WorkProcessInstances>) 
             ("uri", json!(uri.uri)),
             ("uri_steps", Value::Array(steps(&uri))),
             ("failed_count", json!(list.failed_count)),
+            ("lifecycle", json!(list.lifecycle)),
             ("failed", json!(list.failed)),
             ("instances", instances.collect()),
         ])
     };
-    object([("work_process_instances", lists.map(written).collect())]).to_string()
+    object([
+        (
+            "work_process_instances",
+            lists.into_iter().map(written).collect(),
+        ),
+        ("lifecycle", json!(lifecycle)),
+        ("process_populations", json!(populations)),
+    ])
+    .to_string()
 }
 
 /// The Instances of the Definition `work_process` names (empty: every one) —
@@ -197,7 +218,10 @@ pub unsafe extern "C" fn xmip_publication_instances_v1(
     out_len: *mut usize,
 ) -> i32 {
     let carried = |read: &Read| {
-        let text = listed(read.publication.work_process_instances.iter());
+        let text = listed_with(
+            read.publication.work_process_instances.iter(),
+            &read.publication.process_populations,
+        );
         // SAFETY: `out` and `out_len` per the contract above.
         unsafe { refuse(&text, out, cap, out_len) };
         status::OK
@@ -227,26 +251,31 @@ mod tests {
             "{}-ffi-instances",
             configure::fixture::test_cluster().node_scope(0)
         );
-        let mut buffer = vec![0u8; 1024];
+        let mut buffer = Vec::new();
         let mut length = 0usize;
-        // SAFETY: every pointer is this test's own, alive for the call.
-        let code = unsafe {
-            xmip_instances_v1(
-                Str::new(&node),
-                Str::empty(),
-                0,
-                buffer.as_mut_ptr(),
-                buffer.len(),
-                &raw mut length,
-            )
+        let read = |buffer: &mut [u8], length: &mut usize| {
+            // SAFETY: every pointer is this test's own, alive for the call.
+            unsafe {
+                xmip_instances_v1(
+                    Str::new(&node),
+                    Str::empty(),
+                    0,
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                    length,
+                )
+            }
         };
-        assert_eq!(code, status::OK);
+        assert_eq!(read(&mut buffer, &mut length), status::OK);
+        buffer.resize(length, 0);
+        assert_eq!(read(&mut buffer, &mut length), status::OK);
         let said: Value =
             serde_json::from_slice(&buffer[..length]).expect("the Instances should be JSON");
         assert_eq!(said["work_process_instances"], json!([]));
 
         let list_node = node.clone();
         let list = WorkProcessInstances {
+            lifecycle: None,
             node,
             kind: InstanceKind::WorkProcess,
             work_process: "Order in parts".to_string(),

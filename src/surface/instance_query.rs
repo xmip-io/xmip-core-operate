@@ -135,6 +135,7 @@ impl InstanceQuery {
             .map(|(at, _)| {
                 let list = &lists[at];
                 WorkProcessInstances {
+                    lifecycle: list.lifecycle.clone(),
                     node: list.node.clone(),
                     kind: list.kind,
                     work_process: list.work_process.clone(),

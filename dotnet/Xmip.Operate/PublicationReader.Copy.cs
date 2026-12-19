@@ -106,15 +106,37 @@ public sealed partial class PublicationReader
             publication,
             static (handle, into, out count) =>
                 RuntimeExports.PublicationLinks(handle, into, (nuint)into.Length, out count));
-
+        XmipLinkTraffic[] traffic = Fill<PublicationHandle, XmipLinkTraffic>(
+            publication,
+            static (handle, into, out count) =>
+                RuntimeExports.PublicationLinkTraffic(handle, into, (nuint)into.Length, out count));
+        if (links.Length != traffic.Length)
+        {
+            throw new InvalidOperationException("The runtime's link measurements disagree");
+        }
+        CommunicationLink[] measured = new CommunicationLink[links.Length];
         unsafe
         {
+            for (int index = 0; index < links.Length; index++)
+            {
+                XmipLinkTraffic reading = traffic[index];
+                measured[index] = PublicationEntries.Link(links[index]) with
+                {
+                    CountsJourneys = reading.Journeys != 0,
+                    CountsStreams = reading.Streams != 0,
+                    HasStreamRate = reading.HasStreamRate != 0,
+                    HasJourneyRate = reading.HasJourneyRate != 0,
+                    PayloadBytes = reading.HasBytes == 0 ? null : reading.PayloadBytes,
+                    PayloadRate = reading.HasRate == 0 ? null : reading.PayloadRate,
+                };
+            }
+
             string drawnBy = head.TopologySource.Read();
             TopologyNode[] nodes = [.. drawn.Select(PublicationEntries.Node)];
 
             return new TopologySnapshot(
                 nodes,
-                [.. links.Select(PublicationEntries.Link)],
+                measured,
                 Operator.FromNanos(head.TopologyObservedUnixNanos),
                 drawnBy.Length > 0 ? drawnBy : source,
                 Paths(publication, nodes),

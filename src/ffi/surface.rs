@@ -12,6 +12,7 @@
 )]
 
 mod asked;
+mod audit;
 mod chosen;
 mod opened;
 mod read;
@@ -29,6 +30,7 @@ pub use asked::{
     xmip_surface_act_v1, xmip_surface_control_v1, xmip_surface_failed_v1, xmip_surface_secrets_v1,
     xmip_surface_set_secret_v1, xmip_surface_standing_v1,
 };
+pub use audit::xmip_surface_audit_v1;
 pub use chosen::{
     xmip_surface_decided_v1, xmip_surface_local_refusal_v1, xmip_surface_named_v1,
     xmip_surface_not_acted_v1, xmip_surface_port_at_v1, xmip_surface_remote_refusal_v1,

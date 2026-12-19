@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Xmip.Operate;
 
 namespace Xmip.Surface.Test;
 
@@ -16,6 +17,71 @@ public sealed class ClusterListTest
 
     private static readonly string s_second =
         new SnapshotOperator(Fixture("cluster-cl2.xmip")).Run().Cluster;
+
+    [Fact]
+    public void AnUnavailableClusterKeepsItsConfiguredIdentityAndSourceFile()
+    {
+        using TestFolder folder = new("offline-cluster-source");
+        string path = folder.Inside("Full cluster.xmip");
+        File.WriteAllText(path, "[service]\nshort_name='Offline'\n[nodes.RX1]\nroles='receiving'");
+        using Papers papers = new($$"""
+            [Xmip]
+            Surface = "snapshot"
+            Snapshot = "{{Escaped(folder.Inside("no-publication.xmip"))}}"
+            ClusterConfiguration = "{{Escaped(path)}}"
+            """);
+        using ClusterSurfaces held = SurfaceChoice.OpenAll(papers.Configuration, papers.Directory);
+        Assert.Equal(["Offline"], held.Clusters);
+        Assert.Equal(path, held.ConfigurationFile("Offline"));
+        Assert.False(held.Publishing("Offline"));
+        Assert.Equal($"Cluster: Full cluster.xmip, {path}",
+            held.Named("Offline").SelectionTitle);
+    }
+
+    [Fact]
+    public void ClusterNamesKeepTheirOwnAssociatedConfigurationFilenames()
+    {
+        using Papers papers = new($$"""
+            [Xmip]
+            [[Xmip.Clusters]]
+            Surface = "snapshot"
+            Snapshot = "{{Escaped(Fixture("cluster.xmip"))}}"
+            ClusterConfiguration = "profiles/First cluster.xmip"
+            [[Xmip.Clusters]]
+            Surface = "snapshot"
+            Snapshot = "{{Escaped(Fixture("cluster-cl2.xmip"))}}"
+            ClusterConfiguration = "profiles/Second cluster.xmip"
+            """);
+        using ClusterSurfaces held = SurfaceChoice.OpenAll(papers.Configuration, papers.Directory);
+
+        Assert.Equal($"Cluster: First cluster.xmip, "
+            + Path.Combine(papers.Directory, "profiles", "First cluster.xmip"),
+            held.Named(s_cluster.Name).SelectionTitle);
+        Assert.Equal($"Cluster: Second cluster.xmip, "
+            + Path.Combine(papers.Directory, "profiles", "Second cluster.xmip"),
+            held.Named(s_second).SelectionTitle);
+    }
+
+    [Fact]
+    public void ASingleClusterIsFollowedBeforeAnyViewSubscribes()
+    {
+        using ServedNode served = LocalOperatorTest.Serve(SnapshotReadCostTest.Publication(1));
+        using Papers papers = new($"""
+            [Xmip]
+            Surface = "local"
+            Local = "{Escaped(served.Address)}"
+            """);
+        using ClusterSurfaces held = SurfaceChoice.OpenAll(papers.Configuration, papers.Directory);
+
+        served.Dispose();
+        // Source never fetches a publication. It can observe this loss only
+        // if opening the single-cluster host started its background follow.
+        Assert.True(
+            SpinWait.SpinUntil(
+                () => held.Source.Contains("unreachable", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(5)),
+            held.Source);
+    }
 
     [Fact]
     public void ADocumentNamesOneSurfacePerClusterEachOfItsOwnKind()

@@ -20,7 +20,7 @@ fn xmips_own_list_holds_every_report_quick_first() {
             "Expiring certificates and secrets",
             "Parties",
             "Regulation",
-            "Firewall & Proxy",
+            "Permission, Firewall & Proxy",
             "Security",
             "Resilience",
             "Dependency",
@@ -72,7 +72,7 @@ fn every_report_is_available() {
     // whole, each a module of its own (ADR-0072, amendment 2026-12-09).
     for probed in [
         "Regulation",
-        "Firewall & Proxy",
+        "Permission, Firewall & Proxy",
         "Security",
         "Resilience",
         "Dependency",

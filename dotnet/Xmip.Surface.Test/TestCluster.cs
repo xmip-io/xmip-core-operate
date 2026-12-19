@@ -21,7 +21,7 @@ internal sealed class TestCluster
     /// <summary>Where the estate keeps the Reference Environment, the test
     /// cluster's file, from the estate's root.</summary>
     public const string EstateFile =
-        "test/core/system-test/configuration/Xmip-reference-environment.xmip";
+        "test/core/system-test/configuration/Common Recommended Environment.xmip";
 
     private TestCluster(
         string path, string name, IReadOnlyList<string> nodes, IReadOnlyList<string> roles)

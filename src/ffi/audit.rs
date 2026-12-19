@@ -38,19 +38,15 @@ use std::sync::Once;
 use abi::ffi::{Str, status};
 use abi::operate::audit::kept;
 use audit_file::FileSink;
-use serde_json::{Value, json};
-use xaudit::audit_chain::Verdict;
-use xaudit::audit_entry::AuditEntry;
-use xaudit::audit_fragment::Fragment;
-use xaudit::audit_query::AuditGroup;
+
 use xaudit::emit::AuditOutcome;
 use xaudit::program_audit::ProgramAudit;
 
 use crate::Refusal;
-use crate::audit_read::{self, Unread};
 use crate::ffi::rule::refuse;
-use crate::ffi::text::{items, object, scope_text, tell, texts};
+use crate::ffi::text::{items, scope_text, tell, texts};
 use crate::wire::{from_wire_phase, from_wire_severity};
+use xaudit::audit_read::{self, Unread};
 
 /// The audit of `program` in this library's process: its records kept by
 /// the file sink in the directory `stated` decides by the audit
@@ -177,7 +173,7 @@ unsafe fn audited(
     status::OK
 }
 
-/// `xmip_audit_read_v1`: `crate::audit_read::read`, the capability's one
+/// `xmip_audit_read_v1`: `xaudit::audit_read::read`, the capability's one
 /// reader, as the header's JSON.
 ///
 /// # Safety
@@ -230,7 +226,7 @@ unsafe fn audit_read(
 
 /// The read as the header's JSON, or the refusal it ends in: a query it
 /// does not take `XMIP_E_INVALID`, a file it could not read `XMIP_E_IO`.
-/// The read is `crate::audit_read::read`'s, the one the command line calls;
+/// The read is `xaudit::audit_read::read`'s, the one the command line calls;
 /// this writes it as the header's JSON.
 fn answer(directory: &str, query: &[(String, String)]) -> Result<String, Refusal> {
     let stated = (!directory.is_empty()).then(|| Path::new(directory));
@@ -238,67 +234,7 @@ fn answer(directory: &str, query: &[(String, String)]) -> Result<String, Refusal
         Unread::Refused(refusal) => Refusal::Invalid(refusal),
         Unread::Io(failure) => Refusal::io_said(failure),
     })?;
-    let answer = object([
-        ("file", json!(page.file)),
-        ("read", json!(page.read)),
-        ("matched", json!(page.matched)),
-        ("offset", json!(page.offset)),
-        ("limit", json!(page.limit)),
-        ("records", page.records.iter().map(record).collect()),
-        ("groups", page.groups.iter().map(group).collect()),
-        ("actions", json!(page.actions)),
-        ("chains", page.chains.iter().map(chain).collect()),
-        ("fragments", page.fragments.iter().map(fragment).collect()),
-        ("columns", json!(page.columns)),
-        ("severities", json!(page.severities)),
-    ]);
-
-    Ok(answer.to_string())
-}
-
-fn record(entry: &AuditEntry) -> Value {
-    let mut said = json!({
-        "audit_id": entry.audit_id, "at": entry.at, "program": entry.program,
-        "host": entry.host, "process": entry.process, "action": entry.action,
-        "phase": entry.phase, "severity": entry.severity, "summary": entry.summary(),
-        "scope": entry.scope, "properties": entry.properties,
-    });
-    for (key, value) in [
-        ("location", entry.location.as_deref()),
-        ("node", entry.node()),
-        ("cluster", entry.cluster()),
-        ("message", entry.message.as_deref()),
-    ] {
-        if let Some(value) = value {
-            said[key] = Value::String(value.to_string());
-        }
-    }
-    said
-}
-
-/// A writer's audit chain as a verification found it (ADR-0070 clause 5):
-/// whose, how many records, whether whole, and the verdict in words.
-fn chain(verdict: &Verdict) -> Value {
-    json!({
-        "writer": verdict.writer, "records": verdict.records, "whole": verdict.whole(),
-        "said": verdict.said(),
-    })
-}
-
-/// Bytes of the file a verification found no whole record in: where, how
-/// many, whether sealed by a later append, and what they are in words.
-fn fragment(fragment: &Fragment) -> Value {
-    json!({
-        "offset": fragment.offset, "length": fragment.length, "sealed": fragment.sealed,
-        "said": fragment.said(),
-    })
-}
-
-fn group(group: &AuditGroup) -> Value {
-    json!({
-        "kind": group.kind, "who": group.who, "count": group.count,
-        "warnings": group.warnings, "errors": group.errors, "latest": group.latest,
-    })
+    Ok(page.to_json().to_string())
 }
 
 /// The header's key-then-value strings, in order, gathered into whatever the
@@ -330,6 +266,7 @@ pub(crate) unsafe fn pairs<Kept: FromIterator<(String, String)>>(
 mod tests {
     use super::*;
     use abi::operate::audit::{phase, severity};
+    use serde_json::{Value, json};
     use std::fs;
 
     fn call(directory: &str, phase: i32, properties: &[Str<'_>]) -> (i32, i32, String) {

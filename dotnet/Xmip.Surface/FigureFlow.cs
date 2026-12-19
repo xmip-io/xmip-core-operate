@@ -4,7 +4,7 @@ using Xmip.Abi.Operate;
 namespace Xmip.Surface;
 
 /// <summary>
-/// What a scope is moving now: five figures as a rate per second, between two
+/// What a scope is moving now: cumulative figures as a rate per second, between two
 /// publications a reader saw. The owner, 2026-09-20: *the
 /// CLI/PowerShell status number does not mean anything over time. There has to
 /// be a logical cap on summarizing the R, P, S, T and F numbers.* A total is
@@ -25,40 +25,35 @@ namespace Xmip.Surface;
 /// and two publications of two different runs are not an interval.
 /// </para>
 /// <para>
-/// <see cref="Retrying"/> and <see cref="Failed"/> are rates for the same
-/// reason the three stages are, and on the same words: the owner named all
-/// five letters in the quote above, and T and F were left as totals on the
-/// assistant's judgement rather than his. A retry total says a run has had
-/// trouble; a retry rate says it is having trouble now, which is the one an
-/// operator can act on. The total has not gone anywhere — <c>xmip
-/// measure</c> reports it, and a surface that wants *has this run had faults
-/// at all* asks <see cref="Figures"/> rather than this (the owner,
-/// 2026-09-20).
+/// Retry backlog is a current queue depth, available on <see cref="Figures.Retrying"/>.
+/// It has no rate. Failed remains a cumulative counter.
 /// </para>
 /// </remarks>
 public sealed record FigureFlow(
     double? Streams,
     double? Journeys,
     double? Messages,
+    // Reserved for callers of the original positional constructor.
     double? Retrying = null,
-    double? Failed = null)
+    double? Failed = null,
+    double? Bytes = null)
 {
     /// <summary>No interval, so no rate: what a reader has after one
     /// publication, and what a publisher that says no figures gives.</summary>
     public static FigureFlow Unknown { get; } = new(null, null, null);
 
-    /// <summary>Whether any of the five rates is known.</summary>
+    /// <summary>Whether any of the rates is known.</summary>
     public bool Known => Streams is not null
         || Journeys is not null
         || Messages is not null
-        || Retrying is not null
-        || Failed is not null;
+        || Failed is not null
+        || Bytes is not null;
 
     /// <summary>The rate of one counted kind, as <see cref="Figures.Of"/>
-    /// answers the figure. Bytes have no rate here, nor has the pressure on
-    /// what a node bounds, a level (<see cref="PressureFigures"/>): null.</summary>
+    /// answers the figure. The pressure on
+    /// what a node bounds is a level (<see cref="PressureFigures"/>), not a rate: null.</summary>
     [SuppressMessage("Style", "IDE0072:Add missing cases",
-        Justification = "Counted holds bytes and the pressure kinds too, none of them a rate.")]
+        Justification = "Counted holds the pressure kinds too, none of them a rate.")]
     public double? Of(Counted counted)
     {
         return counted switch
@@ -66,8 +61,9 @@ public sealed record FigureFlow(
             Counted.Streams => Streams,
             Counted.Journeys => Journeys,
             Counted.Messages => Messages,
-            Counted.Retrying => Retrying,
+            Counted.Retrying => null,
             Counted.Failed => Failed,
+            Counted.Bytes => Bytes,
             _ => null,
         };
     }
@@ -91,8 +87,9 @@ public sealed record FigureFlow(
             Rate(now.Streams, before.Streams, seconds),
             Rate(now.Journeys, before.Journeys, seconds),
             Rate(now.Messages, before.Messages, seconds),
-            Rate(now.Retrying, before.Retrying, seconds),
-            Rate(now.Failed, before.Failed, seconds));
+            null,
+            Rate(now.Failed, before.Failed, seconds),
+            Rate(now.Bytes, before.Bytes, seconds));
     }
 
     // A figure neither publication carries has no rate; nor has one that fell,

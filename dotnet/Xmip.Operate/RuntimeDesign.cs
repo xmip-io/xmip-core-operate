@@ -15,9 +15,9 @@ namespace Xmip.Operate;
 /// library; this binds each of the six once for every .NET surface, and the
 /// Operation Desktop's Configure page draws what they answer.
 /// </summary>
-/// <remarks>Pure in the header's sense: one instance serves a whole process
-/// from any thread. Every answer is the header's JSON or text, in memory
-/// only (ADR-0031 clause 2).</remarks>
+/// <remarks>One instance serves a whole process from any thread. Answers are
+/// returned in memory. Topology also reads configuration dependencies relative
+/// to the source file; other pure design calls use only their input.</remarks>
 public sealed class RuntimeDesign
 {
     // What a cluster's file is in practice, so one call answers; a longer
@@ -33,6 +33,7 @@ public sealed class RuntimeDesign
     public static IReadOnlyList<string> Entrypoints { get; } =
     [
         OperateAbi.ClusterViewsEntrypoint,
+        OperateAbi.ClusterTopologyEntrypoint,
         OperateAbi.FilterStructureEntrypoint,
         OperateAbi.FilterTextEntrypoint,
         OperateAbi.ClusterEditEntrypoint,
@@ -50,6 +51,19 @@ public sealed class RuntimeDesign
         [NotNullWhen(false)] out string? refusal)
     {
         return TryCall(RuntimeExports.ClusterViews, cluster, string.Empty, out views, out refusal);
+    }
+
+    /// <summary>Configured topology, projected onto supplied live Storage standing.</summary>
+    public bool TryTopology(
+        string cluster,
+        string file,
+        [NotNullWhen(true)] out string? publication,
+        [NotNullWhen(false)] out string? refusal,
+        string observed = "")
+    {
+        JsonObject argument = new() { ["file"] = file, ["observed"] = observed };
+        return TryCall(RuntimeExports.ClusterTopology, cluster, argument.ToJsonString(),
+            out publication, out refusal);
     }
 
     /// <summary>A filter's text as its rows and groups. False, with the

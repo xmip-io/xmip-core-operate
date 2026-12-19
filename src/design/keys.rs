@@ -199,6 +199,7 @@ fn bound_own(location: &Shapes, table: &[String]) -> Vec<Key> {
     let one = BoundLocation {
         node: String::new(),
         location: ConfiguredLocation {
+            external_peer: None,
             name: String::new(),
             start: false,
             address: String::new(),
@@ -365,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn the_designer_offers_an_identitys_mechanism_value_and_two_purposes() {
+    fn the_designer_offers_an_identitys_mechanism_value_and_direction() {
         let keys = keys();
         let of_parties = |key: &&Key| key.table.first().is_some_and(|t| t == "parties");
         let named = |name: &str| {
@@ -376,7 +377,7 @@ mod tests {
         };
         let purpose = named("purpose");
         assert_eq!(purpose.kind, "choice");
-        assert_eq!(purpose.choices, ["receive", "send"]);
+        assert_eq!(purpose.choices, ["receive", "send", "both"]);
         assert_eq!(named("mechanism").kind, "text");
         assert_eq!(named("value").kind, "text");
         assert!(!named("secret").required, "a receive identity names none");

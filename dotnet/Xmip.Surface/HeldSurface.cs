@@ -19,11 +19,11 @@ namespace Xmip.Surface;
 /// told of it, and nothing asked of the runtime between tellings while one
 /// follows: a snapshot's, whose follow reads each publication once as it
 /// changes so that no view does (ADR-0052, amendment 2026-09-15). A node's
-/// listener is told first and read by the first question after it, as the
-/// runtime's follow says: until 2026-10-13 a .NET watch heard of a change
-/// 1.7 ms after the node posted it.</param>
+/// listener retains fast native notices; a renderer uses WatchReadingsAsync
+/// to adopt its next complete reading off the rendering thread
+/// (ADR-0052, amendment 2026-12-15).</param>
 /// <param name="clock">What a change's time is read from.</param>
-internal sealed class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvider clock)
+internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvider clock)
     : IDisposable
 {
     // How long one wait on the runtime's follow lasts before the follower
@@ -78,41 +78,6 @@ internal sealed class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvide
     /// <summary>Why the runtime's surface declines every act, empty where an
     /// act is asked at a node's door (<see cref="SurfaceStanding"/>).</summary>
     public string Declines => Node.Standing().Declines;
-
-    /// <summary>What the surface answers from now, read again only where the
-    /// runtime says another reading is there.</summary>
-    public PublicationReading Read()
-    {
-        if ((_holding || (readsAhead && Volatile.Read(ref _watching) > 0))
-            && Volatile.Read(ref _readAt) == Volatile.Read(ref _told)
-            && Volatile.Read(ref _held) is { } followed)
-        {
-            return followed;
-        }
-
-        lock (_gate)
-        {
-            long heard = Volatile.Read(ref _told);
-            SurfaceReading read = Node.Read(_reading);
-
-            if (!read.Changed && _held is { } same)
-            {
-                Volatile.Write(ref _readAt, heard);
-                return same;
-            }
-
-            if (read.Publication == 0 || read.Index == 0)
-            {
-                return _held ?? PublicationReading.Nothing(Source);
-            }
-
-            PublicationReading adopted = PublicationReading.Of(read, Source);
-            _reading = read.Reading;
-            Volatile.Write(ref _held, adopted);
-            Volatile.Write(ref _readAt, heard);
-            return adopted;
-        }
-    }
 
     /// <summary>The change the surface is at now, then one each time its
     /// follow tells, until <paramref name="stop"/>.</summary>

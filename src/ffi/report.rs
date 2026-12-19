@@ -131,8 +131,8 @@ mod tests {
             serde_json::json!(REGULATIONS),
             "every regulation a surface offers, each a module's, once"
         );
-        let crossing =
-            named(report_firewall::NAME).expect("the Firewall & Proxy Report should be listed");
+        let crossing = named(report_firewall::NAME)
+            .expect("the Permission, Firewall & Proxy Report should be listed");
         assert!(crossing["parameter"].is_null(), "{said}");
         assert_eq!(crossing["available"], true, "{said}");
     }
@@ -320,7 +320,7 @@ mod tests {
             .flatten()
             .filter_map(|entry| entry["name"].as_str())
             .collect();
-        assert!(names.contains(&"Firewall & Proxy"));
+        assert!(names.contains(&"Permission, Firewall & Proxy"));
         let cluster = configure::fixture::test_cluster();
         for name in ["Security", "Resilience", "Dependency"] {
             assert!(names.contains(&name), "the {name} Report is listed");

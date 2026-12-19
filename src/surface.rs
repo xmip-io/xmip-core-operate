@@ -29,6 +29,7 @@ pub mod list_order;
 pub mod listener;
 pub mod node_capability;
 pub mod pressure_figures;
+pub mod process_monitor;
 pub mod publication_reading;
 pub mod run_header;
 pub mod scope_index;
@@ -38,6 +39,7 @@ pub mod scope_tree;
 pub mod snapshot;
 mod snapshot_watch;
 pub mod subscription_query;
+pub mod throughput;
 
 use std::collections::HashMap;
 use std::sync::Arc;

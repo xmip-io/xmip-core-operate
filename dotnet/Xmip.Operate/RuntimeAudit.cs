@@ -149,7 +149,7 @@ public sealed class RuntimeAudit
         return [.. pairs.SelectMany(pair => (string[])[pair.Key, pair.Value])];
     }
 
-    private static AuditRead Answer(string json)
+    internal static AuditRead Answer(string json)
     {
         using JsonDocument answer = JsonDocument.Parse(json);
         JsonElement root = answer.RootElement;

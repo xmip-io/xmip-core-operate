@@ -20,6 +20,7 @@
               values where it was told"
 )]
 
+pub mod traffic;
 pub(crate) mod view;
 
 use abi::ffi::{Str, status};

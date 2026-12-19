@@ -20,6 +20,7 @@ pub mod edit;
 mod element;
 pub mod field;
 pub mod filter;
+pub mod identity;
 pub mod keys;
 mod kinds;
 pub mod offered;

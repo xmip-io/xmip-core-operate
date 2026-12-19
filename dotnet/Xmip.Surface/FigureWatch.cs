@@ -19,7 +19,11 @@ namespace Xmip.Surface;
 /// </remarks>
 public sealed class FigureWatch
 {
-    private Figures? _seen;
+    private Dictionary<string, Figures>? _parts;
+
+    /// <summary>The figures behind the last rate, for the matching tooltip.</summary>
+    public Figures? Current { get; private set; }
+
     private DateTimeOffset _seenAt;
     private ulong _revision;
     private FigureFlow? _known;
@@ -39,18 +43,79 @@ public sealed class FigureWatch
     {
         ArgumentNullException.ThrowIfNull(now);
 
-        if (_seen is not null && publication != 0 && publication == _revision)
+        if (Current is not null && publication != 0 && publication == _revision)
         {
             return Flow;
         }
 
+        _parts = null;
+        return Remember(now, Current, at, publication);
+    }
+
+    /// <summary>Compare each counter only across the same contributing scopes.
+    /// A missing, returning or reset counter needs a fresh baseline.</summary>
+    public FigureFlow SeeGroup(
+        string scope, IEnumerable<Figures> parts, DateTimeOffset at, ulong publication = 0)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        if (_parts is not null && publication != 0 && publication == _revision)
+        {
+            return Flow;
+        }
+
+        Dictionary<string, Figures> current =
+            parts.ToDictionary(part => part.Scope, StringComparer.Ordinal);
+        Figures sum = Figures.Sum(scope, current.Values);
+        Figures? prior = Current;
+        Dictionary<string, Figures>? previous = _parts;
+        _parts = current;
+        if (previous is null || prior is null || prior.Scope != scope)
+        {
+            return Remember(sum, null, at, publication);
+        }
+
+        bool Comparable(Func<Figures, ulong?> counter)
+        {
+            foreach ((string key, Figures part) in previous)
+            {
+                if (counter(part) is { } old && (!current.TryGetValue(key, out Figures? next)
+                    || counter(next) is not { } value || value < old))
+                {
+                    return false;
+                }
+            }
+
+            foreach ((string key, Figures part) in current)
+            {
+                if (counter(part) is not null && (!previous.TryGetValue(key, out Figures? old)
+                    || counter(old) is null))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        return Remember(sum, prior with
+        {
+            Streams = Comparable(f => f.Streams) ? prior.Streams : null,
+            Messages = Comparable(f => f.Messages) ? prior.Messages : null,
+            Journeys = Comparable(f => f.Journeys) ? prior.Journeys : null,
+            Bytes = Comparable(f => f.Bytes) ? prior.Bytes : null,
+            Failed = Comparable(f => f.Failed) ? prior.Failed : null,
+        }, at, publication);
+    }
+
+    private FigureFlow Remember(
+        Figures now, Figures? prior, DateTimeOffset at, ulong publication)
+    {
         FigureFlow flow = FigureFlow.Between(
-            now, _seen, _seen is null ? TimeSpan.Zero : at - _seenAt);
+            now, prior, prior is null ? TimeSpan.Zero : at - _seenAt);
 
         Before = _known;
         Flow = flow;
         _known = flow.Known ? flow : _known;
-        _seen = now;
+        Current = now;
         _seenAt = at;
         _revision = publication;
 

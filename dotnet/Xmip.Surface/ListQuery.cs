@@ -123,7 +123,8 @@ internal static class ListQuery
 
     /// <summary>The list written as its section's JSON: <c>{"key": [...]}</c>.</summary>
     public static string Listed<T>(
-        IReadOnlyList<T> entries, string key, Action<Utf8JsonWriter, T> write)
+        IReadOnlyList<T> entries, string key, Action<Utf8JsonWriter, T> write,
+        Action<Utf8JsonWriter>? extra = null)
     {
         return JsonText.Document(writer =>
         {
@@ -136,6 +137,7 @@ internal static class ListQuery
             }
 
             writer.WriteEndArray();
+            extra?.Invoke(writer);
         });
     }
 

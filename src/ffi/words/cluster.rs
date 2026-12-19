@@ -18,7 +18,7 @@ use crate::surface::cluster_named::ClusterNamed;
 
 /// `xmip_cluster_said_v1`: the cluster `input` names — `{"name",
 /// "short_name", "file"}`, each a string, any left out empty — as
-/// `{"shown", "title"}`: what a surface shows for it, and the tooltip
+/// `{"shown", "title", "selection_title"}`: what a surface shows for it, and the tooltip
 /// beside it.
 ///
 /// # Safety
@@ -59,7 +59,9 @@ fn cluster_said(input: &str) -> Result<String, Refusal> {
             file: given.file,
         },
     };
-    Ok(json!({ "shown": named.shown(), "title": named.title() }).to_string())
+    Ok(json!({ "shown": named.shown(), "title": named.title(),
+        "selection_title": named.selection_title() })
+    .to_string())
 }
 
 #[cfg(test)]
@@ -79,6 +81,7 @@ mod tests {
         )
         .expect("the answer should be JSON");
         assert_eq!(said["shown"], "Ab");
+        assert_eq!(said["selection_title"], "Cluster: a.xmip, c/a.xmip");
         assert_eq!(
             said["title"],
             format!(

@@ -163,6 +163,9 @@ public static partial class SurfaceChoice
 
         return clusters.Length == 0
             ? ClusterSurfaces.Over(Open(configuration, basePath, keeper))
+                .WithConfigurationFiles(
+                    [configuration[SliceDelivery.ClusterKey] ?? string.Empty], basePath)
+                .Follow()
             : TryHeld(
                 clusters.Length, configuration, basePath, keeper,
                 out ClusterSurfaces? held, out string? refusal)
@@ -265,7 +268,9 @@ public static partial class SurfaceChoice
                 return false;
             }
 
-            held = set.Follow();
+            held = set.WithConfigurationFiles([.. Clusters(document)
+                .Select(table => table["ClusterConfiguration"] ?? string.Empty)], basePath)
+            .Follow();
             return true;
         }
         finally

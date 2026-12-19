@@ -201,7 +201,7 @@ mod tests {
             .expect("the Subscription should resume");
         let released = pickup.released(std::time::Duration::ZERO, 8);
         assert_eq!(released.len(), 1);
-        pickup.moved(&released[0]);
+        pickup.moved(&released[0], None);
         let entry = listed_here()["subscriptions"][0].clone();
         assert_eq!(
             (entry["held"].clone(), entry["picked_up"].clone()),

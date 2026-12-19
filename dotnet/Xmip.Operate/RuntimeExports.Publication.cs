@@ -10,6 +10,13 @@ namespace Xmip.Operate;
 // is freed; a word or a meaning is the library's static text.
 internal static partial class RuntimeExports
 {
+    [LibraryImport(Library, EntryPoint = OperateAbi.PublicationLinkTrafficEntrypoint)]
+    internal static safe partial XmipStatus PublicationLinkTraffic(
+        PublicationHandle publication,
+        Span<XmipLinkTraffic> traffic,
+        nuint capacity,
+        out nuint count);
+
     [LibraryImport(Library, EntryPoint = OperateAbi.PublicationReadEntrypoint,
         StringMarshalling = StringMarshalling.Custom,
         StringMarshallingCustomType = typeof(XmipStrMarshaller))]

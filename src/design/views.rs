@@ -86,6 +86,9 @@ pub const CLUSTER_TABLES: [&str; 9] = [
 /// One artifact kind and the entries the file holds of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct View {
+    /// Named declarations available even when no entry exists yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub declarations: Vec<(&'static str, crate::design::view_edit::ClusterEdit)>,
     /// `cluster`, `node`, `receive-port`, … `process`.
     pub kind: &'static str,
     /// As a person reads it: `Receive Port`.
@@ -108,6 +111,9 @@ pub struct Entry {
     pub scope: String,
     /// Its values, a sub-table's by their dotted path.
     pub fields: Vec<Field>,
+    /// Central identities, including direction and secret references, never secret values.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub identities: Vec<configure::PartyIdentity>,
     /// What may be set on it ([`crate::design::offered`]), once the runtime has
     /// handed in what it owns ([`Views::offering`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -190,6 +196,15 @@ fn view(
         Reads::Routes => routes(containers),
     };
     View {
+        declarations: match reads {
+            Reads::Nodes => vec![(
+                "Declare a node",
+                crate::design::view_edit::ClusterEdit::AddNode {
+                    name: String::new(),
+                },
+            )],
+            _ => Vec::new(),
+        },
         kind,
         title,
         note,
@@ -350,6 +365,11 @@ fn entry(section: Vec<String>, name: &str, scope: &str, own: &Table) -> Entry {
         section,
         name: name.to_string(),
         scope: scope.to_string(),
+        identities: own
+            .get("identities")
+            .cloned()
+            .and_then(|value| value.try_into::<Vec<configure::PartyIdentity>>().ok())
+            .unwrap_or_default(),
         fields: fields(own),
         offered: Vec::new(),
         routes: None,
@@ -548,6 +568,11 @@ receive_idle = "30s"
         );
 
         let nodes = view(&views, "node");
+        assert!(matches!(
+            nodes.declarations.as_slice(),
+            [(_, crate::design::view_edit::ClusterEdit::AddNode { .. })]
+        ));
+        assert!(view(&views, "cluster").declarations.is_empty());
         let mut names = [first.clone(), second];
         names.sort();
         assert_eq!(

@@ -1,9 +1,10 @@
 using System.Globalization;
+using Xmip.Abi.Operate;
 
 namespace Xmip.Surface;
 
 // What is moving, as every surface writes it: a figure's flow, a rate per
-// second and the rate's number.
+// second internally, with its display period chosen by the runtime.
 public static partial class English
 {
     /// <summary>What a figure is moving, as a reader's <see cref="FigureWatch"/>
@@ -14,12 +15,18 @@ public static partial class English
         return perSecond is { } rate ? Rate(rate) : "waiting for the next round";
     }
 
-    /// <summary>A rate per second as a person reads it: <see cref="Moving"/>
-    /// and its unit.</summary>
+    /// <summary>A measured rate with its value and time unit scaled together
+    /// by the runtime, milliseconds through days, including seconds.</summary>
     public static string Rate(double perSecond)
     {
-        return $"{Moving(perSecond)}/s";
+        return Words.Text(TextForm.Rate, perSecond.ToString("R", CultureInfo.InvariantCulture));
     }
+
+    /// <summary>A quantity between its value and automatic time denominator.</summary>
+    public static string Rate(Counted kind, double? perSecond) => perSecond is { } value
+        ? Words.Text(TextForm.Rate,
+            $"{Kind(kind)}:{value.ToString("R", CultureInfo.InvariantCulture)}")
+        : "–";
 
     /// <summary>
     /// The number of a rate, without its unit, as every surface writes it:
@@ -31,7 +38,7 @@ public static partial class English
     /// Topology, ADR-0052, amendment 2026-11-10); until 2026-11-11 it was
     /// written 0. The prompt writes this bare, since a prompt's units are
     /// learned once (the owner, 2026-09-20: *the Xmip Prompt does not need /s
-    /// spelled out*); everything else writes <see cref="Rate"/>.
+    /// spelled out*); everything else writes <see cref="Rate(double)"/>.
     /// </summary>
     public static string Moving(double perSecond)
     {

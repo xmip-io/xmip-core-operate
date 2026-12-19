@@ -19,6 +19,7 @@ namespace Xmip.Operate;
 [JsonSerializable(typeof(DeadMessagesWire))]
 [JsonSerializable(typeof(FailedMessagesWire))]
 [JsonSerializable(typeof(InstancesWire))]
+[JsonSerializable(typeof(ProcessMonitor))]
 [JsonSerializable(typeof(FromToWire))]
 [JsonSerializable(typeof(ProcessesWire))]
 [JsonSerializable(typeof(UnheardListWire))]
@@ -40,6 +41,7 @@ namespace Xmip.Operate;
 [JsonSerializable(typeof(SecretAskedWire))]
 [JsonSerializable(typeof(SecretSetWire))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(string[][]))]
 internal sealed partial class OperateJson : JsonSerializerContext
 {
     /// <summary>The value <paramref name="json"/> is; a JSON null is no
@@ -146,7 +148,9 @@ internal sealed record FailedWire(string? Journey, ulong Sequence, string? Reaso
 
 // Section 29's Instances, by Definition: a Work Process, a Receive Location
 // or a Send Location.
-internal sealed record InstancesWire(IReadOnlyList<WorkProcessWire> WorkProcessInstances);
+internal sealed record InstancesWire(
+    IReadOnlyList<WorkProcessWire> WorkProcessInstances, ProcessMonitor? Lifecycle = null,
+    IReadOnlyList<ProcessPopulationRecord>? ProcessPopulations = null);
 
 internal sealed record WorkProcessWire(
     string? Node,
@@ -158,7 +162,8 @@ internal sealed record WorkProcessWire(
     IReadOnlyList<UriStepWire> UriSteps,
     ulong FailedCount,
     IReadOnlyList<FailedWire> Failed,
-    IReadOnlyList<InstanceWire> Instances);
+    IReadOnlyList<InstanceWire> Instances,
+    JsonElement? Lifecycle = null);
 
 internal sealed record UriStepWire(string? Kind, string? Shown, string? Uri, string? Title);
 
@@ -183,7 +188,8 @@ internal sealed record InstanceWire(
     long StartedUnixNanos,
     long? StoppedUnixNanos,
     ulong DurationNanos,
-    string? Duration);
+    string? Duration,
+    long? ExpectedCompletionUnixNanos = null);
 
 internal sealed record HandledWire(
     long AtUnixNanos, string? What, string? Message, string? Journey);

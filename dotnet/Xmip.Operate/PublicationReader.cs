@@ -42,6 +42,7 @@ public sealed partial class PublicationReader
         OperateAbi.PublicationCountsEntrypoint,
         OperateAbi.PublicationNodesEntrypoint,
         OperateAbi.PublicationLinksEntrypoint,
+        OperateAbi.PublicationLinkTrafficEntrypoint,
         OperateAbi.PublicationRunEntrypoint,
         OperateAbi.CurveReadEntrypoint,
         OperateAbi.CurvePointsEntrypoint,

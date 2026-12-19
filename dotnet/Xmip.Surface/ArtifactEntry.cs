@@ -17,4 +17,8 @@ public sealed record ArtifactEntry(
     string Scope,
     IReadOnlyList<ArtifactField> Fields,
     IReadOnlyList<string> Problems,
-    IReadOnlyList<OfferedKey> Offered);
+    IReadOnlyList<OfferedKey> Offered)
+{
+    /// <summary>The central Party identities published by the runtime.</summary>
+    public IReadOnlyList<PartyIdentityRecord> Identities { get; init; } = [];
+}

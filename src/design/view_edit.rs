@@ -29,6 +29,8 @@ use configure::section::{ApplicationSection, SECTIONS};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ClusterEdit {
+    /// A central Party identity, edited as typed data by every surface.
+    PartyIdentity(crate::design::identity::Edit),
     /// Write `value`, TOML, at `key` in the table at `section`; a table
     /// missing on the way is added.
     Set {
@@ -115,6 +117,7 @@ pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, Refusal> {
     let root = text.as_table_mut();
 
     match edit {
+        ClusterEdit::PartyIdentity(edit) => crate::design::identity::apply(root, edit)?,
         ClusterEdit::Set {
             section,
             key,
@@ -284,7 +287,7 @@ fn starts_unless_told(source: &str, section: &[String], values: &[Given]) -> boo
     reads_start && !values.iter().any(|given| given.key == [START])
 }
 
-fn add_entry<'t>(
+pub(crate) fn add_entry<'t>(
     root: &'t mut Table,
     section: &[String],
     name: &str,

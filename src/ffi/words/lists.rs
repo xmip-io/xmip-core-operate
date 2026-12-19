@@ -154,6 +154,28 @@ fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
             let sorted = asked.order()?;
             let ordered = asked.ordered(&lists, observe::now_unix_nanos())?;
             let places: Vec<usize> = asked.places(&lists).into_iter().map(|(at, _)| at).collect();
+            let selected: Vec<&WorkProcessInstances> =
+                places.iter().map(|&at| &lists[at]).collect();
+            let populations: Vec<_> = entries
+                .process_populations
+                .into_iter()
+                .filter(|population| {
+                    asked.location.as_deref().is_none_or(|scope| {
+                        node::Scope::new(scope).contains(node::Scope::new(&population.cluster))
+                    }) && asked
+                        .work_process
+                        .as_deref()
+                        .is_none_or(|name| name == population.work_process)
+                        && asked
+                            .kind
+                            .as_deref()
+                            .is_none_or(|kind| kind == "work-process")
+                })
+                .collect();
+            let lifecycle = crate::surface::process_monitor::ProcessMonitor::with_populations(
+                &selected,
+                &populations,
+            );
             let instances: Vec<Vec<usize>> = places
                 .iter()
                 .map(|at| {
@@ -166,6 +188,7 @@ fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
                 .collect();
             Ok(json!({
                 "places": places,
+                "lifecycle": lifecycle,
                 "instances": instances,
                 "ordered": ordered,
                 "column": sorted.column,
@@ -276,6 +299,43 @@ mod tests {
             json_of(&entries, "the list is not JSON: ")?,
             json_of(&query, "the query is not JSON: ")?,
         )
+    }
+
+    #[test]
+    fn storage_population_queries_remain_in_the_selected_configuration() {
+        use observe::process_lifecycle::{ProcessLifecycle, ProcessPopulation};
+        let population = |cluster: &str, active| ProcessPopulation {
+            node: format!("{cluster}/node/storage"),
+            cluster: cluster.to_string(),
+            work_process: "Orders".to_string(),
+            lifecycle: Some(ProcessLifecycle {
+                active,
+                waiting: active,
+                complete: true,
+                ..ProcessLifecycle::default()
+            }),
+        };
+        let entries = json!({"process_populations": [
+            population("xmip:///first", 7), population("xmip:///second", 99)]});
+        let answer = chosen_of(
+            list::INSTANCES,
+            &entries,
+            &json!({"location": "xmip:///first", "kind": "work-process"}),
+        )
+        .expect("selected");
+        assert_eq!(answer["lifecycle"]["active"], "7");
+        assert_eq!(
+            answer["lifecycle"]["definitions"]
+                .as_array()
+                .expect("rows")
+                .len(),
+            1
+        );
+        assert_eq!(
+            answer["places"],
+            json!([]),
+            "populations are not fake Instance rows"
+        );
     }
 
     #[test]

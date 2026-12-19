@@ -247,6 +247,19 @@ pub unsafe extern "C" fn xmip_text_v1(
             |value, _| match which {
                 text::VALUE => Ok(english::value(value).to_string()),
                 text::TO_THE_SECOND => Ok(english::to_the_second(value)),
+                text::RATE => {
+                    crate::surface::throughput::named_rate(value).map_err(Refusal::Invalid)
+                }
+                text::BYTE_SIZE | text::BYTE_RATE => value
+                    .parse::<f64>()
+                    .map(|number| match which {
+                        text::BYTE_SIZE => crate::surface::throughput::byte_size(number),
+                        text::BYTE_RATE => crate::surface::throughput::byte_rate(number),
+                        _ => crate::surface::throughput::rate(number),
+                    })
+                    .map_err(|why| {
+                        Refusal::Invalid(format!("A measurement must be numeric: {why}"))
+                    }),
                 _ => Err(Refusal::Invalid(format!(
                     "{which} is no text of section 28.3"
                 ))),

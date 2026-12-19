@@ -14,6 +14,7 @@ use expression::OPERATORS;
 use route::Subscriber;
 use serde::Serialize;
 
+use crate::design::edit::ApplicationEdit;
 use crate::design::filter::{self, FilterPart};
 use crate::design::keys::keys;
 use crate::design::kinds::KINDS;
@@ -24,6 +25,8 @@ use configure::port::ALLOW_LARGE_MESSAGE;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Routes {
     pub application: String,
+    /// The title and typed edit for each declaration that only needs a name.
+    pub declarations: Vec<(&'static str, ApplicationEdit)>,
     pub nodes: Vec<RouteNode>,
     pub edges: Vec<RouteEdge>,
     /// What is wrong with the design, one sentence each; drawn as it is.
@@ -191,6 +194,26 @@ impl Routes {
             application: document.name.clone(),
             nodes,
             edges,
+            declarations: vec![
+                (
+                    title(RECEIVE_LOCATION),
+                    ApplicationEdit::AddReceiveLocation {
+                        name: String::new(),
+                    },
+                ),
+                (
+                    title(WORK_PROCESS),
+                    ApplicationEdit::AddWorkProcess {
+                        name: String::new(),
+                    },
+                ),
+                (
+                    title(SEND_PORT),
+                    ApplicationEdit::AddSendPort {
+                        name: String::new(),
+                    },
+                ),
+            ],
             problems: document.problems(),
             operators: OPERATORS.to_vec(),
             kinds: filter::kinds(),
@@ -274,6 +297,12 @@ filter = "true"
         let routes = Routes::of(&parse_application(ORDERS).expect("parses"));
 
         assert_eq!(routes.application, "Orders");
+        for (label, _) in &routes.declarations {
+            assert!(
+                routes.nodes.iter().any(|node| node.title == *label),
+                "{label}"
+            );
+        }
         let ids = routes
             .nodes
             .iter()

@@ -58,6 +58,9 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// <summary>Whether the node answered when last asked or told.</summary>
     public bool IsConnected => _held.Node.Standing().Connected;
 
+    /// <inheritdoc />
+    public bool IsAvailable => IsConnected;
+
     /// <summary>Why the node does not answer, when it does not.</summary>
     public string Reason => _held.Node.Standing().Reason;
 
@@ -223,6 +226,12 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     public IAsyncEnumerable<SurfaceChange> WatchAsync(CancellationToken stop = default)
     {
         return _held.WatchAsync(stop);
+    }
+
+    /// <inheritdoc />
+    public IAsyncEnumerable<SurfaceChange> WatchReadingsAsync(CancellationToken stop = default)
+    {
+        return _held.WatchReadingsAsync(stop);
     }
 
     /// <inheritdoc />

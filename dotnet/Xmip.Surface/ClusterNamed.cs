@@ -36,6 +36,9 @@ public sealed record ClusterNamed(string Name, PublishedNaming Naming)
     /// <summary>The tooltip beside it; empty where nothing is said.</summary>
     public string Title => Said().Title ?? string.Empty;
 
+    /// <summary>The selector's tooltip: configuration filename and source path.</summary>
+    public string SelectionTitle => Said().SelectionTitle ?? string.Empty;
+
     // The runtime's answer, asked once per record: a view asks it each time
     // it is drawn.
     private static readonly ConditionalWeakTable<ClusterNamed, ClusterSaid> s_answers = [];
@@ -57,10 +60,10 @@ public sealed record ClusterNamed(string Name, PublishedNaming Naming)
         return JsonSerializer.Deserialize(
                 RuntimeLibrary.Rules.Sentences.ClusterSaid(cluster),
                 SurfaceJson.Default.ClusterSaid)
-            ?? new ClusterSaid(null, null);
+            ?? new ClusterSaid(null, null, null);
     }
 
     // What the runtime says of a cluster's name: what is shown, and the
     // tooltip beside it.
-    internal sealed record ClusterSaid(string? Shown, string? Title);
+    internal sealed record ClusterSaid(string? Shown, string? Title, string? SelectionTitle);
 }

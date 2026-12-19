@@ -37,6 +37,7 @@ public sealed class RuntimeSurfaces
         OperateAbi.SurfaceControlEntrypoint,
         OperateAbi.SurfaceFailedEntrypoint,
         OperateAbi.SurfaceSecretsEntrypoint,
+        OperateAbi.SurfaceAuditEntrypoint,
         OperateAbi.SurfaceSetSecretEntrypoint,
         OperateAbi.SurfaceDecidedEntrypoint,
         OperateAbi.SurfaceNamedEntrypoint,

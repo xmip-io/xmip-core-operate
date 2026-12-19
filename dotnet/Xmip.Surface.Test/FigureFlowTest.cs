@@ -87,16 +87,12 @@ public sealed class FigureFlowTest
     }
 
     [Fact]
-    public void RetryingAndFailedAreRatesOnTheSameRuleAsTheStages()
+    public void RetryBacklogHasNoRateAndFailedIsCumulative()
     {
-        // The owner named all five letters when he capped the numbers, and T
-        // and F were left as totals on the assistant's judgment rather than
-        // his (2026-09-20). A retry total says a run has had trouble; a retry
-        // rate says it is having trouble now.
         FigureFlow flow = FigureFlow.Between(
             Troubled(9, 3), Troubled(1, 1), TimeSpan.FromSeconds(4));
 
-        Assert.Equal(2, flow.Retrying);
+        Assert.Null(flow.Retrying);
         Assert.Equal(0.5, flow.Failed);
         Assert.True(flow.Known);
     }
@@ -120,7 +116,7 @@ public sealed class FigureFlowTest
         Assert.Equal(9UL, now.Of(Xmip.Abi.Operate.Counted.Retrying));
         Assert.Equal(1UL, now.Of(Xmip.Abi.Operate.Counted.Journeys));
         Assert.Null(now.Of(Xmip.Abi.Operate.Counted.Bytes));
-        Assert.Equal(2, flow.Of(Xmip.Abi.Operate.Counted.Retrying));
+        Assert.Null(flow.Of(Xmip.Abi.Operate.Counted.Retrying));
         Assert.Null(flow.Of(Xmip.Abi.Operate.Counted.Bytes));
     }
 
@@ -155,8 +151,37 @@ public sealed class FigureFlowTest
         Assert.Equal(5, watch.See(At(20, 0, 0), start.AddSeconds(2)).Streams);
     }
 
-    // A publication that carries a retry total and a failure total as well as
-    // the three stages.
+    [Fact]
+    public void ReturningHistoryAndMaskedResetsAreNeverNewThroughput()
+    {
+        FigureWatch watch = new();
+        static Figures Part(string id, ulong streams) =>
+            At(streams, 0, 0) with { Scope = id };
+        FigureFlow Read(int second, params Figures[] parts) =>
+            watch.SeeGroup("receive", parts, DateTimeOffset.UnixEpoch.AddSeconds(second));
+
+        Assert.Null(Read(0, Part("A", 100), Part("B", 1000)).Streams);
+        Assert.Null(Read(1, Part("A", 110)).Streams);
+        Assert.Null(Read(2, Part("A", 120), Part("B", 1020)).Streams);
+        Assert.Equal(20, Read(3, Part("B", 1030), Part("A", 130)).Streams);
+        Assert.Null(Read(4, Part("A", 2000), Part("B", 1)).Streams);
+        Assert.Equal(2, Read(5, Part("A", 2001), Part("B", 2)).Streams);
+        Assert.Null(Read(6, Part("A", 2002), Part("C", 1000)).Streams);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void WaitingIsAnInstantaneousCount(int pending)
+    {
+        Figures now = Troubled((ulong)pending, 0);
+        FigureFlow flow = FigureFlow.Between(now, Troubled(10, 0), TimeSpan.FromSeconds(1));
+        Assert.Equal((ulong)pending, now.Retrying);
+        Assert.Null(flow.Of(Xmip.Abi.Operate.Counted.Retrying));
+    }
+
     private static Figures Troubled(ulong retrying, ulong failed)
     {
         return new Figures("xmip:///", 1, 1, 1, null, retrying, failed, null);

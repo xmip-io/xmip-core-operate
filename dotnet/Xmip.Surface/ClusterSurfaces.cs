@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Xmip.Operate;
 
 namespace Xmip.Surface;
 
@@ -26,11 +27,13 @@ namespace Xmip.Surface;
 /// nothing and is refused with nothing; it is named by its first
 /// publication, and kept from then on.
 /// </remarks>
-public sealed class ClusterSurfaces : IDisposable
+public sealed partial class ClusterSurfaces : IDisposable
 {
     private readonly IOperatorSurface[] _surfaces;
 
     private readonly string[] _clusters;
+
+    private string[] _configurationFiles = [];
 
     // Which clusters had published nothing when the set was opened — a node
     // not reached yet — each named by the first publication it says one in.
@@ -61,23 +64,34 @@ public sealed class ClusterSurfaces : IDisposable
     /// them. A publication that names no cluster is an empty name, which only
     /// ever happens where there is one; so is a surface that has published
     /// nothing yet, until it does.</summary>
-    public IReadOnlyList<string> Clusters => Named();
+    public IReadOnlyList<string> Clusters => [.. Available().Select(entry => entry.Name)];
 
     /// <summary>How many clusters are held.</summary>
-    public int Count => _surfaces.Length;
+    public int Count => Available().Length;
+
+    /// <summary>The selected cluster's published name and associated configuration file.</summary>
+    public ClusterNamed Named(string? cluster)
+    {
+        Selection entry = Selected(cluster);
+        PublishedNaming naming = entry.Surface.Naming();
+        if (entry.File.Length > 0)
+        {
+            naming = naming with { File = entry.File };
+        }
+        return new ClusterNamed(entry.Name, naming);
+    }
 
     /// <summary>Whether there is more than one held to move between — what a
     /// face asks before it draws a chooser at all.</summary>
     public bool Several => Count > 1;
 
-    /// <summary>The one a face shows when nothing said which: the first given.
-    /// A set is never empty, so this always answers.</summary>
-    public IOperatorSurface First => _surfaces[0];
+    /// <summary>The first visible cluster, or an empty view after the last is closed.</summary>
+    public IOperatorSurface First => Selected(null).Surface;
 
     /// <summary>Where the records come from, for a process that declares
     /// itself (ADR-0053) and for anything that wants one line.</summary>
     public string Source => Count > 1
-        ? $"{Count} clusters — {string.Join(", ", Named())}"
+        ? $"{Count} clusters — {string.Join(", ", Clusters)}"
         : First.Source;
 
     /// <summary>The work that disposes the follows' source once every
@@ -182,7 +196,7 @@ public sealed class ClusterSurfaces : IDisposable
     /// <summary>Whether this set holds a cluster by that name.</summary>
     public bool Holds(string? cluster)
     {
-        return cluster is not null && Array.IndexOf(Named(), cluster) >= 0;
+        return cluster is not null && Clusters.Contains(cluster, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -193,7 +207,7 @@ public sealed class ClusterSurfaces : IDisposable
     /// </summary>
     public IOperatorSurface For(string? cluster)
     {
-        return _surfaces[Chosen(cluster)];
+        return Selected(cluster).Surface;
     }
 
     /// <summary>
@@ -203,7 +217,7 @@ public sealed class ClusterSurfaces : IDisposable
     /// </summary>
     public string Showing(string? cluster)
     {
-        return _clusters[Chosen(cluster)];
+        return Selected(cluster).Name;
     }
 
     /// <summary>
@@ -213,9 +227,7 @@ public sealed class ClusterSurfaces : IDisposable
     /// </summary>
     public bool Publishing(string cluster)
     {
-        int held = Array.IndexOf(Named(), cluster);
-
-        return held >= 0 && _surfaces[held].Index().Leaves > 0;
+        return Available().Any(entry => entry.Name == cluster && entry.Surface.Index().Leaves > 0);
     }
 
     // The names held, each cluster that had published nothing when the set
@@ -252,15 +264,6 @@ public sealed class ClusterSurfaces : IDisposable
         return name.Length == 0 && surface.Index().Leaves == 0;
     }
 
-    // The index a face is on: the asked cluster where it is held, else the
-    // first. A set is never empty, so there is always one.
-    private int Chosen(string? cluster)
-    {
-        int asked = cluster is null ? -1 : Array.IndexOf(Named(), cluster);
-
-        return asked >= 0 ? asked : 0;
-    }
-
     /// <summary>
     /// Follow every surface held for as long as this set lives: each one's
     /// change feed is read to its end on a thread of its own, so a surface
@@ -292,7 +295,7 @@ public sealed class ClusterSurfaces : IDisposable
     private static async Task FollowingAsync(
         IOperatorSurface surface, CancellationToken cancellationToken)
     {
-        await foreach (SurfaceChange _ in surface.WatchAsync(cancellationToken)
+        await foreach (SurfaceChange _ in surface.WatchReadingsAsync(cancellationToken)
             .ConfigureAwait(false))
         {
             // Reading the feed is the point: the surface reads before it announces.
@@ -323,7 +326,7 @@ public sealed class ClusterSurfaces : IDisposable
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
 
-        foreach (IOperatorSurface surface in _surfaces)
+        foreach (IOperatorSurface surface in _ownsSources ? _surfaces : [])
         {
             (surface as IDisposable)?.Dispose();
         }

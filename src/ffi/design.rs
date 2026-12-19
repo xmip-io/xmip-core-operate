@@ -15,6 +15,41 @@ use abi::ffi::Str;
 use crate::design;
 use crate::ffi::text::answer;
 
+#[derive(serde::Deserialize)]
+struct TopologyArgument {
+    file: String,
+    #[serde(default)]
+    observed: String,
+}
+
+/// A cluster configuration drawn independently of its live node publications.
+///
+/// # Safety
+/// As [`xmip_cluster_views_v1`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_cluster_topology_v1(
+    input: Str<'_>,
+    argument: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: the caller upholds the header's contract, passed on whole.
+    unsafe {
+        answer(input, argument, out, cap, out_len, |text, request| {
+            let request: TopologyArgument = serde_json::from_str(request)
+                .map_err(|why| crate::Refusal::Invalid(why.to_string()))?;
+            runtime::configured_topology::projected(
+                std::path::Path::new(&request.file),
+                text,
+                &request.observed,
+            )
+            .and_then(|publication| publication.to_toml())
+            .map_err(crate::Refusal::Invalid)
+        })
+    }
+}
+
 /// `xmip_cluster_views_v1`: [`design::views`].
 ///
 /// # Safety

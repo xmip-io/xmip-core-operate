@@ -108,7 +108,10 @@ public sealed record ConfigurationViews(
                     Meaning = field.Meaning ?? string.Empty,
                 })],
             SurfaceJson.Words(entry.Problems),
-            [.. (entry.Offered ?? []).Select(Offer)]);
+            [.. (entry.Offered ?? []).Select(Offer)])
+        {
+            Identities = entry.Identities ?? [],
+        };
     }
 
     private static OfferedKey Offer(OfferedAnswer offered)
@@ -139,7 +142,8 @@ public sealed record ConfigurationViews(
         string? Scope,
         FieldAnswer[]? Fields,
         string?[]? Problems,
-        OfferedAnswer[]? Offered);
+        OfferedAnswer[]? Offered,
+        PartyIdentityRecord[]? Identities);
 
     internal sealed record FieldAnswer(
         string?[]? Key, string? Value, string? Kind, string? Meaning);

@@ -16,7 +16,6 @@
 //! 9, 18 and section 17's client).
 
 #[cfg(feature = "remote")]
-pub mod audit_read;
 #[cfg(feature = "node")]
 pub mod authority;
 #[cfg(feature = "node")]

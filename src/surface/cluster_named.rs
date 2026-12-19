@@ -84,6 +84,21 @@ impl ClusterNamed {
         }
         parts.join(" · ")
     }
+
+    /// The cluster selector names its configuration file and its source path.
+    #[must_use]
+    pub fn selection_title(&self) -> String {
+        match self
+            .naming
+            .file
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|file| !file.is_empty())
+        {
+            Some(file) => format!("Cluster: {file}, {}", self.naming.file),
+            None => "Cluster: filename and path not published".to_string(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -105,6 +120,18 @@ mod tests {
         let cluster = configure::fixture::test_cluster();
         let whole = named(&cluster.name, "Ab", "test/x/a-file.xmip");
         assert_eq!(whole.shown(), "Ab");
+        assert_eq!(
+            whole.selection_title(),
+            "Cluster: a-file.xmip, test/x/a-file.xmip"
+        );
+        assert_eq!(
+            named("X", "X", r"C:\clusters\Full name.xmip").selection_title(),
+            r"Cluster: Full name.xmip, C:\clusters\Full name.xmip"
+        );
+        assert_eq!(
+            ClusterNamed::default().selection_title(),
+            "Cluster: filename and path not published"
+        );
         assert_eq!(
             whole.title(),
             format!(

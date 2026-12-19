@@ -47,7 +47,7 @@ public sealed class ReportCatalogTest : IDisposable
 
         // A quick entry available is presented by a reader of the header; one
         // not yet available says so and has nothing to open. Every Report of
-        // Xmip's own is available since the Firewall & Proxy Report (ADR-0072,
+        // Xmip's own is available since the Permission, Firewall & Proxy Report (ADR-0072,
         // amendment 2026-12-10), so one not yet available is a module's.
         Assert.Contains(listing.Entries, entry => entry is
         {

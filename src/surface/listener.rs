@@ -6,6 +6,7 @@
 //! gathers its cluster's view, that view is what this follows (ADR-0052,
 //! amendment 2026-11-12), as the runtime's follow says.
 
+mod audit;
 mod door;
 mod follow;
 mod secret;

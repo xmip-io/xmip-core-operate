@@ -72,7 +72,7 @@ const QUICK: [Listed; 6] = [
 ];
 
 /// Xmip's own Reports a Quest probes for after the Regulation and the
-/// Firewall & Proxy Reports, in composition order: the three
+/// Permission, Firewall & Proxy Reports, in composition order: the three
 /// reading a cluster's file whole (ADR-0072, amendment 2026-12-09),
 /// Security, taking in each identity context and the isolation rules
 /// evaluated on it (ADR-0022 clause 5), Resilience, what Redundancy and
@@ -138,7 +138,7 @@ pub fn regulations() -> Regulations {
 }
 
 /// Xmip's own, in composition order: the quick ones, then the
-/// Regulation Report over [`regulations`] and the Firewall & Proxy Report
+/// Regulation Report over [`regulations`] and the Permission, Firewall & Proxy Report
 /// (ADR-0072, amendments 2026-12-08 and 2026-12-10), then the other Quests.
 /// The shared listing answer orders these alphabetically by name.
 #[must_use]

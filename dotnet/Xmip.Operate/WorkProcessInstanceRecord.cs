@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 
 namespace Xmip.Operate;
 
@@ -132,7 +133,8 @@ public sealed record InstanceHopRecord(
 /// <param name="Started">When it started: what every surface lists it by,
 /// newest first (ADR-0066, amendment 2026-12-08).</param>
 /// <param name="Stopped">When it stopped running — completed, failed or
-/// dismissed — or null while it runs or waits.</param>
+/// dismissed — or null while it runs or waits. Work Processes use Storage's
+/// Instance-write stamp, including the finishing turn; Locations use their hop.</param>
 /// <param name="Duration">How long it ran, to when it stopped or to when the
 /// list was read.</param>
 /// <param name="DurationSaid">That, as a person reads it: the runtime's words
@@ -165,7 +167,11 @@ public sealed record WorkProcessInstanceRecord(
     DateTimeOffset Started,
     DateTimeOffset? Stopped,
     TimeSpan Duration,
-    string DurationSaid);
+    string DurationSaid)
+{
+    /// <summary>A supported remaining-path estimate, distinct from the next timer.</summary>
+    public DateTimeOffset? ExpectedCompletion { get; init; }
+}
 
 /// <summary>
 /// One Definition's Instances on one node — a Work Process's, a Receive
@@ -206,7 +212,11 @@ public sealed record WorkProcessInstances(
     IReadOnlyList<UriStepRecord> UriSteps,
     ulong FailedCount,
     IReadOnlyList<FailedMessageRecord> Failed,
-    IReadOnlyList<WorkProcessInstanceRecord> Instances);
+    IReadOnlyList<WorkProcessInstanceRecord> Instances)
+{
+    /// <summary>Opaque native facts forwarded when a scoped native query is asked.</summary>
+    public JsonElement? LifecycleFacts { get; init; }
+}
 
 /// <summary>
 /// The Instances of the Work Processes, Receive Locations and Send Locations a
@@ -216,6 +226,10 @@ public sealed record WorkProcessInstances(
 /// Process.</param>
 public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances> WorkProcesses)
 {
+    /// <summary>Storage-backed populations, independent of recent Instance windows.</summary>
+    public IReadOnlyList<ProcessPopulationRecord> Populations { get; init; } = [];
+    /// <summary>Full-population lifecycle facts, independently of the recent rows.</summary>
+    public ProcessMonitor Lifecycle { get; init; } = ProcessMonitor.Unknown;
     /// <summary>No Work Process.</summary>
     public static WorkProcessInstanceList Empty { get; } = new([]);
 
@@ -228,7 +242,11 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
     {
         InstancesWire wire = OperateJson.Read(json, OperateJson.Default.InstancesWire);
 
-        return new WorkProcessInstanceList([.. wire.WorkProcessInstances.Select(Process)]);
+        return new WorkProcessInstanceList([.. wire.WorkProcessInstances.Select(Process)])
+        {
+            Lifecycle = wire.Lifecycle ?? ProcessMonitor.Unknown,
+            Populations = wire.ProcessPopulations ?? [],
+        };
     }
 
     private static WorkProcessInstances Process(WorkProcessWire process)
@@ -250,7 +268,10 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
                 .. process.Failed.Select(failed =>
                     FailedMessageList.Record(node, string.Empty, failed)),
             ],
-            [.. process.Instances.Select(one => Instance((node, kind, name), one))]);
+            [.. process.Instances.Select(one => Instance((node, kind, name), one))])
+        {
+            LifecycleFacts = process.Lifecycle?.Clone(),
+        };
     }
 
     private static WorkProcessInstanceRecord Instance(
@@ -297,7 +318,11 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
             Operator.FromNanos(one.StartedUnixNanos),
             one.StoppedUnixNanos is long stopped ? Operator.FromNanos(stopped) : null,
             TimeSpan.FromTicks((long)(one.DurationNanos / 100)),
-            OperateJson.Text(one.Duration));
+            OperateJson.Text(one.Duration))
+        {
+            ExpectedCompletion = one.ExpectedCompletionUnixNanos is long expected
+                ? Operator.FromNanos(expected) : null,
+        };
     }
 
     // A URI's steps, top first: what a list and an Instance carry.

@@ -23,6 +23,41 @@ namespace Xmip.Surface;
 /// </summary>
 public sealed record WorkProcessInstanceQuery
 {
+    /// <summary>Full-population lifecycle presentation within this query's scope.</summary>
+    public ProcessMonitor Lifecycle(WorkProcessInstanceList listed)
+    {
+        ArgumentNullException.ThrowIfNull(listed);
+        string entries = ListQuery.Listed(listed.WorkProcesses, "work_process_instances", Write,
+            writer =>
+            {
+                writer.WriteStartArray("process_populations");
+                foreach (ProcessPopulationRecord population in listed.Populations)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("node", population.Node);
+                    writer.WriteString("cluster", population.Cluster);
+                    writer.WriteString("work_process", population.WorkProcess);
+                    if (population.Lifecycle is { } facts)
+                    {
+                        writer.WritePropertyName("lifecycle");
+                        facts.WriteTo(writer);
+                    }
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            });
+        JsonDocument? answer = null;
+        try
+        {
+            return ListQuery.TryAsked(NounList.Instances, entries, JsonText.Document(Question),
+                out answer, out _)
+                ? Read(answer.RootElement).Lifecycle : ProcessMonitor.Unknown;
+        }
+        finally
+        {
+            answer?.Dispose();
+        }
+    }
     /// <summary>The columns a list is ordered by, in the order a reader shows
     /// them; the first, when each started, is the default, newest first. The
     /// runtime's (<c>xmip_list_columns_v1</c>).</summary>
@@ -159,18 +194,20 @@ public sealed record WorkProcessInstanceQuery
             NounList.Instances,
             (processes, [.. processes]),
             ("work_process_instances", Write),
-            writer =>
-            {
-                ListQuery.Text(writer, "location", Location);
-                ListQuery.Text(writer, "kind", Kind);
-                ListQuery.Text(writer, "work_process", WorkProcess);
-                ListQuery.Text(writer, "instance", Instance);
-                ListQuery.Text(writer, "sort", Sort);
-                ListQuery.Text(writer, "order", Order);
-            },
+            Question,
             Read,
             out answered,
             out refusal);
+    }
+
+    private void Question(Utf8JsonWriter writer)
+    {
+        ListQuery.Text(writer, "location", Location);
+        ListQuery.Text(writer, "kind", Kind);
+        ListQuery.Text(writer, "work_process", WorkProcess);
+        ListQuery.Text(writer, "instance", Instance);
+        ListQuery.Text(writer, "sort", Sort);
+        ListQuery.Text(writer, "order", Order);
     }
 
     // A Work Process with the Instances chosen of it, in the order asked.
@@ -199,7 +236,9 @@ public sealed record WorkProcessInstanceQuery
             [.. ListQuery.Places(answer, "places").Select((place, at) => (place, instances[at]))],
             ordered,
             answer.GetProperty("column").GetString() ?? string.Empty,
-            answer.GetProperty("descending").GetBoolean());
+            answer.GetProperty("descending").GetBoolean(),
+            answer.TryGetProperty("lifecycle", out JsonElement lifecycle)
+                ? ProcessMonitor.Parse(lifecycle.GetRawText()) : ProcessMonitor.Unknown);
     }
 
     // One Work Process in section 29's JSON: the members the query reads.
@@ -209,12 +248,26 @@ public sealed record WorkProcessInstanceQuery
         writer.WriteString("kind", process.Kind);
         writer.WriteString("work_process", process.WorkProcess);
         writer.WriteString("port", process.Port);
+        if (process.LifecycleFacts is { } lifecycle)
+        {
+            writer.WritePropertyName("lifecycle");
+            lifecycle.WriteTo(writer);
+        }
         writer.WriteStartArray("instances");
         foreach (WorkProcessInstanceRecord one in process.Instances)
         {
             writer.WriteStartObject();
             writer.WriteString("instance", one.Instance);
             writer.WriteString("state", one.State);
+            writer.WriteString("waits_for", one.WaitsFor);
+            if (one.Until is { } until)
+            {
+                writer.WriteNumber("until_unix_nanos", ListQuery.Nanos(until));
+            }
+            if (one.ExpectedCompletion is { } expected)
+            {
+                writer.WriteNumber("expected_completion_unix_nanos", ListQuery.Nanos(expected));
+            }
             writer.WriteNumber("started_unix_nanos", ListQuery.Nanos(one.Started));
             if (one.Stopped is { } stopped)
             {
@@ -232,5 +285,6 @@ public sealed record WorkProcessInstanceQuery
         (int Place, int[] Instances)[] Places,
         (int Place, int Instance)[] Ordered,
         string Column,
-        bool Descending);
+        bool Descending,
+        ProcessMonitor Lifecycle);
 }

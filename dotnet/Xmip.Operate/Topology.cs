@@ -29,7 +29,12 @@ public sealed record TopologyNode(
     string Evidence,
     string Roles = "",
     int? Place = null,
-    string Standing = "");
+    string Standing = "",
+    bool HasFailure = false)
+{
+    /// Whether a bounded resource was observed, including an idle one.
+    public bool HasLoad { get; init; } = Load > 0;
+}
 
 /// <summary>
 /// One semantic communication relationship. Transport acknowledgements are not
@@ -51,7 +56,13 @@ public sealed record CommunicationLink(
     double Progress,
     uint Attempts,
     string Evidence,
-    TopologyRelation Relation = TopologyRelation.Traffic);
+    TopologyRelation Relation = TopologyRelation.Traffic,
+    bool CountsJourneys = false,
+    bool HasJourneyRate = false,
+    ulong? PayloadBytes = null,
+    double? PayloadRate = null,
+    bool CountsStreams = false,
+    bool HasStreamRate = false);
 
 /// <summary>Where one drawn thing stands on the map, as the runtime lays it
 /// out (<c>observe::topology::layout</c>, <c>xmip_publication_layout_v1</c>):

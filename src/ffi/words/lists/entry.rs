@@ -17,6 +17,7 @@ pub(super) struct Listed {
     pub(super) dead_messages: Vec<DeadMessageEntry>,
     /// Each read on its own, so one that does not read keeps its place.
     pub(super) work_process_instances: Vec<Value>,
+    pub(super) process_populations: Vec<observe::process_lifecycle::ProcessPopulation>,
 }
 
 /// A Subscription as section 14's JSON writes it.
@@ -29,11 +30,13 @@ pub(super) struct SubscriptionEntry {
     filter: String,
     destination: String,
     send_ports: Vec<String>,
+    destination_nodes: Option<Vec<String>>,
     file: String,
     configuration: String,
     state: String,
     by: String,
     picked_up: u64,
+    payload_bytes: Option<u64>,
     held: u64,
     since_unix_nanos: i64,
 }
@@ -47,11 +50,13 @@ impl From<SubscriptionEntry> for Subscription {
             filter: entry.filter,
             destination: entry.destination,
             send_ports: entry.send_ports,
+            destination_nodes: entry.destination_nodes,
             file: entry.file,
             configuration: entry.configuration,
             state: PauseState::read(&entry.state),
             by: entry.by,
             picked_up: entry.picked_up,
+            payload_bytes: entry.payload_bytes,
             held: entry.held,
             since_unix_nanos: entry.since_unix_nanos,
         }

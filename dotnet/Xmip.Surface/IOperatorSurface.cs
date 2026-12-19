@@ -33,6 +33,9 @@ public partial interface IOperatorSurface
     /// mistakes a stale file for a node.</summary>
     public string Source { get; }
 
+    /// <summary>Whether the current publication source can be reached.</summary>
+    public bool IsAvailable => true;
+
     /// <summary>
     /// Where the cluster this surface reads runs, in words, where that is
     /// another machine — so what stays with it there, its audit, is not what
@@ -262,6 +265,14 @@ public partial interface IOperatorSurface
         // Cancellation is the normal end of a watch: awaited without a throw.
         await Task.Delay(Timeout.InfiniteTimeSpan, stop)
             .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    /// <summary>Complete readings for a renderer: listeners prepare the next
+    /// publication off its thread before announcing it. Other surfaces already
+    /// hold their reading when their watch announces a change.</summary>
+    public IAsyncEnumerable<SurfaceChange> WatchReadingsAsync(CancellationToken stop = default)
+    {
+        return WatchAsync(stop);
     }
 
     /// <summary>Pause everything at and beneath a scope, by <paramref name="who"/>.

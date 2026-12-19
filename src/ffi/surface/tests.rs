@@ -47,6 +47,7 @@ fn every_export_has_the_shape_the_binding_declares() {
         xmip_surface_failed_v1,
         xmip_surface_secrets_v1,
         xmip_surface_set_secret_v1,
+        super::audit::xmip_surface_audit_v1,
         super::asked::xmip_surface_standing_v1,
         xmip_surface_published_v1,
     ] {

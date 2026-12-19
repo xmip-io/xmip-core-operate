@@ -113,8 +113,8 @@ tls = { workspace = true }
 # the authority `[provision.operator]` names; the cluster's authority kept in
 # a folder (section 23).
 provision = { workspace = true }
-# An authority's PEM (section 23), and the wide string a test names a
-# library to Windows by (`codec::wide`).
+# Shared lifecycle timestamp formatting, an authority's PEM (section 23),
+# and the wide string a test names a library to Windows by (`codec::wide`).
 codec = { workspace = true, optional = true }
 # Section 25: each regulation in a module of its own, a technology of
 # xmip-core-report, the Regulation Report of Xmip's own offers before it is
@@ -224,7 +224,6 @@ node = [
     "dep:authorize",
     "dep:persist",
     "dep:secret",
-    "dep:codec",
     "dep:xcluster",
     "dep:report-gdpr",
     "dep:report-pdl",
@@ -261,4 +260,4 @@ node = [
 # `xmip_operator_information_v1` and `xmip_operator_assemble_v1`, and the
 # chain and anchors kept whole, `xmip_operator_keep_v1`). Built alone with
 # `--no-default-features --features remote`.
-remote = ["runtime/remote"]
+remote = ["runtime/remote", "dep:codec"]

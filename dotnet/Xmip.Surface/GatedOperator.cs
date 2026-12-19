@@ -48,6 +48,9 @@ public sealed class GatedOperator(
     public string Source => inner.Source;
 
     /// <inheritdoc />
+    public bool IsAvailable => inner.IsAvailable;
+
+    /// <inheritdoc />
     public string Declines => inner.Declines;
 
     /// <inheritdoc />
@@ -251,6 +254,15 @@ public sealed class GatedOperator(
         [NotNullWhen(false)] out string? refusal)
     {
         return inner.TrySecrets(node, Holding, out secrets, out refusal);
+    }
+
+    /// <inheritdoc />
+    public bool TryAudit(
+        AuditQuery query, HeldCaller? caller,
+        [NotNullWhen(true)] out AuditRead? read,
+        [NotNullWhen(false)] out string? refusal)
+    {
+        return inner.TryAudit(query, Holding, out read, out refusal);
     }
 
     /// <inheritdoc />

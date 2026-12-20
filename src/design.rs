@@ -47,6 +47,19 @@ pub const NOT_A_CLUSTER: &str = "this is a node's configuration document, not a 
                                  cluster.xmip: it declares no [nodes]; only the cluster's file is \
                                  edited, and each node's is sliced from it";
 
+/// The declared name of a cluster TOML document during folder discovery.
+/// Skip snapshots, node slices and unnamed documents without building the
+/// designer's full set of artifact views for each candidate.
+pub fn environment_name(text: &str) -> Option<String> {
+    if document_kind(text) != DocumentKind::Cluster {
+        return None;
+    }
+    configure::cluster::cluster_name(text)
+        .ok()
+        .flatten()
+        .filter(|name| !name.trim().is_empty())
+}
+
 /// The cluster's file as one view per artifact kind, [`Views::of`], with
 /// `document`: `cluster` where the text declares its nodes and `node` where
 /// it is a node's own document, [`document_kind`] — so a surface offers no

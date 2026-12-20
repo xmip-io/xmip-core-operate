@@ -146,6 +146,10 @@ public sealed class DrillTest
         Assert.Equal(903UL, surface.Figures(s_cluster).Streams);
         Assert.Equal(3UL, surface.Stage("receive").Streams);
         Assert.Equal(3UL, surface.MessagePath().Streams);
+        FigureWatch watch = new();
+        Assert.Equal(FigureFlow.Unknown,
+            watch.SeeMessagePath(surface, surface.Index(), DateTimeOffset.UnixEpoch));
+        Assert.Equal(surface.MessagePath(), watch.Current);
         Assert.Equal(3UL, surface.Figures($"{s_receiving}/ReceiveLocation").Streams);
     }
 

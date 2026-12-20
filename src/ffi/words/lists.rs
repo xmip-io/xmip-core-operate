@@ -304,8 +304,12 @@ mod tests {
     #[test]
     fn storage_population_queries_remain_in_the_selected_configuration() {
         use observe::process_lifecycle::{ProcessLifecycle, ProcessPopulation};
+        let fixture = configure::fixture::test_cluster();
+        let first = fixture.scope();
+        let second = format!("xmip:///{}", fixture.other());
+        let storage = &fixture.with_role("storage").name;
         let population = |cluster: &str, active| ProcessPopulation {
-            node: format!("{cluster}/node/storage"),
+            node: format!("{cluster}/node/{storage}"),
             cluster: cluster.to_string(),
             work_process: "Orders".to_string(),
             lifecycle: Some(ProcessLifecycle {
@@ -316,11 +320,11 @@ mod tests {
             }),
         };
         let entries = json!({"process_populations": [
-            population("xmip:///first", 7), population("xmip:///second", 99)]});
+            population(&first, 7), population(&second, 99)]});
         let answer = chosen_of(
             list::INSTANCES,
             &entries,
-            &json!({"location": "xmip:///first", "kind": "work-process"}),
+            &json!({"location": first, "kind": "work-process"}),
         )
         .expect("selected");
         assert_eq!(answer["lifecycle"]["active"], "7");

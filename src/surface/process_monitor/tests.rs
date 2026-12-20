@@ -3,15 +3,16 @@ use super::*;
 #[test]
 fn storage_sources_survive_a_host_outage_are_scoped_and_do_not_duplicate_replicas() {
     use observe::process_lifecycle::ProcessPopulation;
+    let fixture = configure::fixture::test_cluster();
     let execution = list("worker", 10, 4);
     let primary = ProcessPopulation {
-        node: "xmip:///example/node/store-a".to_string(),
-        cluster: "xmip:///example".to_string(),
+        node: fixture.node_scope(0),
+        cluster: fixture.scope(),
         work_process: "Orders".to_string(),
         lifecycle: list("unused", 20, 7).lifecycle,
     };
     let mut standby = primary.clone();
-    standby.node = "xmip:///example/node/store-b".to_string();
+    standby.node = fixture.node_scope(1);
     standby.lifecycle = None;
     let facts = [primary.clone(), standby.clone()];
     let from_store = ProcessMonitor::with_populations(&[], &facts);
@@ -28,7 +29,7 @@ fn storage_sources_survive_a_host_outage_are_scoped_and_do_not_duplicate_replica
         "failed Storage cannot reuse stale host facts"
     );
     let mut foreign = primary;
-    foreign.cluster = "xmip:///another-configuration".to_string();
+    foreign.cluster = format!("xmip:///{}", fixture.other());
     assert_eq!(
         ProcessMonitor::with_populations(&[], &[foreign]).active,
         "Unavailable"
@@ -37,7 +38,7 @@ fn storage_sources_survive_a_host_outage_are_scoped_and_do_not_duplicate_replica
 
 fn list(node: &str, observed: i64, active: u64) -> WorkProcessInstances {
     WorkProcessInstances {
-        node: format!("xmip:///example/node/{node}"),
+        node: format!("{}/node/{node}", configure::fixture::test_cluster().scope()),
         work_process: "Orders".to_string(),
         lifecycle: Some(ProcessLifecycle {
             definition: "configured definition".to_string(),

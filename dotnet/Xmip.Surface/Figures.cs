@@ -21,6 +21,29 @@ public sealed record Figures(
     ulong? Failed,
     DateTimeOffset? Observed)
 {
+    // Retain contributor identity until the watch has compared publications.
+    // Every stage contributes payload, but only its declared counter counts.
+    internal static IEnumerable<Figures> PathParts(IOperatorSurface surface, ScopeIndex index)
+    {
+        foreach (string stage in ScopeTree.Stages)
+        {
+            Counted kind = ScopeTree.CountedAt(stage);
+            foreach (string scope in index.StageScopes(stage))
+            {
+                Figures part = surface.Figures(scope);
+                yield return new Figures(scope,
+                    kind == Counted.Streams ? part.Streams : null,
+                    kind == Counted.Messages ? part.Messages : null,
+                    kind == Counted.Journeys ? part.Journeys : null,
+                    part.Bytes, null, null, null);
+            }
+        }
+
+        Figures root = surface.Figures(surface.Root());
+        yield return new Figures(root.Scope, null, null, null, null,
+            root.Retrying, root.Failed, root.Observed);
+    }
+
     /// <summary>Nothing published at a scope.</summary>
     public static Figures None(string scope)
     {

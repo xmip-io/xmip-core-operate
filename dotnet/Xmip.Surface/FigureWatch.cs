@@ -52,6 +52,16 @@ public sealed class FigureWatch
         return Remember(now, Current, at, publication);
     }
 
+    /// <summary>Observe the message path, keeping each stage's contributors separate.</summary>
+    public FigureFlow SeeMessagePath(
+        IOperatorSurface surface, ScopeIndex index, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        ArgumentNullException.ThrowIfNull(index);
+        return SeeGroup(surface.Root(), Figures.PathParts(surface, index),
+            at, index.Revision);
+    }
+
     /// <summary>Compare each counter only across the same contributing scopes.
     /// A missing, returning or reset counter needs a fresh baseline.</summary>
     public FigureFlow SeeGroup(

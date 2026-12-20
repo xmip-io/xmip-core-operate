@@ -48,6 +48,10 @@ internal sealed class TestCluster
     /// <summary>The cluster's scope.</summary>
     public string Scope => $"{ScopeTree.Root}{Name}";
 
+    /// <summary>A minimal file for tests of opening and closing configurations.</summary>
+    public string ReceivingFile(string shortName) =>
+        $"[service]\nshort_name='{shortName}'\n[nodes.{Nodes[0]}]\nroles='receiving'\n";
+
     /// <summary>The scope of the node at <paramref name="place"/>.</summary>
     public string NodeScope(int place)
     {

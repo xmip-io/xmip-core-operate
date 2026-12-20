@@ -118,27 +118,7 @@ public partial interface IOperatorSurface
     /// </summary>
     public Figures MessagePath()
     {
-        // Each stage gives the figure it counts (observe::Counted::at, asked of
-        // the runtime), so no stage word is written here.
-        Dictionary<Counted, Figures> counting = ScopeTree.Stages.ToDictionary(
-            ScopeTree.CountedAt, Stage);
-        Figures stages = Surface.Figures.Sum(Root(), counting.Values);
-        Figures all = Figures(Root());
-
-        ulong? Counting(Counted counted, Func<Figures, ulong?> figure)
-        {
-            return counting.TryGetValue(counted, out Figures? at) ? figure(at) : null;
-        }
-
-        return new Figures(
-            Root(),
-            Counting(Counted.Streams, at => at.Streams),
-            Counting(Counted.Messages, at => at.Messages),
-            Counting(Counted.Journeys, at => at.Journeys),
-            stages.Bytes,
-            all.Retrying,
-            all.Failed,
-            all.Observed);
+        return Surface.Figures.Sum(Root(), Surface.Figures.PathParts(this, Index()));
     }
 
     /// <summary>

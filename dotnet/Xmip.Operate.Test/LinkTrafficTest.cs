@@ -9,9 +9,10 @@ public sealed class LinkTrafficTest
     [Fact]
     public void PayloadAndJourneyMeasurementsCrossTogetherAndOldPublicationsStayUnknown()
     {
-        const string Text = """
+        string scope = Xmip.Surface.Test.TestCluster.Read().Scope;
+        string text = $$"""
             source = "a publisher"
-            node = "xmip:///test"
+            node = "{{scope}}"
             [topology]
             [[topology.links]]
             id = "measured"
@@ -40,7 +41,7 @@ public sealed class LinkTrafficTest
             volume = 100
             rate = 10.0
             """;
-        Assert.True(RuntimeRulesTest.Rules.Publications.TryRead(Text, out Publication? read,
+        Assert.True(RuntimeRulesTest.Rules.Publications.TryRead(text, out Publication? read,
             out string? refusal), refusal);
         Assert.NotNull(read.Topology);
         CommunicationLink measured = read.Topology.Links[0];

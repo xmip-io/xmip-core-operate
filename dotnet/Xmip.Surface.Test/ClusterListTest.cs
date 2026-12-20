@@ -13,6 +13,8 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ClusterListTest
 {
+    private static readonly TestCluster s_fixture = TestCluster.Read();
+
     private static readonly TestCluster s_cluster = TestCluster.Read();
 
     private static readonly string s_second =
@@ -23,7 +25,7 @@ public sealed class ClusterListTest
     {
         using TestFolder folder = new("offline-cluster-source");
         string path = folder.Inside("Full cluster.xmip");
-        File.WriteAllText(path, "[service]\nshort_name='Offline'\n[nodes.RX1]\nroles='receiving'");
+        File.WriteAllText(path, s_fixture.ReceivingFile("Offline"));
         using Papers papers = new($$"""
             [Xmip]
             Surface = "snapshot"

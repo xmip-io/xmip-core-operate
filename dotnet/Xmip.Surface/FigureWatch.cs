@@ -62,6 +62,15 @@ public sealed class FigureWatch
             at, index.Revision);
     }
 
+    /// <summary>Compare the cluster by publisher, or a single scope by its node lifetime.</summary>
+    public FigureFlow SeeScope(ScopeIndex index, string scope, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        return ScopeTree.NodeScope(scope).Length == 0
+            ? SeeGroup(scope, Figures.Publishers(index, scope), at, index.Revision)
+            : See(Figures.PublishedAt(index, scope), at, index.Revision);
+    }
+
     /// <summary>Compare each counter only across the same contributing scopes.
     /// A missing, returning or reset counter needs a fresh baseline.</summary>
     public FigureFlow SeeGroup(
@@ -89,6 +98,7 @@ public sealed class FigureWatch
             foreach ((string key, Figures part) in previous)
             {
                 if (counter(part) is { } old && (!current.TryGetValue(key, out Figures? next)
+                    || part.PublisherStartedNs != next.PublisherStartedNs
                     || counter(next) is not { } value || value < old))
                 {
                     return false;
@@ -113,6 +123,8 @@ public sealed class FigureWatch
             Journeys = Comparable(f => f.Journeys) ? prior.Journeys : null,
             Bytes = Comparable(f => f.Bytes) ? prior.Bytes : null,
             Failed = Comparable(f => f.Failed) ? prior.Failed : null,
+            RetryAttempts = Comparable(f => f.RetryAttempts) ? prior.RetryAttempts : null,
+            RetrySuccesses = Comparable(f => f.RetrySuccesses) ? prior.RetrySuccesses : null,
         }, at, publication);
     }
 

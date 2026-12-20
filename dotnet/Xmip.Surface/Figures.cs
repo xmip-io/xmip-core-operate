@@ -21,6 +21,104 @@ public sealed record Figures(
     ulong? Failed,
     DateTimeOffset? Observed)
 {
+    /// <summary>Start of the node counters, absent on legacy publications.</summary>
+    public ulong? PublisherStartedNs { get; init; }
+
+    /// <summary>Repeated Send passes attempted since startup.</summary>
+    public ulong? RetryAttempts { get; init; }
+
+    /// <summary>Repeated Send passes delivered since startup.</summary>
+    public ulong? RetrySuccesses { get; init; }
+
+    /// <summary>Longest current retry backoff observed in milliseconds.</summary>
+    public ulong? RetryOldestMs { get; init; }
+
+    // A previous native reader rejects unknown measurement numbers.
+    private static readonly Lazy<bool> s_extended = new(
+        () => RuntimeLibrary.Rules.CountedWord(Counted.PublisherStartedNs) is not null);
+
+    /// <summary>Read all figures from the same immutable publication.</summary>
+    public static Figures PublishedAt(ScopeIndex index, string scope)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        Figures figures = index.Figures(scope);
+        if (!s_extended.Value)
+        {
+            return figures;
+        }
+
+        string node = ScopeTree.NodeScope(scope);
+        bool hasQueue = figures.Retrying.HasValue;
+        return figures with
+        {
+            PublisherStartedNs = node.Length == 0 ? null
+                : index.Measure(node, Counted.PublisherStartedNs)?.Value,
+            RetryAttempts = hasQueue ? index.Measure(scope, Counted.RetryAttempts)?.Value : null,
+            RetrySuccesses = hasQueue ? index.Measure(scope, Counted.RetrySuccesses)?.Value : null,
+            RetryOldestMs = figures.Retrying > 0 ? Oldest(index, scope) : null,
+        };
+    }
+
+    // A maximum across only the timed ports would understate a mixed backlog.
+    private static ulong? Oldest(ScopeIndex index, string scope)
+    {
+        ulong? age = index.Measure(scope, Counted.RetryOldestMs)?.Value;
+        if (age.HasValue)
+        {
+            foreach (string port in index.Configured("send"))
+            {
+                if (port != scope && ScopeTree.Beneath(port, scope) && index.Figures(port).Retrying > 0
+                    && index.Measure(port, Counted.RetryOldestMs) is null)
+                {
+                    return null;
+                }
+            }
+        }
+
+        return age;
+    }
+
+    // Root children are clusters. The publishers are below each cluster's
+    // node branch. Older snapshots can put measurements directly on a cluster.
+    internal static IEnumerable<Figures> Publishers(ScopeIndex index, string scope)
+    {
+        if (scope == ScopeTree.Root)
+        {
+            foreach (Branch cluster in index.Branches(scope))
+            {
+                foreach (Figures publisher in Publishers(index, cluster.Scope))
+                {
+                    yield return publisher;
+                }
+            }
+
+            yield break;
+        }
+
+        IReadOnlyList<Branch> children = index.Branches(scope);
+        if (children.Any(branch => ScopeTree.NodeScope(branch.Scope) == branch.Scope))
+        {
+            foreach (Branch node in children)
+            {
+                yield return PublishedAt(index, node.Scope);
+            }
+        }
+        else if (children.Any(branch => branch.Scope == scope + "/node"))
+        {
+            foreach (Branch branch in children)
+            {
+                foreach (Figures publisher in Publishers(index, branch.Scope))
+                {
+                    yield return publisher;
+                }
+            }
+        }
+        else
+        {
+            yield return PublishedAt(index, scope);
+        }
+    }
+
     // Retain contributor identity until the watch has compared publications.
     // Every stage contributes payload, but only its declared counter counts.
     internal static IEnumerable<Figures> PathParts(IOperatorSurface surface, ScopeIndex index)
@@ -30,18 +128,26 @@ public sealed record Figures(
             Counted kind = ScopeTree.CountedAt(stage);
             foreach (string scope in index.StageScopes(stage))
             {
-                Figures part = surface.Figures(scope);
+                Figures part = PublishedAt(index, scope);
                 yield return new Figures(scope,
                     kind == Counted.Streams ? part.Streams : null,
                     kind == Counted.Messages ? part.Messages : null,
                     kind == Counted.Journeys ? part.Journeys : null,
-                    part.Bytes, null, null, null);
+                    part.Bytes, null, null, null)
+                { PublisherStartedNs = part.PublisherStartedNs };
             }
         }
 
-        Figures root = surface.Figures(surface.Root());
-        yield return new Figures(root.Scope, null, null, null, null,
-            root.Retrying, root.Failed, root.Observed);
+        foreach (Figures publisher in Publishers(index, surface.Root()))
+        {
+            yield return publisher with
+            {
+                Streams = null,
+                Messages = null,
+                Journeys = null,
+                Bytes = null,
+            };
+        }
     }
 
     /// <summary>Nothing published at a scope.</summary>
@@ -78,7 +184,23 @@ public sealed record Figures(
     {
         ArgumentNullException.ThrowIfNull(parts);
 
-        XmipFigures[] wire = [.. parts.Select(Wire)];
+        Figures[] contributors = [.. parts];
+        XmipFigures[] wire = [.. contributors.Select(Wire)];
+        ulong? Total(Func<Figures, ulong?> counter)
+        {
+            ulong? total = null;
+            foreach (Figures part in contributors)
+            {
+                if (counter(part) is { } value)
+                {
+                    ulong prior = total ?? 0;
+                    total = prior > ulong.MaxValue - value ? ulong.MaxValue : prior + value;
+                }
+            }
+
+            return total;
+        }
+
         XmipFigures sum = RuntimeLibrary.Rules.ScopeIndexes.Sum(wire);
         byte published = sum.Published;
 
@@ -92,7 +214,13 @@ public sealed record Figures(
             Published(published, 5, sum.Failed),
             sum.Observed != 0
                 ? DateTimeOffset.UnixEpoch.AddTicks(sum.ObservedUnixNanos / 100)
-                : null);
+                : null)
+        {
+            RetryAttempts = Total(part => part.RetryAttempts),
+            RetrySuccesses = Total(part => part.RetrySuccesses),
+            RetryOldestMs = contributors.Any(part => part.Retrying > 0 && part.RetryOldestMs is null)
+                ? null : contributors.Max(part => part.RetryOldestMs),
+        };
     }
 
     /// <summary>The figure of one counted kind — what a stage counts is
@@ -111,6 +239,10 @@ public sealed record Figures(
             Counted.Journeys => Journeys,
             Counted.Bytes => Bytes,
             Counted.Retrying => Retrying,
+            Counted.RetryAttempts => RetryAttempts,
+            Counted.RetrySuccesses => RetrySuccesses,
+            Counted.RetryOldestMs => RetryOldestMs,
+            Counted.PublisherStartedNs => PublisherStartedNs,
             Counted.Failed => Failed,
             _ => null,
         };

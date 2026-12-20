@@ -84,6 +84,10 @@ pub(crate) const fn wire_counted(value: Counted) -> i32 {
         Counted::Latency => counted::LATENCY_US,
         Counted::Stored => counted::STORED_BYTES,
         Counted::Growth => counted::GROWTH_BYTES_PER_HOUR,
+        Counted::RetryAttempts => counted::RETRY_ATTEMPTS,
+        Counted::RetrySuccesses => counted::RETRY_SUCCESSES,
+        Counted::RetryOldestMs => counted::RETRY_OLDEST_MS,
+        Counted::PublisherStartedNs => counted::PUBLISHER_STARTED_NS,
     }
 }
 
@@ -332,7 +336,7 @@ mod tests {
             Some(Counted::Growth)
         );
         assert_eq!(from_wire_counted(0), None);
-        assert_eq!(from_wire_counted(20), None);
+        assert_eq!(from_wire_counted(24), None);
     }
 
     #[test]
@@ -341,7 +345,7 @@ mod tests {
         // them: the six counts, the pressure on what a node bounds, then the
         // latency and the storage a node measures of itself.
         let numbers: Vec<i32> = Counted::ALL.into_iter().map(wire_counted).collect();
-        assert_eq!(numbers, (1..=19).collect::<Vec<i32>>());
+        assert_eq!(numbers, (1..=23).collect::<Vec<i32>>());
         let pressure: Vec<i32> = Counted::PRESSURE.into_iter().map(wire_counted).collect();
         assert_eq!(
             pressure,

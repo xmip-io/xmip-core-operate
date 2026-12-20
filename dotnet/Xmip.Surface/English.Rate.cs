@@ -22,6 +22,16 @@ public static partial class English
         return Words.Text(TextForm.Rate, perSecond.ToString("R", CultureInfo.InvariantCulture));
     }
 
+    /// <summary>Age of the longest pending retry backoff at the latest observation.</summary>
+    public static string RetryAge(ulong milliseconds) => milliseconds switch
+    {
+        < 1_000 => $"{milliseconds} ms",
+        < 60_000 => $"{milliseconds / 1_000} s",
+        < 3_600_000 => $"{milliseconds / 60_000} min",
+        < 86_400_000 => $"{milliseconds / 3_600_000} h",
+        _ => $"{milliseconds / 86_400_000} d",
+    };
+
     /// <summary>A quantity between its value and automatic time denominator.</summary>
     public static string Rate(Counted kind, double? perSecond) => perSecond is { } value
         ? Words.Text(TextForm.Rate,

@@ -24,10 +24,13 @@ pub fn named_rate(text: &str) -> Result<String, String> {
     Ok(measured.split_once('/').map_or_else(
         || measured.clone(),
         |(value, time)| {
-            let word = if value == "1" {
-                kind.word().trim_end_matches('s')
-            } else {
-                kind.word()
+            let word = match (kind, value) {
+                (Counted::RetryAttempts, "1") => "retry attempt",
+                (Counted::RetryAttempts, _) => "retry attempts",
+                (Counted::RetrySuccesses, "1") => "successful retry",
+                (Counted::RetrySuccesses, _) => "successful retries",
+                (_, "1") => kind.word().trim_end_matches('s'),
+                _ => kind.word(),
             };
             format!("{value} {word}/{time}")
         },

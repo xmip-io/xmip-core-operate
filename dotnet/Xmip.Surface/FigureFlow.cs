@@ -42,10 +42,17 @@ public sealed record FigureFlow(
     /// publication, and what a publisher that says no figures gives.</summary>
     public static FigureFlow Unknown { get; } = new(null, null, null);
 
+    /// <summary>Repeated send passes per second.</summary>
+    public double? RetryAttempts { get; init; }
+
+    /// <summary>Successful repeated send passes per second.</summary>
+    public double? RetrySuccesses { get; init; }
+
     /// <summary>Whether any of the rates is known.</summary>
     public bool Known => Streams is not null
         || Journeys is not null
         || Messages is not null
+        || RetryAttempts is not null || RetrySuccesses is not null
         || Failed is not null
         || Bytes is not null;
 
@@ -62,6 +69,8 @@ public sealed record FigureFlow(
             Counted.Journeys => Journeys,
             Counted.Messages => Messages,
             Counted.Retrying => null,
+            Counted.RetryAttempts => RetryAttempts,
+            Counted.RetrySuccesses => RetrySuccesses,
             Counted.Failed => Failed,
             Counted.Bytes => Bytes,
             _ => null,
@@ -76,7 +85,8 @@ public sealed record FigureFlow(
     {
         ArgumentNullException.ThrowIfNull(now);
 
-        if (before is null || over <= TimeSpan.Zero)
+        if (before is null || over <= TimeSpan.Zero || before.Scope != now.Scope
+            || before.PublisherStartedNs != now.PublisherStartedNs)
         {
             return Unknown;
         }
@@ -89,7 +99,11 @@ public sealed record FigureFlow(
             Rate(now.Messages, before.Messages, seconds),
             null,
             Rate(now.Failed, before.Failed, seconds),
-            Rate(now.Bytes, before.Bytes, seconds));
+            Rate(now.Bytes, before.Bytes, seconds))
+        {
+            RetryAttempts = Rate(now.RetryAttempts, before.RetryAttempts, seconds),
+            RetrySuccesses = Rate(now.RetrySuccesses, before.RetrySuccesses, seconds),
+        };
     }
 
     // A figure neither publication carries has no rate; nor has one that fell,

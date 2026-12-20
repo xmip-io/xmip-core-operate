@@ -182,6 +182,89 @@ public sealed class FigureFlowTest
         Assert.Null(flow.Of(Xmip.Abi.Operate.Counted.Retrying));
     }
 
+    [Fact]
+    public void RestartWithoutAGapInvalidatesOnlyAffectedCounters()
+    {
+        FigureWatch watch = new();
+        DateTimeOffset start = DateTimeOffset.UnixEpoch;
+        Figures receiver = Figures.None("A") with { PublisherStartedNs = 10, Streams = 50 };
+        Figures sender = Figures.None("B") with
+        {
+            Retrying = 3,
+            Failed = 10,
+            PublisherStartedNs = 12,
+            RetryAttempts = 20,
+            RetrySuccesses = 4,
+        };
+        watch.SeeGroup("cluster", [receiver, sender], start);
+        sender = sender with
+        {
+            PublisherStartedNs = 30,
+            Failed = 100,
+            RetryAttempts = 80,
+            RetrySuccesses = 12,
+        };
+        FigureFlow restarted = watch.SeeGroup("cluster",
+            [receiver with { Streams = 55 }, sender], start.AddSeconds(1));
+        Assert.Equal(5, restarted.Streams);
+        Assert.Null(restarted.Failed);
+        Assert.Null(restarted.RetryAttempts);
+        Assert.Null(restarted.RetrySuccesses);
+        FigureFlow recovered = watch.SeeGroup("cluster",
+            [receiver with { Streams = 60 }, sender with
+            {
+                Failed = 102, RetryAttempts = 86, RetrySuccesses = 16, Retrying = 3,
+            }], start.AddSeconds(3));
+        Assert.Equal(1, recovered.Failed);
+        Assert.Equal(3, recovered.RetryAttempts);
+        Assert.Equal(2, recovered.RetrySuccesses);
+        Assert.Equal(3UL, watch.Current!.Retrying);
+    }
+
+    [Fact]
+    public void FailureRatesKeepPublisherIdentityThroughTheRuntimeIndex()
+    {
+        const string First = "xmip:///Shop/node/A";
+        const string Second = "xmip:///Shop/node/B";
+        FigureWatch watch = new();
+        FigureFlow Read(int tick, ulong generation, ulong failures, bool both)
+        {
+            DateTimeOffset now = DateTimeOffset.UnixEpoch.AddSeconds(tick);
+            List<ScopeCount> counts =
+            [
+                new(First, Xmip.Abi.Operate.Counted.PublisherStartedNs, 1, now),
+                new(First, Xmip.Abi.Operate.Counted.Failed, (ulong)tick, now),
+            ];
+            if (both)
+            {
+                counts.Add(new(Second, Xmip.Abi.Operate.Counted.PublisherStartedNs, generation, now));
+                counts.Add(new(Second, Xmip.Abi.Operate.Counted.Failed, failures, now));
+            }
+
+            return watch.SeeScope(ScopeIndex.Build([], counts, (ulong)tick, "test"), ScopeTree.Root, now);
+        }
+
+        Assert.Null(Read(1, 2, 100, true).Failed);
+        Assert.Null(Read(2, 2, 100, false).Failed);
+        Assert.Null(Read(3, 2, 102, true).Failed);
+        Assert.Equal(2, Read(4, 2, 103, true).Failed);
+        Assert.Null(Read(5, 3, 300, true).Failed);
+        Assert.Equal(2, Read(6, 3, 301, true).Failed);
+    }
+
+    [Fact]
+    public void RetryBacklogAgeRequiresEveryPendingContributor()
+    {
+        Figures a = Troubled(2, 0) with { RetryOldestMs = 7_000 };
+        Figures b = Troubled(1, 0) with { RetryOldestMs = 3_000 };
+        Assert.Equal(7_000UL, Figures.Sum("all", [a, b]).RetryOldestMs);
+        Assert.Null(Figures.Sum("all", [a, Troubled(1, 0)]).RetryOldestMs);
+        Assert.Equal(7_000UL, Figures.Sum("all", [a, Troubled(0, 0)]).RetryOldestMs);
+        Assert.Equal("7 s", English.RetryAge(7_000));
+        Assert.Equal("30 retry attempts/min", English.Rate(Xmip.Abi.Operate.Counted.RetryAttempts, 0.5));
+        Assert.Equal("1 successful retry/s", English.Rate(Xmip.Abi.Operate.Counted.RetrySuccesses, 1));
+    }
+
     private static Figures Troubled(ulong retrying, ulong failed)
     {
         return new Figures("xmip:///", 1, 1, 1, null, retrying, failed, null);

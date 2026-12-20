@@ -67,7 +67,8 @@ public sealed record Figures(
         {
             foreach (string port in index.Configured("send"))
             {
-                if (port != scope && ScopeTree.Beneath(port, scope) && index.Figures(port).Retrying > 0
+                if (port != scope && ScopeTree.Beneath(port, scope)
+                    && index.Figures(port).Retrying > 0
                     && index.Measure(port, Counted.RetryOldestMs) is null)
                 {
                     return null;
@@ -218,7 +219,8 @@ public sealed record Figures(
         {
             RetryAttempts = Total(part => part.RetryAttempts),
             RetrySuccesses = Total(part => part.RetrySuccesses),
-            RetryOldestMs = contributors.Any(part => part.Retrying > 0 && part.RetryOldestMs is null)
+            RetryOldestMs = contributors.Any(part =>
+                part.Retrying > 0 && part.RetryOldestMs is null)
                 ? null : contributors.Max(part => part.RetryOldestMs),
         };
     }

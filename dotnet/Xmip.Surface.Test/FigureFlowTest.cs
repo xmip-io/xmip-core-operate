@@ -1,3 +1,5 @@
+using Xmip.Abi.Operate;
+
 namespace Xmip.Surface.Test;
 
 /// <summary>
@@ -113,11 +115,11 @@ public sealed class FigureFlowTest
         Figures now = Troubled(9, 3);
         FigureFlow flow = FigureFlow.Between(now, Troubled(1, 1), TimeSpan.FromSeconds(4));
 
-        Assert.Equal(9UL, now.Of(Xmip.Abi.Operate.Counted.Retrying));
-        Assert.Equal(1UL, now.Of(Xmip.Abi.Operate.Counted.Journeys));
-        Assert.Null(now.Of(Xmip.Abi.Operate.Counted.Bytes));
-        Assert.Null(flow.Of(Xmip.Abi.Operate.Counted.Retrying));
-        Assert.Null(flow.Of(Xmip.Abi.Operate.Counted.Bytes));
+        Assert.Equal(9UL, now.Of(Counted.Retrying));
+        Assert.Equal(1UL, now.Of(Counted.Journeys));
+        Assert.Null(now.Of(Counted.Bytes));
+        Assert.Null(flow.Of(Counted.Retrying));
+        Assert.Null(flow.Of(Counted.Bytes));
     }
 
     [Fact]
@@ -179,7 +181,7 @@ public sealed class FigureFlowTest
         Figures now = Troubled((ulong)pending, 0);
         FigureFlow flow = FigureFlow.Between(now, Troubled(10, 0), TimeSpan.FromSeconds(1));
         Assert.Equal((ulong)pending, now.Retrying);
-        Assert.Null(flow.Of(Xmip.Abi.Operate.Counted.Retrying));
+        Assert.Null(flow.Of(Counted.Retrying));
     }
 
     [Fact]
@@ -224,24 +226,26 @@ public sealed class FigureFlowTest
     [Fact]
     public void FailureRatesKeepPublisherIdentityThroughTheRuntimeIndex()
     {
-        const string First = "xmip:///Shop/node/A";
-        const string Second = "xmip:///Shop/node/B";
+        TestCluster cluster = TestCluster.Read();
+        string first = cluster.NodeScope(0);
+        string second = cluster.NodeScope(1);
         FigureWatch watch = new();
         FigureFlow Read(int tick, ulong generation, ulong failures, bool both)
         {
             DateTimeOffset now = DateTimeOffset.UnixEpoch.AddSeconds(tick);
             List<ScopeCount> counts =
             [
-                new(First, Xmip.Abi.Operate.Counted.PublisherStartedNs, 1, now),
-                new(First, Xmip.Abi.Operate.Counted.Failed, (ulong)tick, now),
+                new(first, Counted.PublisherStartedNs, 1, now),
+                new(first, Counted.Failed, (ulong)tick, now),
             ];
             if (both)
             {
-                counts.Add(new(Second, Xmip.Abi.Operate.Counted.PublisherStartedNs, generation, now));
-                counts.Add(new(Second, Xmip.Abi.Operate.Counted.Failed, failures, now));
+                counts.Add(new(second, Counted.PublisherStartedNs, generation, now));
+                counts.Add(new(second, Counted.Failed, failures, now));
             }
 
-            return watch.SeeScope(ScopeIndex.Build([], counts, (ulong)tick, "test"), ScopeTree.Root, now);
+            ScopeIndex index = ScopeIndex.Build([], counts, (ulong)tick, "test");
+            return watch.SeeScope(index, ScopeTree.Root, now);
         }
 
         Assert.Null(Read(1, 2, 100, true).Failed);
@@ -261,8 +265,8 @@ public sealed class FigureFlowTest
         Assert.Null(Figures.Sum("all", [a, Troubled(1, 0)]).RetryOldestMs);
         Assert.Equal(7_000UL, Figures.Sum("all", [a, Troubled(0, 0)]).RetryOldestMs);
         Assert.Equal("7 s", English.RetryAge(7_000));
-        Assert.Equal("30 retry attempts/min", English.Rate(Xmip.Abi.Operate.Counted.RetryAttempts, 0.5));
-        Assert.Equal("1 successful retry/s", English.Rate(Xmip.Abi.Operate.Counted.RetrySuccesses, 1));
+        Assert.Equal("30 retry attempts/min", English.Rate(Counted.RetryAttempts, 0.5));
+        Assert.Equal("1 successful retry/s", English.Rate(Counted.RetrySuccesses, 1));
     }
 
     private static Figures Troubled(ulong retrying, ulong failed)

@@ -38,4 +38,8 @@ public sealed record AuditEntry(
     string? Message,
     string Summary,
     IReadOnlyDictionary<string, string> Scope,
-    IReadOnlyDictionary<string, string> Properties);
+    IReadOnlyDictionary<string, string> Properties)
+{
+    /// <summary>Subjects this record can be found under.</summary>
+    public IReadOnlyList<string> Categories { get; init; } = [];
+}

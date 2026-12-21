@@ -36,6 +36,9 @@ public sealed record AuditQuery
     /// set aside.</summary>
     public string? Record { get; init; }
 
+    /// <summary>One Audit subject or the cross-cutting Performance category.</summary>
+    public string? Category { get; init; }
+
     /// <summary>Information, Warning or Error.</summary>
     public string? Severity { get; init; }
 
@@ -97,6 +100,7 @@ public sealed record AuditQuery
         yield return ("host", Host);
         yield return ("program", Program);
         yield return ("record", Record);
+        yield return ("category", Category);
         yield return ("severity", Severity);
         yield return ("action", Action);
         yield return ("from", From);

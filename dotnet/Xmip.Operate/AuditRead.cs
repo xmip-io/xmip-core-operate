@@ -38,4 +38,8 @@ public sealed record AuditRead(
     IReadOnlyList<AuditChain> Chains,
     IReadOnlyList<AuditFragment> Fragments,
     IReadOnlyList<string> Columns,
-    IReadOnlyList<string> Severities);
+    IReadOnlyList<string> Severities)
+{
+    /// <summary>Category choices supplied by this Audit reader.</summary>
+    public IReadOnlyList<string> Categories { get; init; } = [];
+}

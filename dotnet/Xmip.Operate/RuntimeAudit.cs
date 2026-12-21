@@ -166,7 +166,10 @@ public sealed class RuntimeAudit
             [.. root.GetProperty("chains").EnumerateArray().Select(Chain)],
             [.. root.GetProperty("fragments").EnumerateArray().Select(Fragment)],
             Words(root, "columns"),
-            Words(root, "severities"));
+            Words(root, "severities"))
+        {
+            Categories = Categories(root),
+        };
     }
 
     private static AuditEntry Entry(JsonElement record)
@@ -186,7 +189,10 @@ public sealed class RuntimeAudit
             Text(record, "message"),
             Text(record, "summary") ?? string.Empty,
             Texts(record.GetProperty("scope")),
-            Texts(record.GetProperty("properties")));
+            Texts(record.GetProperty("properties")))
+        {
+            Categories = Categories(record),
+        };
     }
 
     private static AuditGroup Group(JsonElement group)
@@ -223,6 +229,10 @@ public sealed class RuntimeAudit
         return element.TryGetProperty(name, out JsonElement value)
             && value.ValueKind == JsonValueKind.True;
     }
+
+    // Older nodes may omit category information.
+    private static string[] Categories(JsonElement element) =>
+        element.TryGetProperty("categories", out _) ? Words(element, "categories") : [];
 
     private static string[] Words(JsonElement root, string name)
     {

@@ -43,11 +43,11 @@ value = 1
 
 [run]
 cluster = "CRE-other"
-tests = ["RoundTrip"]
+tests = ["HeavyPayload"]
 nodes = ["RX1", "TX1"]
 roles = ["RX1=receiving", "TX1=sending"]
 capabilities = ["RX1=online"]
-stress = "harsh"
+stress = "brutal"
 
 # Nothing rose over the window its roll keeps: its one link's rate is zero,
 # and every drawn thing's activity, what moved through it per second, too

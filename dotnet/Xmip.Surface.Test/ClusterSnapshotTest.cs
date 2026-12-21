@@ -23,7 +23,7 @@ public sealed partial class ClusterSnapshotTest
     private static readonly string s_line =
         $"RoundTrip · {s_cluster.Name} · nodes {s_receiver}=receiving "
         + $"{s_processor}=work-processing+sending {s_sender}=sending · Node capabilities "
-        + $"{s_receiver}=online · realistic";
+        + $"{s_receiver}=online · normal";
 
     /// <summary>The fixture's three nodes in ordinal order, the order every
     /// list of them is answered in.</summary>
@@ -76,14 +76,14 @@ public sealed partial class ClusterSnapshotTest
         Assert.False(run.Said);
         Assert.Equal(string.Empty, run.Line());
         Assert.Equal(
-            $"{s_cluster.Name} · no nodes · calm",
-            new RunHeader(s_cluster.Name, [], [], [], [], "calm").Line());
+            $"{s_cluster.Name} · no nodes · normal",
+            new RunHeader(s_cluster.Name, [], [], [], [], "normal").Line());
 
         // A publisher that says no roles leaves the names bare, and the
         // line is what it always was.
         Assert.Equal(
-            $"Filing · {s_cluster.Name} · nodes {s_receiver} · no Node capability · harsh",
-            new RunHeader(s_cluster.Name, ["Filing"], [s_receiver], [], [], "harsh").Line());
+            $"Filing · {s_cluster.Name} · nodes {s_receiver} · no Node capability · brutal",
+            new RunHeader(s_cluster.Name, ["Filing"], [s_receiver], [], [], "brutal").Line());
         Assert.Equal(NodeCapability.None, run.Capability(s_receiver));
 
         // A run that found a node on a machine of its own says which, and
@@ -91,9 +91,9 @@ public sealed partial class ClusterSnapshotTest
         Assert.Equal(
             $"Filing · {s_cluster.Name} · nodes {s_receiver} · no Node capability · "
                 + $"real {s_receiver}, "
-                + "the rest simulated · harsh",
+                + "the rest simulated · brutal",
             new RunHeader(
-                s_cluster.Name, ["Filing"], [s_receiver], [], [], "harsh", [s_receiver])
+                s_cluster.Name, ["Filing"], [s_receiver], [], [], "brutal", [s_receiver])
                 .Line());
     }
 

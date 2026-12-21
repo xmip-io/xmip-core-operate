@@ -51,7 +51,7 @@ public sealed class RuntimePublicationsTest
             cluster = "{{s_cluster.Name}}"
             nodes = ["{{s_receiver}}", "{{s_wide}}"]
             roles = ["{{s_receiver}}=receiving"]
-            stress = "harsh"
+            stress = "brutal"
 
             [topology]
             observed_unix_nanos = 5
@@ -84,7 +84,7 @@ public sealed class RuntimePublicationsTest
         Assert.NotNull(read.Run);
         Assert.Equal([s_receiver, s_wide], read.Run.Nodes);
         Assert.Empty(read.Run.Tests);
-        Assert.Equal("harsh", read.Run.Stress);
+        Assert.Equal("brutal", read.Run.Stress);
 
         Assert.NotNull(read.Topology);
         TopologyNode cluster = Assert.Single(read.Topology.Nodes);

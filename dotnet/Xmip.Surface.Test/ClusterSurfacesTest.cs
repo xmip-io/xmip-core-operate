@@ -67,7 +67,7 @@ public sealed class ClusterSurfacesTest
             record => record.Scope.StartsWith(
                 $"{ScopeTree.Root}{s_second}/", StringComparison.Ordinal));
         Assert.Equal(s_second, held.For(s_second).Run().Cluster);
-        Assert.Equal("harsh", held.For(s_second).Run().Stress);
+        Assert.Equal("brutal", held.For(s_second).Run().Stress);
     }
 
     [Fact]

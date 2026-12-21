@@ -108,7 +108,7 @@ tests = ["RoundTrip"]
 nodes = ["RX1", "WP1", "TX1"]
 roles = ["RX1=receiving", "WP1=work-processing+sending", "TX1=sending"]
 capabilities = ["RX1=online"]
-stress = "realistic"
+stress = "normal"
 
 # Each node of the cluster says the roles it declares (ADR-0052 and ADR-0056,
 # amendments 2026-11-13): where the reader stands it on the map, by role and

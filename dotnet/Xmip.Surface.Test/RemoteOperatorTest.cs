@@ -35,7 +35,7 @@ public sealed class RemoteOperatorTest
         Assert.Equal(
             $"RoundTrip · {s_cluster.Name} · nodes {receiver}=receiving "
             + $"{processor}=work-processing+sending {s_cluster.WithRole("sending")}=sending · "
-            + $"Node capabilities {receiver}=online · realistic",
+            + $"Node capabilities {receiver}=online · normal",
             remote.Run().Line());
         Assert.Equal(
             ["work-processing", "sending"], ((IOperatorSurface)remote).Capability(processor).Roles);

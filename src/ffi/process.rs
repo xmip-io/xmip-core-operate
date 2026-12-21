@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn a_process_declares_itself_and_is_listed_with_what_it_said() {
         let directory = file::temporary::Folder::new("operate-process-declared");
-        let pairs = [Str::new("stress"), Str::new("calm")];
+        let pairs = [Str::new("stress"), Str::new("normal")];
         let mut buffer = vec![0u8; 4096];
         let mut length = 0usize;
         let scope = configure::fixture::test_cluster().scope();
@@ -246,7 +246,7 @@ mod tests {
         let process = &listed["processes"][0];
         assert_eq!(process["name"], "xmip-ffi-test");
         assert_eq!(process["purpose"], "test");
-        assert_eq!(process["said"]["stress"], "calm");
+        assert_eq!(process["said"]["stress"], "normal");
         assert_eq!(process["pid"], std::process::id());
 
         let held = within.display().to_string();

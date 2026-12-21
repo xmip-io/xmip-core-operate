@@ -21,7 +21,7 @@ public sealed class RuntimeProcessesTest
                 "xmip-operate-test",
                 location,
                 "test",
-                [new("stress", "calm")],
+                [new("stress", "normal")],
                 out string? file,
                 out string? refusal),
             refusal);
@@ -36,7 +36,7 @@ public sealed class RuntimeProcessesTest
             Assert.Equal(location, standing.Location);
             Assert.Equal("test", standing.Purpose);
             Assert.Equal(Environment.ProcessId, standing.Pid);
-            Assert.Equal("calm", standing.Said["stress"]);
+            Assert.Equal("normal", standing.Said["stress"]);
         }
         finally
         {

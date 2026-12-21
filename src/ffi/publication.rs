@@ -385,7 +385,7 @@ tests = ["RoundTrip"]
 nodes = ["{first}"]
 roles = ["{first}=receiving"]
 capabilities = ["{first}=online"]
-stress = "harsh"
+stress = "brutal"
 
 [topology]
 source = "drawn"
@@ -546,7 +546,7 @@ attempts = 2
         let headed = unsafe { xmip_publication_head_v1(handle, &raw mut head) };
         assert_eq!(headed, status::OK);
         assert_eq!(text(head.node), cluster.scope());
-        assert_eq!((head.has_run, text(head.stress)), (1, "harsh".to_string()));
+        assert_eq!((head.has_run, text(head.stress)), (1, "brutal".to_string()));
         assert_eq!(
             (text(head.short_name), text(head.cluster_file)),
             ("Ab".to_string(), "c/a.xmip".to_string())

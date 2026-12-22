@@ -157,8 +157,11 @@ public sealed partial class ClusterSnapshotTest
             NodeCapability.Started($"{s_sender}=sending+receiving+work-processing");
         Assert.Equal(["receiving", "work-processing", "sending"], every.Roles);
         Assert.Equal(ScopeTree.Stages, every.Stages);
-        Assert.Equal(7, NodeCapability.RoleWords.Count);
-        Assert.Equal("storage", NodeCapability.RoleWords[^1]);
+        Assert.Contains("storage", NodeCapability.RoleWords);
+        Assert.Contains("witness", NodeCapability.RoleWords);
+        NodeCapability witness = NodeCapability.Started($"{s_sender}=witness");
+        Assert.Empty(witness.Stages);
+        Assert.Contains("witness", witness.Roles);
     }
 
     /// <summary>

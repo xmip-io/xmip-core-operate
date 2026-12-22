@@ -11,7 +11,7 @@ namespace Xmip.Surface;
 /// published saying so. Its
 /// roles are the one declaration of what it is for and which stages of the
 /// message path it serves — receiving, work-processing, sending (all three
-/// declared, one process), operational, monitoring, development, storage
+/// declared, one process), operational, monitoring, development, storage, witness
 /// (ADR-0056, amendment 2026-12-08). Nothing here is inferred from a node's name —
 /// ADR-0056 clause 1, and the owner on 2026-09-19 when a rig read a stage out
 /// of a first letter: <i>a name is not a criterion</i>.

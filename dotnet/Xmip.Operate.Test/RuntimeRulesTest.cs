@@ -179,7 +179,7 @@ public sealed class RuntimeRulesTest
         Assert.Equal(["receive", "process", "send"], Rules.StageWords);
         Assert.Equal(
             ["operational", "monitoring", "receiving", "work-processing", "sending",
-                "development", "storage"],
+                "development", "storage", "witness"],
             Rules.RoleWords);
         Assert.True(Rules.TryDeclared(
             " sending + receiving ", out IReadOnlyList<string>? two, out string? none));
@@ -193,12 +193,13 @@ public sealed class RuntimeRulesTest
         Assert.Equal(["process"], Rules.RoleStages("work-processing"));
         Assert.Empty(Rules.RoleStages("monitoring"));
         Assert.Empty(Rules.RoleStages("storage"));
+        Assert.Empty(Rules.RoleStages("witness"));
         Assert.Empty(Rules.RoleStages("process"));
 
         Assert.False(Rules.TryDeclared("Sending+relay", out _, out string? refusal));
         Assert.Equal(
             "REFUSED: no role is called Sending, relay; a node declares operational, " +
-            "monitoring, receiving, work-processing, sending, development, storage, or " +
+            "monitoring, receiving, work-processing, sending, development, storage, witness, or " +
             "nothing at all.",
             refusal);
 
@@ -230,7 +231,7 @@ public sealed class RuntimeRulesTest
 
         Assert.Equal(
             ["operational", "monitoring", "receiving", "work-processing", "sending",
-                "development", "storage"],
+                "development", "storage", "witness"],
             every.Select(line => line[..line.IndexOf(':', StringComparison.Ordinal)]));
         Assert.StartsWith("REFUSED: no role is called relay", Rules.Purpose("relay"),
             StringComparison.Ordinal);

@@ -15,6 +15,22 @@ use abi::ffi::Str;
 use crate::design;
 use crate::ffi::text::answer;
 
+/// Stage Integration changes in memory using the common design contract.
+///
+/// # Safety
+/// As [\`xmip_cluster_views_v1\`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_integration_v1(
+    input: Str<'_>,
+    argument: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: the caller upholds the same buffer contract as the other design exports.
+    unsafe { answer(input, argument, out, cap, out_len, design::integration::transfer) }
+}
+
 #[derive(serde::Deserialize)]
 struct TopologyArgument {
     file: String,
@@ -168,6 +184,7 @@ mod tests {
     fn every_export_has_the_shape_the_binding_declares() {
         // A signature that drifted from xmip-core-abi's fails to compile here,
         // and the language server calls through that same declaration.
+        let _: abi::operate::design::DesignFn = xmip_integration_v1;
         let _: abi::operate::design::DesignFn = xmip_cluster_views_v1;
         let _: abi::operate::design::DesignFn = xmip_filter_structure_v1;
         let _: abi::operate::design::DesignFn = xmip_filter_text_v1;

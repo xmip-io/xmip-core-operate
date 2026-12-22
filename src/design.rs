@@ -21,6 +21,7 @@ mod element;
 pub mod field;
 pub mod filter;
 pub mod identity;
+pub mod integration;
 pub mod keys;
 mod kinds;
 pub mod offered;

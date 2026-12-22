@@ -61,6 +61,9 @@ public sealed partial class RuntimeRules
         Publications = new PublicationReader();
         Audit = new RuntimeAudit();
         Design = Node(library, RuntimeDesign.Entrypoints) ? new RuntimeDesign() : null;
+        Integration = Node(library, RuntimeIntegration.Entrypoints)
+            ? new RuntimeIntegration()
+            : null;
         Events = Node(library, RuntimeEvents.Entrypoints) ? new RuntimeEvents() : null;
         Catalogue = Node(library, RuntimeCatalogue.Entrypoints) ? new RuntimeCatalogue() : null;
         Processes = Node(library, RuntimeProcesses.Entrypoints) ? new RuntimeProcesses() : null;

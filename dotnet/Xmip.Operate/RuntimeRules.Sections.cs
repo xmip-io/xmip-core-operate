@@ -28,6 +28,9 @@ public sealed partial class RuntimeRules
     /// 2026-10-05).</summary>
     public RuntimeDesign? Design { get; }
 
+    /// <summary>Integration package operations when the library exports them.</summary>
+    public RuntimeIntegration? Integration { get; }
+
     /// <summary>Section 11: Events, subscribed from .NET and published into
     /// this process (ADR-0065).</summary>
     public RuntimeEvents? Events { get; }

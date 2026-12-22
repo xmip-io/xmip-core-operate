@@ -62,7 +62,11 @@ public sealed record CommunicationLink(
     ulong? PayloadBytes = null,
     double? PayloadRate = null,
     bool CountsStreams = false,
-    bool HasStreamRate = false);
+    bool HasStreamRate = false)
+{
+    /// <summary>Storage ownership requests and renewals, counted separately.</summary>
+    public bool IsWitnessExchange => Protocol == "Xmip Witness";
+}
 
 /// <summary>Where one drawn thing stands on the map, as the runtime lays it
 /// out (<c>observe::topology::layout</c>, <c>xmip_publication_layout_v1</c>):

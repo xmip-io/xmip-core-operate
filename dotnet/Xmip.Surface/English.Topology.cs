@@ -131,6 +131,7 @@ public static partial class English
 
         return link.Origin == TopologyOrigin.Configured && link.Volume == 0
             ? "configured · no traffic observed"
+            : link.IsWitnessExchange ? $"{Figure(link.Volume)} witness requests · {LinkRate(link)}"
             : link.CountsStreams ? $"{Figure(link.Volume)} Streams · {LinkRate(link)}"
             : $"{Figure(link.Volume)} · {Rate(link.Rate)}";
     }

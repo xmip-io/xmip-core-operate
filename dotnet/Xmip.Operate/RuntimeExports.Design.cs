@@ -16,6 +16,12 @@ internal static partial class RuntimeExports
     internal delegate XmipStatus TextAnswer(
         string input, string argument, Span<byte> answer, nuint capacity, out nuint length);
 
+    [LibraryImport(Library, EntryPoint = OperateAbi.IntegrationEntrypoint,
+        StringMarshalling = StringMarshalling.Custom,
+        StringMarshallingCustomType = typeof(XmipStrMarshaller))]
+    internal static safe partial XmipStatus Integration(
+        string cluster, string argument, Span<byte> answer, nuint capacity, out nuint length);
+
     [LibraryImport(Library, EntryPoint = OperateAbi.ClusterViewsEntrypoint,
         StringMarshalling = StringMarshalling.Custom,
         StringMarshallingCustomType = typeof(XmipStrMarshaller))]

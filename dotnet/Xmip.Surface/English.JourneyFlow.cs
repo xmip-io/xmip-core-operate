@@ -9,6 +9,12 @@ public static partial class English
     public static string LinkRate(CommunicationLink link)
     {
         ArgumentNullException.ThrowIfNull(link);
+        if (link.IsWitnessExchange)
+        {
+            return link.Rate > 0
+                ? Rate(link.Rate).Replace("/", " req/", StringComparison.Ordinal)
+                : "–";
+        }
         bool available = link.CountsStreams ? link.HasStreamRate
             : link.CountsJourneys && link.HasJourneyRate;
         string suffix = link.CountsStreams ? "S/" : "J/";
@@ -19,6 +25,11 @@ public static partial class English
     public static string LinkTooltip(CommunicationLink link)
     {
         ArgumentNullException.ThrowIfNull(link);
+        if (link.IsWitnessExchange)
+        {
+            return $"Witness requests and renewals answered: {Figure(link.Volume)}\n"
+                + $"Rate: {LinkRate(link)}";
+        }
         string unit = link.CountsStreams ? "Streams" : "Journeys";
         string measured = LinkRate(link);
         string rate = !link.CountsStreams && !link.CountsJourneys

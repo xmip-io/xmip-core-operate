@@ -189,7 +189,10 @@ public static class ReportCatalog
                 row.Name ?? string.Empty, row.Detail ?? string.Empty,
                 row.State ?? string.Empty))),
             root?.Full is { } one ? Full(one) : null,
-            answer);
+            answer)
+        {
+            Comparison = root?.Comparison
+        };
     }
 
     private static ReportEntry Entry(ReportAnswer entry, IReadOnlyList<ReportKindWords> kinds)
@@ -303,7 +306,8 @@ public static class ReportCatalog
         long? TookMs,
         CountAnswer[]? Tally,
         RowAnswer[]? Rows,
-        FullAnswer? Full);
+        FullAnswer? Full,
+        ReportComparison? Comparison);
 
     internal sealed record CountAnswer(string? State, long? Count);
 

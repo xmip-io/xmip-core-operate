@@ -42,4 +42,8 @@ public sealed record ReportProbed(
     IReadOnlyList<ReportCount> Tally,
     IReadOnlyList<ReportRow> Rows,
     ReportFull? Full,
-    string Json);
+    string Json)
+{
+    /// <summary>Present when the report provides an integration dependency graph.</summary>
+    public ReportComparison? Comparison { get; init; }
+}

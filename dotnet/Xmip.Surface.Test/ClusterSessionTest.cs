@@ -8,6 +8,41 @@ public sealed class ClusterSessionTest
     private static readonly string s_text = s_fixture.ReceivingFile("Loaded");
 
     [Fact]
+    public void TabChangesCanBeUndoneAndRedoneWithoutRevertingTheSourceFile()
+    {
+        using ClusterSurfaces session = Sources();
+        string original = session.Showing(null);
+        session.LoadConfiguration(s_text, "Another.xmip", selected: original);
+        session.Close("Loaded");
+        Assert.Equal("Loaded", session.Undo(original));
+        Assert.Equal(original, session.Undo("Loaded"));
+        Assert.False(session.CanUndo);
+        Assert.Equal("Loaded", session.Redo(original));
+        Assert.Equal(original, session.Redo("Loaded"));
+        Assert.False(session.CanRedo);
+        session.Undo(original);
+        session.Close(original, "Loaded");
+        Assert.False(session.CanRedo);
+        Assert.Equal(["Loaded"], session.Clusters);
+    }
+
+    [Fact]
+    public void TheFirstLoadedFileBecomesTheDefaultOverAnUnnamedStartupSource()
+    {
+        using TestFolder folder = new("cluster-session");
+#pragma warning disable CA2000 // The set owns its snapshot.
+        using ClusterSurfaces session = ClusterSurfaces.Over(
+            new SnapshotOperator(folder.Inside("missing.xmip")));
+#pragma warning restore CA2000
+        session.LoadConfiguration(s_text, "Example.xmip");
+        Assert.Equal(["Loaded"], session.Clusters);
+        Assert.Equal("Loaded", session.Showing(null));
+        Assert.Equal(s_text, session.ConfigurationText(null));
+        session.Close("Loaded");
+        Assert.Empty(session.Showing(null));
+    }
+
+    [Fact]
     public void LoadCloseReopenAndCloseLastPreserveTheSourceAndOtherSessions()
     {
         using TestFolder folder = new("cluster-session");

@@ -22,7 +22,8 @@ public sealed partial class ClusterSurfaces
     }
 
     /// <summary>Load a configuration locally, without starting or connecting nodes.</summary>
-    public string LoadConfiguration(string text, string filename, string? path = null)
+    public string LoadConfiguration(string text, string filename, string? path = null,
+        string? selected = null)
     {
         if (!ConfigurationViews.TryRead(text, out ConfigurationViews views, out string refusal))
         {
@@ -36,14 +37,18 @@ public sealed partial class ClusterSurfaces
                 nameof(text));
         }
 
-        string file = path is null ? filename : Path.GetFullPath(path);
+        string file = path is null ? Path.GetFileName(filename) : Path.GetFullPath(path);
         lock (_naming)
         {
+            Tabs before = Capture(selected);
             int configured = Array.IndexOf(Named(), views.Cluster);
             if (configured >= 0 && _configurationFiles.Length == _surfaces.Length
                 && SameFile(_configurationFiles[configured], file))
             {
-                _closedSources.Remove(_surfaces[configured]);
+                if (_closedSources.Remove(_surfaces[configured]))
+                {
+                    Remember(before);
+                }
             }
             else
             {
@@ -56,8 +61,18 @@ public sealed partial class ClusterSurfaces
                         nameof(text));
                 }
 
-                _loaded.RemoveAll(entry => entry.Name == views.Cluster);
-                _loaded.Add(new(views.Cluster, new ConfigurationOperator(views, file, text), file));
+                Selection next = new(views.Cluster,
+                    new ConfigurationOperator(views, file, text), file);
+                int index = _loaded.FindIndex(entry => entry.Name == views.Cluster);
+                if (index < 0)
+                {
+                    _loaded.Add(next);
+                    Remember(before);
+                }
+                else
+                {
+                    _loaded[index] = next;
+                }
             }
         }
 
@@ -66,10 +81,16 @@ public sealed partial class ClusterSurfaces
     }
 
     /// <summary>Close a local view; its source file and running nodes are untouched.</summary>
-    public void Close(string cluster)
+    public void Close(string cluster, string? selected = null)
     {
         lock (_naming)
         {
+            if (!Holds(cluster))
+            {
+                return;
+            }
+
+            Remember(Capture(selected ?? cluster));
             foreach (Selection entry in Available().Where(entry => entry.Name == cluster))
             {
                 if (_surfaces.Contains(entry.Surface))
@@ -100,6 +121,12 @@ public sealed partial class ClusterSurfaces
             List<Selection> entries = [];
             for (int at = 0; at < _surfaces.Length; at++)
             {
+                // An unnamed startup source must never displace a loaded file.
+                if (_loaded.Count > 0 && names[at].Length == 0)
+                {
+                    continue;
+                }
+
                 if (!_closedSources.Contains(_surfaces[at]))
                 {
                     entries.Add(new(names[at], _surfaces[at],

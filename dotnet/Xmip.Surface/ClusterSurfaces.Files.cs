@@ -2,6 +2,52 @@ namespace Xmip.Surface;
 
 public sealed partial class ClusterSurfaces
 {
+    /// <summary>Follow an editor save without reopening a closed file or replacing
+    /// a connected publisher. Keep the last valid design through partial writes.</summary>
+    public void RefreshConfiguration(string cluster, string path)
+    {
+        Selection current = Selected(cluster);
+        if (current.Name != cluster || !SameFile(current.File, path)
+            || !Path.IsPathFullyQualified(path))
+        {
+            return;
+        }
+
+        if (current.Surface is ConfigurationOperator previous)
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(path);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            if (previous.Text == text
+                || !ConfigurationViews.TryRead(text, out ConfigurationViews views, out _)
+                || !views.IsCluster || views.Cluster.Length == 0)
+            {
+                return;
+            }
+
+            lock (_naming)
+            {
+                int index = _loaded.IndexOf(current);
+                if (index < 0 || (views.Cluster != cluster && Holds(views.Cluster)))
+                {
+                    return;
+                }
+
+                _loaded[index] = new(views.Cluster, new ConfigurationOperator(views, path, text),
+                    path);
+            }
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>The host's explicit source association, independent of published health.</summary>
     public string ConfigurationFile(string? cluster) =>
         Selected(cluster).File;

@@ -111,6 +111,9 @@ pub struct Entry {
     pub name: String,
     /// Whose it is: `cluster`, a node's name, `binding <A>`, `<A>`.
     pub scope: String,
+    /// Location names in delivery order, independent of the target environment's bindings.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub delivery_order: Vec<String>,
     /// Its values, a sub-table's by their dotted path.
     pub fields: Vec<Field>,
     /// Central identities, including direction and secret references, never secret values.
@@ -312,7 +315,11 @@ fn listed(list: &str, containers: &[Container<'_>]) -> (Vec<Entry>, Vec<Place>) 
         let section = beneath(&container.section, &[list]);
         for (name, own) in named(container.table, list) {
             let path = beneath(&section, &[&name]);
-            entries.push(entry(path, &name, &container.scope, own));
+            let mut item = entry(path, &name, &container.scope, own);
+            if container.holder == Holder::Application && list == "send_ports" {
+                item.delivery_order = delivery_order(own);
+            }
+            entries.push(item);
         }
         places.push(Place {
             section,
@@ -320,6 +327,24 @@ fn listed(list: &str, containers: &[Container<'_>]) -> (Vec<Entry>, Vec<Place>) 
         });
     }
     (entries, places)
+}
+
+// A partially written Port can still list its Locations. Never infer a
+// binding from a matching display name in another scope.
+fn delivery_order(table: &Table) -> Vec<String> {
+    if let Some(locations) = table.get("send_locations").and_then(Value::as_array)
+        && !locations.is_empty()
+    {
+        return locations
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+    }
+    Value::Table(table.clone())
+        .try_into::<configure::DesignedSendPort>()
+        .map(|port| port.leaves_by().to_vec())
+        .unwrap_or_default()
 }
 
 type Answer = (Option<&'static str>, Vec<Entry>, Vec<Place>);
@@ -373,6 +398,7 @@ fn entry(section: Vec<String>, name: &str, scope: &str, own: &Table) -> Entry {
             .cloned()
             .and_then(|value| value.try_into::<Vec<configure::PartyIdentity>>().ok())
             .unwrap_or_default(),
+        delivery_order: Vec::new(),
         fields: fields(own),
         offered: Vec::new(),
         routes: None,
@@ -384,6 +410,29 @@ fn entry(section: Vec<String>, name: &str, scope: &str, own: &Table) -> Entry {
 pub(crate) mod tests {
     use super::*;
     use configure::fixture::test_cluster;
+
+    #[test]
+    fn only_designed_send_ports_show_their_delivery_order() {
+        let source = r#"
+[[xmip_applications]]
+name = 'Shipping'
+[[xmip_applications.send_ports]]
+name = 'Dispatch'
+send_locations = ['First', 'Second']
+[[xmip_applications.send_ports]]
+name = 'Billing'
+[[applications]]
+name = 'Shipping'
+[[applications.send_ports]]
+name = 'Dispatch'
+"#;
+        let views = Views::of(source).expect("design");
+        let ports = &view(&views, "send-port").entries;
+        assert_eq!(ports.len(), 3);
+        assert!(ports[0].delivery_order.is_empty());
+        assert_eq!(ports[1].delivery_order, ["First", "Second"]);
+        assert_eq!(ports[2].delivery_order, ["Billing"]);
+    }
 
     /// A cluster's file written from the test cluster's names, and its
     /// first two nodes: a shared Receive Location, the first node's own

@@ -15,6 +15,7 @@
 //!   it binds names one the Application declares, and the `node` that takes
 //!   it;
 //! - a node's own `[service] node_name` names the node;
+//! - a Send Port or Send Port Group names its outgoing Party;
 //! - a Receive Location's `accept.party` names Parties of `[[parties]]`;
 //! - a call to a compiled unit names its module and unit, and a Port's or
 //!   Location's `prepare`, `transform`, `promote` and `demote` the calls of
@@ -72,8 +73,26 @@ pub fn references(cluster: &str) -> Result<Vec<Reference>, Refusal> {
         .parse()
         .map_err(|error| Refusal::Malformed(format!("{}: {error}", configure::PARSE_FAILED)))?;
     let mut found = Vec::new();
+    let parties: Vec<_> = named(Some(&table), "parties")
+        .map(|(name, _)| name)
+        .collect();
     for (application, own) in named(Some(&table), SECTIONS) {
         designed(&application, own, &mut found);
+        for list in ["send_ports", "send_port_groups"] {
+            for (name, entry) in named(Some(own), list) {
+                if let Some(party) = entry.get("party").and_then(Value::as_str) {
+                    found.push(slot(
+                        path(&[SECTIONS, &application, list, &name]),
+                        &["party"],
+                        None,
+                        Some(party),
+                        "Party",
+                        &["parties"],
+                        &parties,
+                    ));
+                }
+            }
+        }
     }
 
     let nodes: Vec<(String, &Table)> = table
@@ -363,6 +382,32 @@ mod tests {
             .iter()
             .find(|reference| reference.holder == holder && reference.key == key)
             .unwrap_or_else(|| panic!("no {key:?} in {holder:?}"))
+    }
+
+    #[test]
+    fn outgoing_parties_resolve_only_when_declared() {
+        let found = references(
+            r#"
+[[parties]]
+name = 'Partner'
+[[xmip_applications]]
+name = 'Orders'
+[[xmip_applications.send_ports]]
+name = 'Dispatch'
+party = 'Partner'
+[[xmip_applications.send_port_groups]]
+name = 'Billing'
+party = 'Other'
+"#,
+        )
+        .expect("design");
+        let port = ["xmip_applications", "Orders", "send_ports", "Dispatch"];
+        let group = ["xmip_applications", "Orders", "send_port_groups", "Billing"];
+        assert_eq!(
+            at(&found, &port, &["party"]).target,
+            Some(path(&["parties", "Partner"]))
+        );
+        assert!(at(&found, &group, &["party"]).target.is_none());
     }
 
     #[test]

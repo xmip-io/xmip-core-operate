@@ -16,6 +16,7 @@
 //! and slicing, is `xmip-core-configure`'s, and nothing here restates it
 //! (ADR-0064, amendment 2026-11-16).
 
+mod draft;
 pub mod edit;
 mod element;
 pub mod field;
@@ -170,6 +171,9 @@ pub fn filter_text(structure: &str) -> Result<String, Refusal> {
 /// # Errors
 /// When the JSON is not an edit, or configure refuses it.
 pub fn edit(cluster: &str, edit: &str) -> Result<String, Refusal> {
+    if let Ok(draft::Design { design }) = serde_json::from_str(edit) {
+        return view_edit::design(cluster, &design);
+    }
     let edit: ClusterEdit = serde_json::from_str(edit)
         .map_err(|error| Refusal::Malformed(format!("not an edit: {error}")))?;
     apply(cluster, &edit)

@@ -86,6 +86,8 @@ pub const CLUSTER_TABLES: [&str; 9] = [
 /// One artifact kind and the entries the file holds of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct View {
+    /// Can an author start a new section with this artifact?
+    pub starts_section: bool,
     /// Named declarations available even when no entry exists yet.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub declarations: Vec<(&'static str, crate::design::view_edit::ClusterEdit)>,
@@ -196,6 +198,7 @@ fn view(
         Reads::Routes => routes(containers),
     };
     View {
+        starts_section: super::draft::list(reads).is_some(),
         declarations: match reads {
             Reads::Nodes => vec![(
                 "Declare a node",

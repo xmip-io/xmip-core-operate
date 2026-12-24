@@ -10,6 +10,9 @@ use crate::Refusal;
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
     List,
+    Preprocess {
+        values: String,
+    },
     Export {
         name: String,
     },
@@ -32,6 +35,7 @@ pub fn transfer(cluster: &str, argument: &str) -> Result<String, Refusal> {
     let request = serde_json::from_str(argument)
         .map_err(|_| Refusal::Invalid("Invalid Integration request".into()))?;
     match request {
+        Request::Preprocess { values } => package::preprocess(cluster, &values),
         Request::List => {
             let designs = configure::applications(cluster).map_err(Refusal::Invalid)?;
             return super::json(&designs.iter().map(|one| &one.name).collect::<Vec<_>>());

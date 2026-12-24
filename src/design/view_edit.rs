@@ -29,6 +29,12 @@ use configure::section::{ApplicationSection, SECTIONS};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ClusterEdit {
+    /// Create a design section and its first artifact as one undoable edit.
+    StartSection {
+        owner: String,
+        kind: String,
+        name: String,
+    },
     /// A central Party identity, edited as typed data by every surface.
     PartyIdentity(crate::design::identity::Edit),
     /// Write `value`, TOML, at `key` in the table at `section`; a table
@@ -111,12 +117,22 @@ pub struct Given {
 /// adds what is, a value is not TOML, or the result would not read where
 /// the file did.
 pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, Refusal> {
+    let edited = design(source, edit)?;
+    still_reads(source, &edited)?;
+    Ok(edited)
+}
+
+/// An editor may save an unresolved artifact. Publication validates the result.
+pub(super) fn design(source: &str, edit: &ClusterEdit) -> Result<String, Refusal> {
     let mut text = source
         .parse::<DocumentMut>()
         .map_err(|error| Refusal::Malformed(format!("{}: {error}", configure::PARSE_FAILED)))?;
     let root = text.as_table_mut();
 
     match edit {
+        ClusterEdit::StartSection { owner, kind, name } => {
+            super::draft::start(root, owner, kind, name)?;
+        }
         ClusterEdit::PartyIdentity(edit) => crate::design::identity::apply(root, edit)?,
         ClusterEdit::Set {
             section,
@@ -204,9 +220,7 @@ pub fn apply(source: &str, edit: &ClusterEdit) -> Result<String, Refusal> {
         }
     }
 
-    let edited = text.to_string();
-    still_reads(source, &edited)?;
-    Ok(edited)
+    Ok(text.to_string())
 }
 
 /// The table at `section`: a key steps into a table, and into a list of

@@ -101,6 +101,27 @@ public sealed class MessageSurfaceTest : IDisposable
     }
 
     [Fact]
+    public void ProtectedReadsRequireTheProvenOperatorBeforeReachingTheSurface()
+    {
+        ProgramAudit audit = new("Xmip.Surface.Test", Audit);
+        using SnapshotOperator inner = Over();
+        using RoleContext observer = new(Role.Observer, RoleAssignment.ProcessCaller());
+        using RoleContext missing = new(Role.Operator, null);
+        using RoleContext other = new(Role.Operator, RoleAssignment.ProcessCaller());
+
+        foreach (RoleContext context in new[] { observer, missing })
+        {
+            GatedOperator gate = new(inner, context, audit);
+            Assert.False(gate.TrySecrets("node", other.Caller, out IReadOnlyList<SecretRecord>? secrets, out string? denied));
+            Assert.Null(secrets);
+            Assert.StartsWith("REFUSED. ", denied, StringComparison.Ordinal);
+            Assert.False(gate.TryAudit(new AuditQuery(), other.Caller, out AuditRead? records, out denied));
+            Assert.Null(records);
+            Assert.StartsWith("REFUSED. ", denied, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void TheGateRefusesAnObserverAndAnUnprovenCallerAndTakesAnOperatorAsProven()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);

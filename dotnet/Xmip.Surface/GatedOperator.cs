@@ -253,6 +253,13 @@ public sealed class GatedOperator(
         [NotNullWhen(true)] out IReadOnlyList<SecretRecord>? secrets,
         [NotNullWhen(false)] out string? refusal)
     {
+        if (!Admits("list secrets", node, out _, out string refused))
+        {
+            secrets = null;
+            refusal = refused;
+            return false;
+        }
+
         return inner.TrySecrets(node, Holding, out secrets, out refusal);
     }
 
@@ -262,6 +269,15 @@ public sealed class GatedOperator(
         [NotNullWhen(true)] out AuditRead? read,
         [NotNullWhen(false)] out string? refusal)
     {
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (!Admits("read audit", query.Location ?? query.Pattern ?? "cluster", out _, out string refused))
+        {
+            read = null;
+            refusal = refused;
+            return false;
+        }
+
         return inner.TryAudit(query, Holding, out read, out refusal);
     }
 

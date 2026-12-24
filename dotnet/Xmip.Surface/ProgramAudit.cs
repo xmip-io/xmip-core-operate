@@ -56,7 +56,7 @@ public sealed class ProgramAudit(
     /// runtime's library by itself and is handed over here (2026-12-03: on
     /// the test computer the module's audit tests found nothing written).
     /// </summary>
-    private string? Where =>
+    internal string? Where =>
         Directory ?? (Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } named
             ? named
             : null);

@@ -86,7 +86,7 @@ public static class ReportCatalog
 
         string arguments = JsonText.Document(writer =>
         {
-            writer.WriteString("directory", audit.Directory ?? string.Empty);
+            writer.WriteString("directory", audit.Where ?? string.Empty);
 
             if (report is not null)
             {
@@ -136,7 +136,7 @@ public static class ReportCatalog
             writer.WriteString("report", probe.Report);
             writer.WriteString("configuration", probe.Configuration);
             writer.WriteString("program", audit.Program);
-            writer.WriteString("directory", audit.Directory ?? string.Empty);
+            writer.WriteString("directory", audit.Where ?? string.Empty);
             Given(writer, "parameter", probe.Parameter);
             Given(writer, "row", probe.Row);
             Given(writer, "node", probe.Node);

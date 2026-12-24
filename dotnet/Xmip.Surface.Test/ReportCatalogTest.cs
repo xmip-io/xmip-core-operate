@@ -18,7 +18,7 @@ public sealed class ReportCatalogTest : IDisposable
 
     // A publication, as a surface holds one: the fixture a snapshot reads.
     private static readonly string s_published =
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixture", "snapshot.xmip"));
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixture", "cluster.xmip"));
 
     private readonly TestFolder _directory = new("surface-report");
 
@@ -174,7 +174,7 @@ public sealed class ReportCatalogTest : IDisposable
     {
         ReportEntry quest = ReportCatalog.List(Audit).Entries.First(entry => entry is
         {
-            Kind: ReportKind.Quest, Available: true, Parameter: null,
+            Kind: ReportKind.Quest, Available: true, Parameter: null, Row: "crossing",
         });
         ReportProbe probe = new(quest.Name, s_cluster.Path)
         {

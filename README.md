@@ -664,8 +664,9 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   that is none in its own sentence. `Open` opens the Report on the
   configuration a `ReportProbe` names — a node's, or a cluster's
   `cluster.xmip` with its node, and the publication a surface holds as its
-  TOML (`Publication`), which the Permission, Firewall & Proxy Report counts each crossing's
-  attempts from and every other Report ignores; a surface hands its own
+  TOML (`Publication`). The publication supplies crossing counts, Dependency
+  evidence and node measurements for Capacity and Throughput and latency.
+  A surface hands its own
   through `IOperatorSurface.Published`, section 28.2's
   `xmip_surface_published_v1`, written when asked and never on a tick —
   reading it or probing it, the opening audited under the surface's

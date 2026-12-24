@@ -35,6 +35,8 @@ pub enum ClusterEdit {
         kind: String,
         name: String,
     },
+    /// Attach a Location to a designed Port, leaving environment binding for later.
+    PortLocation { port: Vec<String>, name: String },
     /// A central Party identity, edited as typed data by every surface.
     PartyIdentity(crate::design::identity::Edit),
     /// Write `value`, TOML, at `key` in the table at `section`; a table
@@ -133,6 +135,7 @@ pub(super) fn design(source: &str, edit: &ClusterEdit) -> Result<String, Refusal
         ClusterEdit::StartSection { owner, kind, name } => {
             super::draft::start(root, owner, kind, name)?;
         }
+        ClusterEdit::PortLocation { port, name } => super::draft::location(root, port, name)?,
         ClusterEdit::PartyIdentity(edit) => crate::design::identity::apply(root, edit)?,
         ClusterEdit::Set {
             section,

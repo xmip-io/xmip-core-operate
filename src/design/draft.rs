@@ -32,11 +32,78 @@ pub(super) fn start(root: &mut Table, owner: &str, kind: &str, name: &str) -> Re
     Ok(())
 }
 
+/// Receive Locations point to their Port. A Send Port orders its named
+/// Locations. Neither gesture supplies an address, node or credential.
+pub(super) fn location(root: &mut Table, port: &[String], name: &str) -> Result<(), Refusal> {
+    let [section, owner, list, parent] = port else {
+        return Err("select a designed Port".into());
+    };
+    if section != SECTIONS || name.trim().is_empty() {
+        return Err("a designed Port and Location name are required".into());
+    }
+    let table = super::view_edit::walk(root, port, false)?;
+    match list.as_str() {
+        "receive_ports" => {
+            let at = [section.clone(), owner.clone(), "receive_locations".into()];
+            add_entry(root, &at, name)?["receive_port"] = toml_edit::value(parent.as_str());
+        }
+        "send_ports" => {
+            let locations = table
+                .entry("send_locations")
+                .or_insert_with(|| toml_edit::value(toml_edit::Array::new()))
+                .as_array_mut()
+                .ok_or("send_locations must be a list")?;
+            if locations.iter().any(|item| item.as_str() == Some(name)) {
+                return Err("that Send Location is already in the delivery order".into());
+            }
+            locations.push(name);
+        }
+        _ => return Err("select a Receive or Send Port".into()),
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
 
     use crate::design::{edit, views::Views};
     use serde_json::json;
+
+    #[test]
+    fn port_drops_keep_the_owner_and_delivery_order() {
+        let source = r#"
+[[xmip_applications]]
+name = 'Orders'
+[[xmip_applications.receive_ports]]
+name = 'In'
+[[xmip_applications.send_ports]]
+name = 'Out'
+send_locations = ['First'] # keep
+"#;
+        let attach = |list, parent, name| {
+            json!({"design":{"port-location":{
+                "port":["xmip_applications","Orders",list,parent],"name":name
+            }}})
+            .to_string()
+        };
+        let receive = attach("receive_ports", "In", "External");
+        let send = attach("send_ports", "Out", "Second");
+        let one = edit(source, &receive).expect("receive");
+        let two = edit(&one, &send).expect("send");
+        let doc = two.parse::<toml_edit::DocumentMut>().expect("valid TOML");
+        let owner = &doc["xmip_applications"][0];
+        assert_eq!(
+            owner["receive_locations"][0]["receive_port"].as_str(),
+            Some("In")
+        );
+        let order = &owner["send_ports"][0]["send_locations"];
+        assert_eq!(order[0].as_str(), Some("First"));
+        assert_eq!(order[1].as_str(), Some("Second"));
+        assert!(two.contains("# keep"));
+        assert!(edit(&two, &send).is_err());
+        assert!(edit(&two, &receive).is_err());
+        assert!(edit(source, &attach("send_ports", "Missing", "X")).is_err());
+    }
 
     #[test]
     fn start_with_an_artifact_and_reopen_ordinary_toml() {

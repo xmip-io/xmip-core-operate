@@ -160,8 +160,13 @@ public sealed partial class ClusterSurfaces
     private Selection Selected(string? cluster)
     {
         Selection[] entries = Available();
-        return entries.FirstOrDefault(entry => entry.Name == cluster)
-            ?? entries.FirstOrDefault() ?? new(string.Empty, _empty, string.Empty);
+        // A named request must never move to a different cluster after revocation.
+        Selection? match = entries.FirstOrDefault(entry => entry.Name == cluster);
+        if (_viewer is null || string.IsNullOrEmpty(cluster))
+        {
+            match ??= entries.FirstOrDefault();
+        }
+        return match ?? new(string.Empty, _empty, string.Empty);
     }
 
     private static bool SameFile(string first, string second) => string.Equals(first, second,

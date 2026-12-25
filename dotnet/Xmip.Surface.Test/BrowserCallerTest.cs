@@ -91,6 +91,27 @@ public sealed class BrowserCallerTest : IDisposable
     }
 
     [Fact]
+    public void InstalledHostCannotBeTurnedIntoATesterByTheGuiDocument()
+    {
+        const string Mode = "XMIP_INSTALLATION_MODE";
+        string? previous = Environment.GetEnvironmentVariable(Mode);
+        try
+        {
+            Environment.SetEnvironmentVariable(Mode, "Installed");
+            RoleAssignment roles = RoleAssignment.From(Configured(
+                (RoleAssignment.ModeKey, "Test"),
+                (RoleAssignment.DirectoryKey, TesterDirectory.Kind),
+                (RoleAssignment.ConfigurationKey, "Administrator")));
+            using RoleContext context = roles.For(RoleAssignment.ProcessCaller());
+            Assert.Equal(Role.None, context.Role);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(Mode, previous);
+        }
+    }
+
+    [Fact]
     public void AnUnstatedRoleGrantsNothingAndTheTesterDirectoryAllowsTheTesterAlone()
     {
         RoleAssignment unstated = RoleAssignment.From(Configured());

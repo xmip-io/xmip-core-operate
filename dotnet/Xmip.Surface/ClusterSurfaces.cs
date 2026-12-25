@@ -200,10 +200,8 @@ public sealed partial class ClusterSurfaces : IDisposable
     }
 
     /// <summary>
-    /// The surface for one cluster: that one where it is held, else the
-    /// first — a face that asked for a cluster this set does not hold sees
-    /// the first rather than an error page, and <see cref="Showing"/> says
-    /// which it got.
+    /// A viewer asking for a specific cluster gets an empty surface when
+    /// it is unavailable. An unnamed request selects the first visible cluster.
     /// </summary>
     public IOperatorSurface For(string? cluster)
     {
@@ -211,9 +209,8 @@ public sealed partial class ClusterSurfaces : IDisposable
     }
 
     /// <summary>
-    /// Which cluster a face is on, having asked for this one: the name where
-    /// it is held, the first otherwise. The name a chooser marks and a link
-    /// carries — <see cref="For"/> answers with the same surface.
+    /// The selected name, empty where a viewer lost access to the named cluster.
+    /// <see cref="For"/> answers with the same selection.
     /// </summary>
     public string Showing(string? cluster)
     {

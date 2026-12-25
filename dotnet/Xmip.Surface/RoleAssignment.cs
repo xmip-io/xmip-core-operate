@@ -26,6 +26,7 @@ public sealed class RoleAssignment(Role? stated, IDirectory? directory, bool ins
         ArgumentNullException.ThrowIfNull(configuration);
         if (configuration[ModeKey] is not ("Development" or "Test")
             || configuration[DirectoryKey] != TesterDirectory.Kind
+            || Environment.GetEnvironmentVariable("XMIP_INSTALLATION_MODE") == "Installed"
             || Environment.GetEnvironmentVariable("XMIP_DIRECTORY_ID") is not null
             || Environment.GetEnvironmentVariable("XMIP_DIRECTORY_SNAPSHOT") is not null)
         {

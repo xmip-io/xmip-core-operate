@@ -41,6 +41,19 @@ public sealed class ClusterListTest
     }
 
     [Fact]
+    public void AViewerNeverFallsBackToAnotherClusterForAnExplicitTarget()
+    {
+        using SnapshotOperator source = new(Fixture("cluster.xmip"));
+        using ClusterSurfaces host = ClusterSurfaces.Over(source);
+        using RoleContext viewer = new(Role.Developer, RoleAssignment.ProcessCaller());
+        using ClusterSurfaces session = host.Session().ForViewer(viewer);
+        Assert.NotEmpty(session.First.Published());
+        Assert.Empty(session.For("unavailable").Published());
+        Assert.Empty(session.Showing("unavailable"));
+        Assert.Equal(s_cluster.Name, session.Showing(null));
+    }
+
+    [Fact]
     public void ASessionWithoutAGrantCannotReadTheSharedHostPublication()
     {
         using SnapshotOperator source = new(Fixture("cluster.xmip"));

@@ -108,6 +108,12 @@ fn read() -> Vec<Key> {
             ));
         }
     }
+    keys.retain(|entry| {
+        entry.key != "from_party"
+            || entry.table.last().is_some_and(|table| {
+                matches!(table.as_str(), "receive_ports" | "receive_locations")
+            })
+    });
     keys
 }
 
@@ -200,6 +206,7 @@ fn bound_own(location: &Shapes, table: &[String]) -> Vec<Key> {
         node: String::new(),
         location: ConfiguredLocation {
             connection: None,
+            from_party: None,
             external_peer: None,
             name: String::new(),
             start: false,
@@ -255,6 +262,24 @@ mod tests {
     }
 
     #[test]
+    fn only_receive_tables_offer_a_source_party() {
+        for table in ["receive_ports", "receive_locations"] {
+            let field = named(&["xmip_applications", table], "from_party");
+            assert!(!field.required);
+            assert!(
+                field
+                    .meaning
+                    .is_some_and(|meaning| meaning.contains("accept.party"))
+            );
+        }
+        assert!(
+            of_table(&path(&["send_locations"]))
+                .iter()
+                .all(|key| key.key != "from_party")
+        );
+    }
+
+    #[test]
     fn every_table_of_the_file_has_its_readers_keys() {
         let node = configure::fixture::test_cluster().node(0).name.clone();
 
@@ -265,7 +290,11 @@ mod tests {
         );
         assert!(!named(&["receive_locations"], "address").required);
         assert!(!named(&["receive_locations"], "connection").required);
-        assert!(named(&["receive_locations"], "connection").meaning.is_some());
+        assert!(
+            named(&["receive_locations"], "connection")
+                .meaning
+                .is_some()
+        );
         let connection = &["parties", "connections"];
         for field in ["name", "direction", "transport", "address", "secret"] {
             assert!(named(connection, field).required);

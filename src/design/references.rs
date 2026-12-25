@@ -15,6 +15,7 @@
 //!   it binds names one the Application declares, and the `node` that takes
 //!   it;
 //! - a node's own `[service] node_name` names the node;
+//! - a Receive Port or Location names the source separately from authentication;
 //! - a Send Port or Send Port Group names its outgoing Party;
 //! - a Receive Location's `accept.party` names Parties of `[[parties]]`;
 //! - a call to a compiled unit names its module and unit, and a Port's or
@@ -78,12 +79,17 @@ pub fn references(cluster: &str) -> Result<Vec<Reference>, Refusal> {
         .collect();
     for (application, own) in named(Some(&table), SECTIONS) {
         designed(&application, own, &mut found);
-        for list in ["send_ports", "send_port_groups"] {
+        for (list, key) in [
+            ("receive_ports", "from_party"),
+            ("receive_locations", "from_party"),
+            ("send_ports", "party"),
+            ("send_port_groups", "party"),
+        ] {
             for (name, entry) in named(Some(own), list) {
-                if let Some(party) = entry.get("party").and_then(Value::as_str) {
+                if let Some(party) = entry.get(key).and_then(Value::as_str) {
                     found.push(slot(
                         path(&[SECTIONS, &application, list, &name]),
-                        &["party"],
+                        &[key],
                         None,
                         Some(party),
                         "Party",
@@ -169,6 +175,20 @@ fn accepting(at: &[String], holder: &Table, cluster: &Table, found: &mut Vec<Ref
         }
     }
     for (section, location) in locations {
+        if let Some(name) = location.get("from_party").and_then(Value::as_str) {
+            found.push(Reference {
+                holder: section.clone(),
+                key: path(&["from_party"]),
+                index: None,
+                name: Some(name.to_string()),
+                names: "Party",
+                target: parties
+                    .iter()
+                    .find(|(_, known)| known == name)
+                    .map(|(list, known)| beneath(list, &[known])),
+                choices: names.clone(),
+            });
+        }
         let accepted = location
             .get("accept")
             .and_then(|accept| accept.get("party"))
@@ -385,13 +405,19 @@ mod tests {
     }
 
     #[test]
-    fn outgoing_parties_resolve_only_when_declared() {
+    fn source_and_destination_parties_resolve_only_when_declared() {
         let found = references(
             r"
 [[parties]]
 name = 'Partner'
 [[xmip_applications]]
 name = 'Orders'
+[[xmip_applications.receive_ports]]
+name = 'Input'
+from_party = 'Partner'
+[[xmip_applications.receive_locations]]
+name = 'File'
+from_party = 'Other'
 [[xmip_applications.send_ports]]
 name = 'Dispatch'
 party = 'Partner'
@@ -401,6 +427,13 @@ party = 'Other'
 ",
         )
         .expect("design");
+        let input = ["xmip_applications", "Orders", "receive_ports", "Input"];
+        let file = ["xmip_applications", "Orders", "receive_locations", "File"];
+        assert_eq!(
+            at(&found, &input, &["from_party"]).target,
+            Some(path(&["parties", "Partner"]))
+        );
+        assert!(at(&found, &file, &["from_party"]).target.is_none());
         let port = ["xmip_applications", "Orders", "send_ports", "Dispatch"];
         let group = ["xmip_applications", "Orders", "send_port_groups", "Billing"];
         assert_eq!(

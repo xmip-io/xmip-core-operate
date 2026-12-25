@@ -269,7 +269,8 @@ public sealed partial class SurfaceNode : IDisposable
         bool again,
         JsonTypeInfo<T> type,
         [NotNullWhen(true)] out T? taken,
-        [NotNullWhen(false)] out string? refusal)
+        [NotNullWhen(false)] out string? refusal,
+        int room = Answered)
         where T : class
     {
         ObjectDisposedException.ThrowIf(!Enter(), this);
@@ -280,7 +281,7 @@ public sealed partial class SurfaceNode : IDisposable
 
             (taken, refusal) = again
                 ? NativeAnswer.Ask<Taking<T>, (T?, string?)>(taking, Answered, Asking, Reading)
-                : NativeOnce.Ask<Taking<T>, (T?, string?)>(taking, Answered, Asking, Reading);
+                : NativeOnce.Ask<Taking<T>, (T?, string?)>(taking, room, Asking, Reading);
 
             if (taken is null)
             {

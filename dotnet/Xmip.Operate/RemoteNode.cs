@@ -28,9 +28,6 @@ public sealed partial class RemoteNode : IDisposable
     // asked again at its length.
     private const int Published = 64 * 1024;
 
-    // Room for every object's sentence beside the act's own.
-    private const int Sentence = 1024;
-
     private readonly RemoteHandle _handle;
 
     private bool _disposed;
@@ -173,7 +170,7 @@ public sealed partial class RemoteNode : IDisposable
             // An act is never asked twice: room for every object's sentence.
             ActAnswer acted = NativeOnce.Ask<Acting, ActAnswer>(
                 new Acting(_handle, caller?.Handle ?? 0, node, action, asked),
-                RuntimeRemotes.Report + (objects.Count * Sentence),
+                NativeOnce.ActRoom(RuntimeRemotes.Report, objects.Count, 0),
                 static (acting, into, out length) => RuntimeExports.RemoteAct(
                     acting.Remote,
                     acting.Caller,

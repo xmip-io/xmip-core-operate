@@ -7,11 +7,15 @@ namespace Xmip.Operate;
 /// <summary>
 /// The one way a call that acts reads what it said: asked once, never again
 /// at a longer length, because asking again would act twice; a longer
-/// sentence is cut at the room. <see cref="NativeAnswer"/> is every call
+/// answer has an unknown outcome and must never be parsed as complete. <see cref="NativeAnswer"/> is every call
 /// asked again at its true length.
 /// </summary>
 internal static class NativeOnce
 {
+    // Allow room for each result sentence and the echoed object identifiers.
+    internal static int ActRoom(int baseline, int count, int inputBytes) =>
+        checked(baseline + (count * 1024) + inputBytes);
+
     /// <summary>The status <paramref name="ask"/> answered, and what it
     /// wrote into <paramref name="room"/> bytes in
     /// <paramref name="said"/>.</summary>
@@ -43,8 +47,12 @@ internal static class NativeOnce
         {
             XmipStatus status = ask(state, rented, out nuint length);
 
-            return read(
-                state, status, rented.AsSpan(0, (int)Math.Min(length, (nuint)rented.Length)));
+            return length > (nuint)rented.Length || status == XmipStatus.Truncated
+                ? read(
+                    state,
+                    XmipStatus.Truncated,
+                    "The action may have completed. Check its outcome before trying again."u8)
+                : read(state, status, rented.AsSpan(0, (int)length));
         }
         finally
         {

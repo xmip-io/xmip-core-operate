@@ -45,7 +45,9 @@ impl ListenerSurface {
                 }
                 Err(said) => {
                     self.lost(said);
-                    return vec![Acted::declined(self.source()); objects.len()];
+                    for place in places {
+                        acted[place] = Acted::declined(self.source());
+                    }
                 }
             }
         }

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json;
 using Xmip.Abi.Module;
 
@@ -45,7 +46,8 @@ public sealed partial class SurfaceNode
             again: false,
             OperateJson.Default.SurfaceActedWire,
             out SurfaceActedWire? said,
-            out refusal))
+            out refusal,
+            NativeOnce.ActRoom(Answered, asked.Length, Encoding.UTF8.GetByteCount(input))))
         {
             acted = null;
             return false;

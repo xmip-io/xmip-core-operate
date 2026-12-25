@@ -33,7 +33,7 @@ enum Request {
 /// A malformed request or a refusal from the package or dependency checks.
 pub fn transfer(cluster: &str, argument: &str) -> Result<String, Refusal> {
     let request = serde_json::from_str(argument)
-        .map_err(|_| Refusal::Invalid("Invalid Integration request".into()))?;
+        .map_err(|_error| Refusal::Invalid("Invalid Integration request".into()))?;
     match request {
         Request::Preprocess { values } => package::preprocess(cluster, &values),
         Request::List => {

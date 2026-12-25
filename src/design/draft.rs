@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn port_drops_keep_the_owner_and_delivery_order() {
-        let source = r#"
+        let source = r"
 [[xmip_applications]]
 name = 'Orders'
 [[xmip_applications.receive_ports]]
@@ -79,7 +79,7 @@ name = 'In'
 [[xmip_applications.send_ports]]
 name = 'Out'
 send_locations = ['First'] # keep
-"#;
+";
         let attach = |list, parent, name| {
             json!({"design":{"port-location":{
                 "port":["xmip_applications","Orders",list,parent],"name":name
@@ -147,7 +147,7 @@ send_locations = ['First'] # keep
         let section = ["nodes", "worker", "send_locations"];
         let add = json!({"add-entry":{"section":section,"name":"Out"}});
         let incomplete = edit(text, &json!({"design":add}).to_string()).expect("editable");
-        assert!(!runtime::start::validate(&incomplete).is_empty());
+        assert_ne!(runtime::start::validate(&incomplete).len(), 0);
         let place = file::temporary::Folder::new("unresolved-design");
         let authority = place.join("authority");
         let signed = runtime::signed::sliced_signed(&incomplete, "worker", None, Some(&authority));

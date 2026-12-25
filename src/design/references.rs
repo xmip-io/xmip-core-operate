@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn outgoing_parties_resolve_only_when_declared() {
         let found = references(
-            r#"
+            r"
 [[parties]]
 name = 'Partner'
 [[xmip_applications]]
@@ -398,7 +398,7 @@ party = 'Partner'
 [[xmip_applications.send_port_groups]]
 name = 'Billing'
 party = 'Other'
-"#,
+",
         )
         .expect("design");
         let port = ["xmip_applications", "Orders", "send_ports", "Dispatch"];

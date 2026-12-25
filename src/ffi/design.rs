@@ -18,7 +18,7 @@ use crate::ffi::text::answer;
 /// Stage Integration changes in memory using the common design contract.
 ///
 /// # Safety
-/// As [\`xmip_cluster_views_v1\`].
+/// The safety requirements of [`xmip_cluster_views_v1`] apply.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xmip_integration_v1(
     input: Str<'_>,
@@ -28,7 +28,16 @@ pub unsafe extern "C" fn xmip_integration_v1(
     out_len: *mut usize,
 ) -> i32 {
     // SAFETY: the caller upholds the same buffer contract as the other design exports.
-    unsafe { answer(input, argument, out, cap, out_len, design::integration::transfer) }
+    unsafe {
+        answer(
+            input,
+            argument,
+            out,
+            cap,
+            out_len,
+            design::integration::transfer,
+        )
+    }
 }
 
 #[derive(serde::Deserialize)]

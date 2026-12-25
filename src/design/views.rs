@@ -343,8 +343,7 @@ fn delivery_order(table: &Table) -> Vec<String> {
     }
     Value::Table(table.clone())
         .try_into::<configure::DesignedSendPort>()
-        .map(|port| port.leaves_by().to_vec())
-        .unwrap_or_default()
+        .map_or_else(|_| Vec::new(), |port| port.leaves_by().to_vec())
 }
 
 type Answer = (Option<&'static str>, Vec<Entry>, Vec<Place>);
@@ -413,7 +412,7 @@ pub(crate) mod tests {
 
     #[test]
     fn only_designed_send_ports_show_their_delivery_order() {
-        let source = r#"
+        let source = r"
 [[xmip_applications]]
 name = 'Shipping'
 [[xmip_applications.send_ports]]
@@ -425,11 +424,11 @@ name = 'Billing'
 name = 'Shipping'
 [[applications.send_ports]]
 name = 'Dispatch'
-"#;
+";
         let views = Views::of(source).expect("design");
         let ports = &view(&views, "send-port").entries;
         assert_eq!(ports.len(), 3);
-        assert!(ports[0].delivery_order.is_empty());
+        assert_eq!(ports[0].delivery_order.len(), 0);
         assert_eq!(ports[1].delivery_order, ["First", "Second"]);
         assert_eq!(ports[2].delivery_order, ["Billing"]);
     }
@@ -624,7 +623,7 @@ receive_idle = "30s"
             nodes.declarations.as_slice(),
             [(_, crate::design::view_edit::ClusterEdit::AddNode { .. })]
         ));
-        assert!(view(&views, "cluster").declarations.is_empty());
+        assert_eq!(view(&views, "cluster").declarations.len(), 0);
         let mut names = [first.clone(), second];
         names.sort();
         assert_eq!(

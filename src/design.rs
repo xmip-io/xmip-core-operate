@@ -52,6 +52,7 @@ pub const NOT_A_CLUSTER: &str = "this is a node's configuration document, not a 
 /// The declared name of a cluster TOML document during folder discovery.
 /// Skip snapshots, node slices and unnamed documents without building the
 /// designer's full set of artifact views for each candidate.
+#[must_use]
 pub fn environment_name(text: &str) -> Option<String> {
     if document_kind(text) != DocumentKind::Cluster {
         return None;

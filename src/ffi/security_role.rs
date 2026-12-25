@@ -18,6 +18,45 @@ use crate::ffi::text::{scope_text, tell, texts};
 use runtime::plane::held;
 use runtime::plane::role::{Role, act_admitted};
 
+/// Role from the installed directory, for this proof and this cluster only.
+///
+/// # Safety
+/// The cluster points to readable bytes and out is writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_directory_role_v1(
+    caller: u64,
+    cluster: Str<'_>,
+    out: *mut i32,
+) -> i32 {
+    use configure::directory::{INSTALLED, Identity};
+    abi::guarded(status::PANIC, || {
+        // SAFETY: the caller upholds the string contract.
+        let Some(cluster) = (unsafe { scope_text(cluster) }) else {
+            return status::MALFORMED;
+        };
+        let (Ok(Some(snapshot)), Some(proof)) = (&*INSTALLED, held::proof(caller)) else {
+            return status::AUTH;
+        };
+        if !proof.identity().verified.is_proven() {
+            return status::AUTH;
+        }
+        let hash;
+        let identity = if let Some(leaf) = proof.leaf() {
+            hash = codec::hex::encode(&codec::digest::sha256(leaf));
+            Identity::Certificate(&hash)
+        } else {
+            Identity::Account(&proof.identity().value)
+        };
+        let now = runtime::plane::handle::now();
+        let Some(level) = snapshot.role(identity, cluster, now) else {
+            return status::AUTH;
+        };
+        // SAFETY: the caller supplies writable storage.
+        unsafe { *out = level };
+        status::OK
+    })
+}
+
 /// The role a word names, Observer for any other.
 ///
 /// # Safety

@@ -43,7 +43,7 @@ public sealed class RemoteBuildTest
     public void TheRemoteBuildCarriesTheSecurityRoles()
     {
         Assert.Equal(1, Rules.SecurityRoles.Named(" Operator "));
-        Assert.Equal(("Developer", "also builds"), Rules.SecurityRoles.Words(2));
+        Assert.Equal(("Developer", "also configures and builds"), Rules.SecurityRoles.Words(2));
         Assert.False(Rules.SecurityRoles.Admitted(null, 2, "pause", "x", out _));
 
         // A remote build runs no gate of its own: it proves no caller.

@@ -26,6 +26,18 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class BrowserCallerTest : IDisposable
 {
+    [Fact]
+    public void RemotePublicationsDoNotGrantLocalActions()
+    {
+        using RoleContext phone = RoleContext.RemoteObserver();
+        using RoleContext anonymous = new(Role.Observer, null);
+        Assert.False(anonymous.MayObserve());
+        Assert.True(phone.MayObserve());
+        Assert.False(phone.MayOperate());
+        Assert.False(phone.MayConfigure());
+        Assert.False(phone.MayAdminister());
+    }
+
     // The name a caller claims, which no act may carry.
     private const string Claimed = "claimed-by-the-caller";
 
@@ -62,12 +74,29 @@ public sealed class BrowserCallerTest : IDisposable
         _scratch.Dispose();
     }
 
+    [Theory]
+    [InlineData(Role.Observer, false, false, false)]
+    [InlineData(Role.Operator, true, false, false)]
+    [InlineData(Role.Developer, true, true, false)]
+    [InlineData(Role.Administrator, true, true, true)]
+    public void EachRoleAddsOnlyItsOwnRights(Role role, bool operate, bool configure, bool admin)
+    {
+        using RoleContext context = new(role, RoleAssignment.ProcessCaller());
+        Assert.True(context.MayObserve());
+        Assert.Equal(operate, context.MayOperate());
+        Assert.Equal(configure, context.MayConfigure());
+        Assert.Equal(admin, context.MayAdminister());
+        Assert.Equal(admin, RuntimeLibrary.Rules.SecurityRoles.Admitted(
+            context.Caller, (int)role, "set", "secret", out _));
+    }
+
     [Fact]
     public void AnUnstatedRoleGrantsNothingAndTheTesterDirectoryAllowsTheTesterAlone()
     {
         RoleAssignment unstated = RoleAssignment.From(Configured());
         RoleAssignment tester = RoleAssignment.From(
-            Configured((RoleAssignment.DirectoryKey, TesterDirectory.Kind)));
+            Configured((RoleAssignment.ModeKey, "Test"),
+                (RoleAssignment.DirectoryKey, TesterDirectory.Kind)));
         RoleAssignment unbuilt = RoleAssignment.From(
             Configured((RoleAssignment.DirectoryKey, "no-such-kind")));
         RoleAssignment said = RoleAssignment.From(
@@ -75,30 +104,31 @@ public sealed class BrowserCallerTest : IDisposable
 
         // The desktop's caller: this process's account, as the runtime read
         // it from the operating system and proved it.
-        Assert.Equal(Role.Observer, Kept(unstated.For(RoleAssignment.ProcessCaller())).Role);
-        Assert.Equal(Role.Observer, Kept(unbuilt.For(RoleAssignment.ProcessCaller())).Role);
+        Assert.Equal(Role.None, Kept(unstated.For(RoleAssignment.ProcessCaller())).Role);
+        Assert.Equal(Role.None, Kept(unbuilt.For(RoleAssignment.ProcessCaller())).Role);
         RoleContext desktop = Kept(tester.For(RoleAssignment.ProcessCaller()));
-        Assert.Equal(Role.Developer, desktop.Role);
+        Assert.Equal(Role.Operator, desktop.Role);
         Assert.False(string.IsNullOrEmpty(desktop.Who));
 
         HeldCaller someone = Held("someone-else");
-        Assert.Equal(Role.Observer, Kept(tester.For(someone.Hold())).Role);
-        Assert.Equal(Role.Operator, Kept(said.For(someone.Hold())).Role);
+        Assert.Equal(Role.None, Kept(tester.For(someone.Hold())).Role);
+        Assert.Equal(Role.None, Kept(said.For(someone.Hold())).Role);
         Assert.All([unstated, tester, said], roles =>
         {
             RoleContext nobody = roles.For(null);
-            Assert.Equal(Role.Observer, nobody.Role);
+            Assert.Equal(Role.None, nobody.Role);
             Assert.False(nobody.MayOperate());
         });
     }
 
     [Theory]
-    [InlineData(null, Role.Observer)]
-    [InlineData("operator", Role.Operator)]
-    [InlineData("developer", Role.Developer)]
-    [InlineData("observer", Role.Observer)]
-    [InlineData("sovereign", Role.Observer)]
-    public void ARoleTheRunStatesIsEveryProvenCallersAndAWordThatIsNoRoleIsObserver(
+    [InlineData(null, Role.None)]
+    [InlineData("operator", Role.None)]
+    [InlineData("developer", Role.None)]
+    [InlineData("administrator", Role.None)]
+    [InlineData("observer", Role.None)]
+    [InlineData("sovereign", Role.None)]
+    public void AnInstalledHostCannotGrantAccessByStatingARole(
         string? said, Role expected)
     {
         RoleAssignment roles = RoleAssignment.From(
@@ -115,7 +145,7 @@ public sealed class BrowserCallerTest : IDisposable
             Request(s_elsewhere, certificate: null));
 
         Assert.Null(caller.Who);
-        Assert.Equal(Role.Observer, caller.Role);
+        Assert.Equal(Role.None, caller.Role);
 
         ObjectActed done = Pause(caller);
 
@@ -149,7 +179,9 @@ public sealed class BrowserCallerTest : IDisposable
     {
         X509Certificate2 certificate = Certificate("operator");
         RoleContext caller = Circuit(
-            Configured((RoleAssignment.ConfigurationKey, "operator")),
+            Configured((RoleAssignment.ModeKey, "Test"),
+                (RoleAssignment.DirectoryKey, TesterDirectory.Kind),
+                (TesterDirectory.TesterKey, certificate.Subject)),
             Request(s_elsewhere, certificate));
 
         ObjectActed done = Pause(caller);
@@ -175,7 +207,7 @@ public sealed class BrowserCallerTest : IDisposable
             Request(IPAddress.Loopback, certificate: null));
 
         Assert.Null(caller.Who);
-        Assert.Equal(Role.Observer, caller.Role);
+        Assert.Equal(Role.None, caller.Role);
         Assert.False(Passes(caller));
     }
 
@@ -194,7 +226,7 @@ public sealed class BrowserCallerTest : IDisposable
             Configured((RoleAssignment.ConfigurationKey, "operator")), request);
 
         Assert.Null(ProvenCaller.Who(request.User));
-        Assert.Equal((null, Role.Observer), (caller.Who, caller.Role));
+        Assert.Equal((null, Role.None), (caller.Who, caller.Role));
         Assert.False(Passes(caller));
     }
 
@@ -220,17 +252,19 @@ public sealed class BrowserCallerTest : IDisposable
         RoleContext caller = Circuit(
             Configured((RoleAssignment.ConfigurationKey, "operator")), forged);
 
-        Assert.Equal((null, Role.Observer), (caller.Who, caller.Role));
+        Assert.Equal((null, Role.None), (caller.Who, caller.Role));
         Assert.False(Passes(caller));
         Assert.False(RuntimeLibrary.Rules.SecurityRoles.Admitted(
-            null, (int)Role.Developer, "pause", "x", out string? refused));
+            null, (int)Role.Operator, "pause", "x", out string? refused));
         Assert.StartsWith("REFUSED. Nothing proved", refused, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ACircuitOutlivesItsSessionAndEndsWithItselfOrItsListener()
     {
-        IConfiguration operators = Configured((RoleAssignment.ConfigurationKey, "operator"));
+        IConfiguration operators = Configured((RoleAssignment.ModeKey, "Test"),
+            (RoleAssignment.DirectoryKey, TesterDirectory.Kind),
+            (TesterDirectory.TesterKey, Certificate("circuit").Subject));
         ProvenSession session = Opened(new ProvenSession(_authority, Certificate("circuit")));
         DefaultHttpContext request = new();
         request.Features.Set(new ProvenConnection(session.Session.Caller));
@@ -267,17 +301,18 @@ public sealed class BrowserCallerTest : IDisposable
         X509Certificate2 testers = Certificate("tester");
         X509Certificate2 another = Certificate("another");
         IConfiguration over = Configured(
+            (RoleAssignment.ModeKey, "Test"),
             (RoleAssignment.DirectoryKey, TesterDirectory.Kind),
             (TesterDirectory.TesterKey, testers.Subject));
 
         RoleContext tester = Circuit(over, Request(IPAddress.Loopback, testers));
-        Assert.Equal((testers.Subject, Role.Developer), (tester.Who, tester.Role));
+        Assert.Equal((testers.Subject, Role.Operator), (tester.Who, tester.Role));
         Assert.True(Passes(tester));
 
         RoleContext stranger = Circuit(over, Request(IPAddress.Loopback, another));
-        Assert.Equal((another.Subject, Role.Observer), (stranger.Who, stranger.Role));
+        Assert.Equal((another.Subject, Role.None), (stranger.Who, stranger.Role));
         RoleContext nobody = Circuit(over, Request(IPAddress.Loopback, certificate: null));
-        Assert.Equal((null, Role.Observer), (nobody.Who, nobody.Role));
+        Assert.Equal((null, Role.None), (nobody.Who, nobody.Role));
         Assert.All([stranger, nobody], caller => Assert.False(Passes(caller)));
     }
 

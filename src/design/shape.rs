@@ -211,10 +211,8 @@ mod tests {
         let location = &shapes[&path(&["receive_locations"])];
         assert_eq!(location.kind, "list");
         assert!(!location.fields.contains(&"transport"), "{location:?}");
-        for required in ["name", "address"] {
-            assert!(location.required.contains(&required), "{location:?}");
-        }
-        for optional in ["start", "contract"] {
+        assert_eq!(location.required, ["name"]);
+        for optional in ["start", "contract", "address", "connection"] {
             assert!(!location.required.contains(&optional), "{location:?}");
         }
         assert_eq!(

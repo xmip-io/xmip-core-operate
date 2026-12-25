@@ -3,10 +3,10 @@ namespace Xmip.Surface;
 /// <summary>Helpers over <see cref="Role"/>, so the surfaces agree on what each may do.</summary>
 public static class Roles
 {
-    /// <summary>Whether the role may reach configuration (Operator and up).</summary>
+    /// <summary>Whether the role may reach configuration (Developer and up).</summary>
     public static bool MayConfigure(this Role role)
     {
-        return role >= Role.Operator;
+        return role is Role.Developer or Role.Administrator;
     }
 
     /// <summary>
@@ -17,7 +17,7 @@ public static class Roles
     /// </summary>
     public static bool MayOperate(this Role role)
     {
-        return role >= Role.Operator;
+        return role is Role.Operator or Role.Developer or Role.Administrator;
     }
 
     /// <summary>What the role may do, in the words every host's badge uses:
@@ -25,6 +25,7 @@ public static class Roles
     /// the web, the desktop and a node's refusal say the same.</summary>
     public static string Describe(this Role role)
     {
-        return RuntimeLibrary.Rules.SecurityRoles.Words((int)role).Description;
+        return role == Role.None ? "No access"
+            : RuntimeLibrary.Rules.SecurityRoles.Words((int)role).Description;
     }
 }

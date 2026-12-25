@@ -41,6 +41,19 @@ public sealed class ClusterListTest
     }
 
     [Fact]
+    public void ASessionWithoutAGrantCannotReadTheSharedHostPublication()
+    {
+        using SnapshotOperator source = new(Fixture("cluster.xmip"));
+        using ClusterSurfaces host = ClusterSurfaces.Over(source);
+        using RoleContext unknown = new(Role.None, null, installed: true);
+        using ClusterSurfaces session = host.Session().ForViewer(unknown);
+        Assert.Empty(session.Clusters);
+        Assert.Empty(session.First.Published());
+        Assert.False(session.Holds(s_cluster.Name));
+        Assert.Single(host.Clusters);
+    }
+
+    [Fact]
     public void ClusterNamesKeepTheirOwnAssociatedConfigurationFilenames()
     {
         using Papers papers = new($$"""

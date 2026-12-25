@@ -101,11 +101,11 @@ public sealed class MessageSurfaceTest : IDisposable
     }
 
     [Fact]
-    public void ProtectedReadsRequireTheProvenOperatorBeforeReachingTheSurface()
+    public void ProtectedReadsRequireAProvenGrantBeforeReachingTheSurface()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
         using SnapshotOperator inner = Over();
-        using RoleContext observer = new(Role.Observer, RoleAssignment.ProcessCaller());
+        using RoleContext observer = new(Role.None, RoleAssignment.ProcessCaller());
         using RoleContext missing = new(Role.Operator, null);
         using RoleContext other = new(Role.Operator, RoleAssignment.ProcessCaller());
 

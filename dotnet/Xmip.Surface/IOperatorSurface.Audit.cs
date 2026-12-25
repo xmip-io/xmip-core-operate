@@ -12,7 +12,7 @@ public partial interface IOperatorSurface
         [NotNullWhen(false)] out string? refusal)
     {
         read = null;
-        refusal = $"No audit connection is available for this loaded cluster. {Source}";
+        refusal = "No audit connection is available for this loaded cluster.";
         return false;
     }
 }

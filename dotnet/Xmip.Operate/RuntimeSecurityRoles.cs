@@ -14,7 +14,7 @@ namespace Xmip.Operate;
 /// one check every act passes — the gate a node's operate listener asks
 /// too, so a screen and a node refuse in the same words and no name a host
 /// passes is a caller. A role crosses as its number, least first:
-/// 0 Observer, 1 Operator, 2 Developer.
+/// 0 Observer, 1 Operator, 2 Developer, 3 Administrator.
 /// </summary>
 /// <remarks>Pure in the header's sense: one instance serves a whole process
 /// from any thread.</remarks>
@@ -37,6 +37,7 @@ public sealed class RuntimeSecurityRoles
     /// it is exported.</summary>
     public static IReadOnlyList<string> Entrypoints { get; } =
     [
+        OperateAbi.DirectoryRoleEntrypoint,
         OperateAbi.SecurityRoleNamedEntrypoint,
         OperateAbi.SecurityRoleWordsEntrypoint,
         OperateAbi.ActAdmittedEntrypoint,
@@ -44,6 +45,14 @@ public sealed class RuntimeSecurityRoles
         OperateAbi.CallerReleaseEntrypoint,
         OperateAbi.CallerNamedEntrypoint,
     ];
+
+    /// <summary>Recheck the proven caller against the selected cluster.</summary>
+    public int? DirectoryRole(HeldCaller? caller, string cluster)
+    {
+        ArgumentNullException.ThrowIfNull(cluster);
+        return RuntimeExports.DirectoryRole(caller?.Handle ?? 0, cluster, out int role)
+            == XmipStatus.Ok ? role : null;
+    }
 
     /// <summary>The role <paramref name="word"/> names, Observer's (0) for
     /// any other word.</summary>

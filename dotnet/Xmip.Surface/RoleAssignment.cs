@@ -3,19 +3,13 @@ using Xmip.Operate;
 
 namespace Xmip.Surface;
 
-/// <summary>
-/// The one rule a host grants a caller a role by (ADR-0009, amendments
-/// 2026-09-14 and 2026-10-06), for the web and the desktop alike: a caller
-/// nothing proved is an Observer and acts on nothing; a role the run states
-/// is every proven caller's; else the directory the host was handed answers
-/// for the caller; else Observer, so an unstated role grants
-/// nothing. The System Tests' permissive identity is its fake directory,
-/// <see cref="TesterDirectory"/>, there only where configuration names it.
-/// </summary>
-/// <param name="stated">The role the run states, or null.</param>
-/// <param name="directory">The directory asked where the run states none, or null.</param>
-public sealed class RoleAssignment(Role? stated, IDirectory? directory)
+/// <summary>Installed callers require directory membership. Only isolated runs
+/// may name a tester, and a stated role applies only to that tester.</summary>
+public sealed class RoleAssignment(Role? stated, IDirectory? directory, bool installed = false)
 {
+    /// <summary>Explicit Development or Test for work on Xmip itself.</summary>
+    public const string ModeKey = "Xmip:Mode";
+
     /// <summary>The configuration key a run states a role under, in the host's
     /// <c>[Xmip]</c> table.</summary>
     public const string ConfigurationKey = "Xmip:Role";
@@ -26,30 +20,22 @@ public sealed class RoleAssignment(Role? stated, IDirectory? directory)
     /// <summary>The configuration key naming the directory's kind.</summary>
     public const string DirectoryKey = "Xmip:Directory";
 
-    /// <summary>
-    /// The assignment a host's configuration states: <see cref="ConfigurationKey"/>,
-    /// else <see cref="EnvironmentVariable"/>, a word that is no role being
-    /// Observer; and the directory <see cref="DirectoryKey"/> names, of which
-    /// the one built is <see cref="TesterDirectory.Kind"/>, allowing the
-    /// operating system user the host runs as and the subject of the
-    /// tester's operator certificate <see cref="TesterDirectory.TesterKey"/>
-    /// names. A kind not built is no directory, so a misstatement grants
-    /// nothing.
-    /// </summary>
+    /// <summary>Use installed security unless an isolated run explicitly names its tester.</summary>
     public static RoleAssignment From(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration[ModeKey] is not ("Development" or "Test")
+            || configuration[DirectoryKey] != TesterDirectory.Kind
+            || Environment.GetEnvironmentVariable("XMIP_DIRECTORY_ID") is not null
+            || Environment.GetEnvironmentVariable("XMIP_DIRECTORY_SNAPSHOT") is not null)
+        {
+            return new RoleAssignment(null, null, installed: true);
+        }
 
-        string? said = configuration[ConfigurationKey]
-            ?? Environment.GetEnvironmentVariable(EnvironmentVariable);
-        IDirectory? asked = string.Equals(
-                configuration[DirectoryKey]?.Trim(),
-                TesterDirectory.Kind,
-                StringComparison.OrdinalIgnoreCase)
-            ? new TesterDirectory([ProcessAccount(), configuration[TesterDirectory.TesterKey]])
-            : null;
-
-        return new RoleAssignment(string.IsNullOrWhiteSpace(said) ? null : Parse(said), asked);
+        string? said = configuration[ConfigurationKey];
+        TesterDirectory asked = new([ProcessAccount(), configuration[TesterDirectory.TesterKey]]);
+        return new RoleAssignment(
+            string.IsNullOrWhiteSpace(said) ? Role.Operator : Parse(said), asked);
     }
 
     /// <summary>
@@ -88,10 +74,8 @@ public sealed class RoleAssignment(Role? stated, IDirectory? directory)
     /// holds the caller from here and releases it when disposed.</summary>
     public RoleContext For(HeldCaller? caller)
     {
-        Role role = caller is null
-            ? Role.Observer
-            : stated ?? directory?.RoleOf(caller.Name) ?? Role.Observer;
-
-        return new RoleContext(role, caller);
+        Role? granted = caller is null ? null : directory?.RoleOf(caller.Name);
+        Role role = granted is null ? Role.None : stated ?? granted.Value;
+        return new RoleContext(role, caller, installed);
     }
 }

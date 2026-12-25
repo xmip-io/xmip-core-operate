@@ -37,8 +37,8 @@ public sealed class TesterDirectory(IEnumerable<string?> testers) : IDirectory
     public Role? RoleOf(string principal)
     {
         return _allowed.Any(tester =>
-            string.Equals(principal, tester, StringComparison.OrdinalIgnoreCase))
-            ? Role.Developer
+            string.Equals(principal, tester, StringComparison.Ordinal))
+            ? Role.Operator
             : null;
     }
 }

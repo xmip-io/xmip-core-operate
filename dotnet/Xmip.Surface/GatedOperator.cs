@@ -343,14 +343,17 @@ public sealed class GatedOperator(
         ArgumentNullException.ThrowIfNull(context);
 
         string? who = context.Who;
-        Role role = context.Role;
+        Role role = context.At(ClusterSurfaces.NameOf(inner));
         proven = who ?? string.Empty;
 
         // The gate is the runtime's, once: a node's operate listener asks it
         // of every act that reaches it from another machine (ADR-0014,
         // amendment 2026-10-12).
-        bool admitted = RuntimeLibrary.Rules.SecurityRoles.Admitted(
-            context.Caller, (int)role, act, target, out string? said);
+        string? said = $"REFUSED. {who} may not {act} {target}: no role on this cluster";
+        bool admitted = (role != Role.None || context.Caller is null)
+            && RuntimeLibrary.Rules.SecurityRoles.Admitted(
+                context.Caller, (int)(role == Role.None ? Role.Observer : role),
+                act, target, out said);
         refused = said ?? string.Empty;
 
         audit.Record(

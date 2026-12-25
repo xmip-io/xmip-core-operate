@@ -199,6 +199,7 @@ fn bound_own(location: &Shapes, table: &[String]) -> Vec<Key> {
     let one = BoundLocation {
         node: String::new(),
         location: ConfiguredLocation {
+            connection: None,
             external_peer: None,
             name: String::new(),
             start: false,
@@ -262,7 +263,13 @@ mod tests {
             start.kind == "boolean" && !start.required,
             "nothing: started"
         );
-        assert!(named(&["receive_locations"], "address").required);
+        assert!(!named(&["receive_locations"], "address").required);
+        assert!(!named(&["receive_locations"], "connection").required);
+        assert!(named(&["receive_locations"], "connection").meaning.is_some());
+        let connection = &["parties", "connections"];
+        for field in ["name", "direction", "transport", "address", "secret"] {
+            assert!(named(connection, field).required);
+        }
         assert!(
             of_table(&path(&["receive_locations"]))
                 .iter()
@@ -368,7 +375,7 @@ mod tests {
     #[test]
     fn the_designer_offers_an_identitys_mechanism_value_and_direction() {
         let keys = keys();
-        let of_parties = |key: &&Key| key.table.first().is_some_and(|t| t == "parties");
+        let of_parties = |key: &&Key| key.table == ["parties", "identities"];
         let named = |name: &str| {
             keys.iter()
                 .filter(of_parties)

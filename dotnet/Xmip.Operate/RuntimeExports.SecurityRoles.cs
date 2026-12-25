@@ -8,6 +8,12 @@ namespace Xmip.Operate;
 // act passes, and a caller held and released (RuntimeSecurityRoles).
 internal static partial class RuntimeExports
 {
+    [LibraryImport(Library, EntryPoint = OperateAbi.DirectoryRoleEntrypoint,
+        StringMarshalling = StringMarshalling.Custom,
+        StringMarshallingCustomType = typeof(XmipStrMarshaller))]
+    internal static safe partial XmipStatus DirectoryRole(
+        ulong caller, string cluster, out int role);
+
     [LibraryImport(Library, EntryPoint = OperateAbi.SecurityRoleNamedEntrypoint,
         StringMarshalling = StringMarshalling.Custom,
         StringMarshallingCustomType = typeof(XmipStrMarshaller))]

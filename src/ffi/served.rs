@@ -570,7 +570,7 @@ mod tests {
                 &raw mut length,
             )
         };
-        assert_eq!(code, status::AUTH, "an Observer lists no secrets");
+        assert_eq!(code, status::NOT_FOUND, "metadata allowed, target absent");
     }
 
     #[test]

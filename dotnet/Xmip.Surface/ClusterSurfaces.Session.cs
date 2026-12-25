@@ -3,6 +3,19 @@ namespace Xmip.Surface;
 public sealed partial class ClusterSurfaces
 {
     private bool _ownsSources = true;
+    private RoleContext? _viewer;
+
+    /// <summary>Bind the host session to its own proof before handing it to views.</summary>
+    public ClusterSurfaces ForViewer(RoleContext viewer)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        if (_viewer is not null)
+        {
+            throw new InvalidOperationException("This session already has a viewer.");
+        }
+        _viewer = viewer;
+        return this;
+    }
     private readonly HashSet<IOperatorSurface> _closedSources = [];
     private readonly List<Selection> _loaded = [];
     private readonly ConfigurationOperator _empty = new(null, string.Empty, string.Empty);
@@ -136,6 +149,10 @@ public sealed partial class ClusterSurfaces
             }
 
             entries.AddRange(_loaded);
+            if (_viewer is { } viewer)
+            {
+                entries.RemoveAll(entry => viewer.At(entry.Name) == Role.None);
+            }
             return [.. entries];
         }
     }

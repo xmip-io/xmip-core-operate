@@ -145,7 +145,7 @@ public sealed class RuntimeRemotesTest
     {
         Assert.Equal(1, Rules.SecurityRoles.Named(" Operator "));
         Assert.Equal(0, Rules.SecurityRoles.Named("admin"));
-        Assert.Equal(("Developer", "also builds"), Rules.SecurityRoles.Words(2));
+        Assert.Equal(("Developer", "also configures and builds"), Rules.SecurityRoles.Words(2));
         Assert.False(Rules.SecurityRoles.Admitted(null, 2, "pause", "x", out string? refused));
         Assert.StartsWith("REFUSED. Nothing proved who asks to pause x", refused,
             StringComparison.Ordinal);

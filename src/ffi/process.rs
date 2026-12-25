@@ -95,6 +95,7 @@ pub unsafe extern "C" fn xmip_process_declarations_v1(
         let Some(directory) = (unsafe { scope_text(directory) }) else {
             return status::MALFORMED;
         };
+        let explicit = !directory.is_empty();
         let directory = if directory.is_empty() {
             declared::directory()
         } else {
@@ -102,14 +103,14 @@ pub unsafe extern "C" fn xmip_process_declarations_v1(
         };
 
         // SAFETY: `out` has room for `cap` bytes and `out_len` is writable.
-        unsafe { refuse(&standing(&directory), out, cap, out_len) };
+        unsafe { refuse(&standing(&directory, explicit), out, cap, out_len) };
         status::OK
     })
 }
 
 /// Every declaration standing in `directory`, as the header's JSON.
-fn standing(directory: &Path) -> String {
-    let processes = declared::standing(directory)
+fn standing(directory: &Path, explicit: bool) -> String {
+    let processes = declared::discover(explicit.then_some(directory))
         .into_iter()
         .map(|standing| {
             let said: Map<String, Value> = standing

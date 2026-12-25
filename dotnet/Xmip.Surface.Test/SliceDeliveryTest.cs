@@ -11,6 +11,8 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class SliceDeliveryTest : IDisposable
 {
+    private readonly RoleContext _publisher =
+        new(Role.Developer, RoleAssignment.ProcessCaller()) { Isolated = true };
     private readonly TestFolder _directory = new("slice-delivery");
 
     /// <summary>A delivered file's text above its signature: the slice the
@@ -31,7 +33,7 @@ public sealed class SliceDeliveryTest : IDisposable
         SliceDelivery delivery =
             new(cluster.Path, _directory.Inside("slices"), here, _directory.Inside("kept"));
 
-        IReadOnlyList<NodeDelivery> delivered = delivery.Deliver(cluster);
+        IReadOnlyList<NodeDelivery> delivered = delivery.Deliver(cluster, _publisher);
 
         Assert.Equal([here, there], delivered.Select(node => node.Node));
 
@@ -74,7 +76,7 @@ public sealed class SliceDeliveryTest : IDisposable
         SliceDelivery delivery =
             new(cluster.Path, _directory.Inside("slices"), null, _directory.Inside("kept"));
 
-        IReadOnlyList<NodeDelivery> delivered = delivery.Deliver(cluster);
+        IReadOnlyList<NodeDelivery> delivered = delivery.Deliver(cluster, _publisher);
 
         NodeDelivery bad = Assert.Single(delivered, node => node.Node == refused);
         Assert.IsType<SliceRefused>(bad.Outcome.Value);
@@ -117,7 +119,7 @@ public sealed class SliceDeliveryTest : IDisposable
                     () =>
                     {
                         start.SignalAndWait();
-                        return delivery.Deliver(text, here);
+                        return delivery.Deliver(text, here, _publisher);
                     },
                     CancellationToken.None,
                     TaskCreationOptions.LongRunning,
@@ -159,7 +161,7 @@ public sealed class SliceDeliveryTest : IDisposable
         using (new FileStream(
             $"{slice}.writing", FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
-            NodeDelivery delivered = delivery.Deliver(cluster.Text, here);
+            NodeDelivery delivered = delivery.Deliver(cluster.Text, here, _publisher);
 
             Assert.True(delivered.Outcome is SliceShipped, delivered.Said);
         }
@@ -176,7 +178,7 @@ public sealed class SliceDeliveryTest : IDisposable
         // A newer save replaced the file after this one read it.
         File.AppendAllText(cluster.Path, "# saved by a newer save\n");
 
-        IReadOnlyList<NodeDelivery> delivered = delivery.Deliver(cluster);
+        IReadOnlyList<NodeDelivery> delivered = delivery.Deliver(cluster, _publisher);
 
         Assert.Equal(cluster.Nodes, delivered.Select(node => node.Node));
         Assert.All(delivered, node =>
@@ -188,8 +190,44 @@ public sealed class SliceDeliveryTest : IDisposable
         });
     }
 
+    [Fact]
+    public void AStatedAdministratorOrDisposedProofCannotWriteOrSign()
+    {
+        ClusterConfiguration cluster = Estate.Written(_directory.Path);
+        SliceDelivery delivery =
+            new(cluster.Path, _directory.Inside("slices"), null, _directory.Inside("kept"));
+        using RoleContext claimed = new(Role.Administrator, RoleAssignment.ProcessCaller());
+        using RoleContext lower = new(Role.Operator, RoleAssignment.ProcessCaller())
+        {
+            Isolated = true,
+        };
+        _publisher.Dispose();
+        string before = File.ReadAllText(cluster.Path);
+        foreach (RoleContext caller in new[] { claimed, lower, _publisher })
+        {
+            Assert.False(cluster.TryWrite(caller, out _));
+            Assert.All(delivery.Deliver(cluster, caller), item =>
+                Assert.IsType<SliceRefused>(item.Outcome.Value));
+        }
+        Assert.Equal(before, File.ReadAllText(cluster.Path));
+        Assert.False(Directory.Exists(delivery.Directory));
+        Assert.False(Directory.Exists(_directory.Inside("kept")));
+    }
+
+    [Fact]
+    public void LostGrantBeforeRenameLeavesTheOriginalFile()
+    {
+        ClusterConfiguration cluster = Estate.Written(_directory.Path);
+        string before = File.ReadAllText(cluster.Path);
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            WholeFile.Replace(cluster.Path, "unapproved", () => false));
+        Assert.Equal(before, File.ReadAllText(cluster.Path));
+        Assert.Single(Directory.GetFiles(_directory.Path));
+    }
+
     public void Dispose()
     {
+        _publisher.Dispose();
         _directory.Dispose();
     }
 }

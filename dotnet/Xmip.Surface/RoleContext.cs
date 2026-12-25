@@ -20,6 +20,16 @@ public sealed class RoleContext(Role role, HeldCaller? caller, bool installed = 
         return level is >= 0 and <= 3 ? (Role)level.Value : Role.None;
     }
 
+    internal bool Isolated { get; init; }
+
+    // Only the explicit tester factory can grant a simulated publication.
+    // A public constructor's stated role never authorizes an installed write.
+    internal bool CanPublish(string target)
+    {
+        return Caller is { Handle: > 0 } && !string.IsNullOrWhiteSpace(target)
+            && (Isolated ? Role.MayConfigure() : installed && At(target).MayConfigure());
+    }
+
     /// <summary>Expiry and proof revocation take effect without a new circuit.</summary>
     public Role Role => At(Cluster);
 

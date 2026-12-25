@@ -7,6 +7,8 @@ namespace Xmip.Surface;
 /// may name a tester, and a stated role applies only to that tester.</summary>
 public sealed class RoleAssignment(Role? stated, IDirectory? directory, bool installed = false)
 {
+    private bool Isolated { get; init; }
+
     /// <summary>Explicit Development or Test for work on Xmip itself.</summary>
     public const string ModeKey = "Xmip:Mode";
 
@@ -37,7 +39,8 @@ public sealed class RoleAssignment(Role? stated, IDirectory? directory, bool ins
         string? said = configuration[ConfigurationKey];
         TesterDirectory asked = new([ProcessAccount(), configuration[TesterDirectory.TesterKey]]);
         return new RoleAssignment(
-            string.IsNullOrWhiteSpace(said) ? Role.Operator : Parse(said), asked);
+            string.IsNullOrWhiteSpace(said) ? Role.Operator : Parse(said), asked)
+        { Isolated = true };
     }
 
     /// <summary>
@@ -78,6 +81,6 @@ public sealed class RoleAssignment(Role? stated, IDirectory? directory, bool ins
     {
         Role? granted = caller is null ? null : directory?.RoleOf(caller.Name);
         Role role = granted is null ? Role.None : stated ?? granted.Value;
-        return new RoleContext(role, caller, installed);
+        return new RoleContext(role, caller, installed) { Isolated = Isolated };
     }
 }

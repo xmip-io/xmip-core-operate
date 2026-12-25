@@ -8,6 +8,8 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class ClusterConfigurationTest : IDisposable
 {
+    private readonly RoleContext _publisher =
+        new(Role.Developer, RoleAssignment.ProcessCaller()) { Isolated = true };
     private readonly TestFolder _directory = new("cluster-configuration");
 
     [Fact]
@@ -205,7 +207,7 @@ public sealed class ClusterConfigurationTest : IDisposable
             cluster.TryEdit(new NodeAddition(Estate.Cluster.Nodes[0]), out string r2), r2);
         Assert.True(cluster.Views.IsCluster);
 
-        Assert.True(cluster.TryWrite(out string stale), stale);
+        Assert.True(cluster.TryWrite(_publisher, out string stale), stale);
         Assert.True(cluster.Exists);
         Assert.False(cluster.Changed);
         Assert.Equal(cluster.Text, File.ReadAllText(cluster.Path));
@@ -220,7 +222,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         string theirs = File.ReadAllText(cluster.Path) + "# saved by another editor\n";
         File.WriteAllText(cluster.Path, theirs);
 
-        Assert.False(cluster.TryWrite(out string refusal));
+        Assert.False(cluster.TryWrite(_publisher, out string refusal));
         Assert.Contains("changed on disk", refusal, StringComparison.Ordinal);
         Assert.Equal(theirs, File.ReadAllText(cluster.Path));
         Assert.True(cluster.Changed);
@@ -230,7 +232,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         Assert.Contains("another editor", again.Text, StringComparison.Ordinal);
         Assert.True(again.TryEdit(
             new ValueAssignment(["service"], ["name"], "\"mine\""), out string redo), redo);
-        Assert.True(again.TryWrite(out string none), none);
+        Assert.True(again.TryWrite(_publisher, out string none), none);
         Assert.Contains("another editor", File.ReadAllText(cluster.Path), StringComparison.Ordinal);
     }
 
@@ -252,7 +254,7 @@ public sealed class ClusterConfigurationTest : IDisposable
             new NodeAddition(Estate.Cluster.Nodes[0]), out string edit), edit);
         File.WriteAllText(cluster.Path, "# written elsewhere\n");
 
-        Assert.False(cluster.TryWrite(out _));
+        Assert.False(cluster.TryWrite(_publisher, out _));
         Assert.Equal("# written elsewhere\n", File.ReadAllText(cluster.Path));
     }
 
@@ -265,7 +267,7 @@ public sealed class ClusterConfigurationTest : IDisposable
         {
             Assert.True(cluster.TryEdit(
                 new ValueAssignment(["service"], ["name"], $"\"save-{save}\""), out string e), e);
-            Assert.True(cluster.TryWrite(out string stale), stale);
+            Assert.True(cluster.TryWrite(_publisher, out string stale), stale);
         }
 
         Assert.Equal(
@@ -295,7 +297,7 @@ public sealed class ClusterConfigurationTest : IDisposable
                     () =>
                     {
                         start.SignalAndWait();
-                        bool saved = cluster.TryWrite(out string refusal);
+                        bool saved = cluster.TryWrite(_publisher, out string refusal);
                         return (saved, refusal);
                     },
                     CancellationToken.None,
@@ -328,14 +330,14 @@ public sealed class ClusterConfigurationTest : IDisposable
             $"{cluster.Path}.lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
             bufferSize: 1, FileOptions.DeleteOnClose))
         {
-            Assert.False(cluster.TryWrite(out string refusal));
+            Assert.False(cluster.TryWrite(_publisher, out string refusal));
             Assert.Contains("another save of cluster.xmip is under way", refusal,
                 StringComparison.Ordinal);
             Assert.Equal(before, File.ReadAllText(cluster.Path));
             Assert.True(cluster.Changed);
         }
 
-        Assert.True(cluster.TryWrite(out string none), none);
+        Assert.True(cluster.TryWrite(_publisher, out string none), none);
         Assert.Contains("mine", File.ReadAllText(cluster.Path), StringComparison.Ordinal);
     }
 
@@ -371,6 +373,7 @@ public sealed class ClusterConfigurationTest : IDisposable
 
     public void Dispose()
     {
+        _publisher.Dispose();
         _directory.Dispose();
     }
 }

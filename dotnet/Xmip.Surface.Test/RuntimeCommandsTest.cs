@@ -9,6 +9,8 @@ namespace Xmip.Surface.Test;
 /// </summary>
 public sealed class RuntimeCommandsTest : IDisposable
 {
+    private readonly RoleContext _publisher =
+        new(Role.Developer, RoleAssignment.ProcessCaller()) { Isolated = true };
     private readonly TestFolder _directory = new("runtime-commands");
 
     private string AuditDirectory => _directory.Inside("audit");
@@ -36,7 +38,7 @@ public sealed class RuntimeCommandsTest : IDisposable
             new ValueAssignment(["service"], ["name"], "\"xmip-saved\""), out string edit), edit);
 
         using RuntimeCommands commands = Commands(cluster.Path, here);
-        ClusterSave saved = commands.Save(cluster);
+        ClusterSave saved = commands.Save(cluster, _publisher);
 
         Assert.True(saved.Saved, saved.Said);
         Assert.False(cluster.Changed);
@@ -61,7 +63,7 @@ public sealed class RuntimeCommandsTest : IDisposable
             new ValueAssignment(["service"], ["name"], "\"xmip\""), out string edit), edit);
 
         using RuntimeCommands commands = Commands(cluster.Path, null);
-        ClusterSave saved = commands.Save(cluster);
+        ClusterSave saved = commands.Save(cluster, _publisher);
 
         Assert.False(saved.Saved);
         Assert.Empty(saved.Nodes);
@@ -91,7 +93,7 @@ public sealed class RuntimeCommandsTest : IDisposable
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
         using RuntimeCommands commands = Commands(cluster.Path, here);
 
-        ConfigurationVerdict planned = commands.PlanNode();
+        ConfigurationVerdict planned = commands.PlanNode(_publisher);
 
         // Planned from the slice, whatever the runtime then says of it, and
         // never said to have started: xmip_start_v1 runs nothing.
@@ -107,7 +109,7 @@ public sealed class RuntimeCommandsTest : IDisposable
         ClusterConfiguration cluster = Estate.Written(_directory.Path);
 
         using RuntimeCommands commands = Commands(cluster.Path, null);
-        ConfigurationVerdict refused = commands.PlanNode();
+        ConfigurationVerdict refused = commands.PlanNode(_publisher);
 
         Assert.False(refused.Ok);
         Assert.Contains("names no Node", refused.Said, StringComparison.Ordinal);
@@ -122,7 +124,7 @@ public sealed class RuntimeCommandsTest : IDisposable
         File.AppendAllText(cluster.Path, "# theirs\n");
 
         using RuntimeCommands commands = Commands(cluster.Path, null);
-        ClusterSave saved = commands.Save(cluster);
+        ClusterSave saved = commands.Save(cluster, _publisher);
 
         Assert.False(saved.Saved);
         Assert.True(saved.Stale);
@@ -143,7 +145,7 @@ public sealed class RuntimeCommandsTest : IDisposable
             $"{cluster.Path}.lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
             bufferSize: 1, FileOptions.DeleteOnClose))
         {
-            ConfigurationVerdict refused = commands.PlanNode();
+            ConfigurationVerdict refused = commands.PlanNode(_publisher);
 
             Assert.False(refused.Ok);
             Assert.StartsWith("REFUSED:", refused.Said, StringComparison.Ordinal);
@@ -153,6 +155,7 @@ public sealed class RuntimeCommandsTest : IDisposable
 
     public void Dispose()
     {
+        _publisher.Dispose();
         _directory.Dispose();
     }
 }

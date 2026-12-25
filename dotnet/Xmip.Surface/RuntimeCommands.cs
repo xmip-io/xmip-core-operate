@@ -46,10 +46,14 @@ public sealed class RuntimeCommands(
     /// runtime then judges what is on disk, and every node's slice is
     /// audited, then its ship.
     /// </summary>
-    public ClusterSave Save(ClusterConfiguration cluster)
+    public ClusterSave Save(ClusterConfiguration cluster, RoleContext publisher)
     {
         ArgumentNullException.ThrowIfNull(cluster);
 
+        if (cluster.Path != delivery.ClusterPath)
+        {
+            return Failed(cluster.Path, "REFUSED: unexpected configuration destination.");
+        }
         if (!cluster.Views.IsCluster)
         {
             // In the slicing's own words: declare a node first.
@@ -62,9 +66,13 @@ public sealed class RuntimeCommands(
         IReadOnlyList<NodeDelivery> deliveries = [];
         try
         {
-            if (!cluster.TryWrite(out string stale, () => deliveries = delivery.Deliver(cluster)))
+            if (!cluster.TryWrite(publisher, out string stale,
+                () => deliveries = delivery.Deliver(cluster, publisher)))
             {
-                return Failed(cluster.Path, stale) with { Stale = true };
+                return Failed(cluster.Path, stale) with
+                {
+                    Stale = publisher.CanPublish(cluster.Name),
+                };
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -120,7 +128,7 @@ public sealed class RuntimeCommands(
     /// technologies (ADR-0018, amendment 2026-09-26). Refused, in words, where
     /// <c>gui.toml</c> names no node or the runtime will not slice it.
     /// </summary>
-    public ConfigurationVerdict PlanNode()
+    public ConfigurationVerdict PlanNode(RoleContext publisher)
     {
         if (delivery.Node is not { Length: > 0 } node)
         {
@@ -147,7 +155,7 @@ public sealed class RuntimeCommands(
                     + "nothing was planned. Plan again when it is done."));
             }
 
-            sliced = delivery.Deliver(File.ReadAllText(delivery.ClusterPath), node);
+            sliced = delivery.Deliver(File.ReadAllText(delivery.ClusterPath), node, publisher);
         }
 
         Delivered(delivery.ClusterPath, sliced);

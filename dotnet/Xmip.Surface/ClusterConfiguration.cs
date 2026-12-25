@@ -30,6 +30,7 @@ public sealed class ClusterConfiguration
     // edit made elsewhere meanwhile is never overwritten unseen — the VS Code
     // designer refuses an edit on the same ground, by the document's version.
     private string _read;
+    private readonly string _originalCluster;
 
     private ClusterConfiguration(string path, string text, bool exists, string read)
     {
@@ -40,6 +41,7 @@ public sealed class ClusterConfiguration
         _begun = string.IsNullOrWhiteSpace(text);
         Views = new ConfigurationViews(string.Empty, false, []);
         Read();
+        _originalCluster = Name;
     }
 
     /// <summary>The cluster's file.</summary>
@@ -136,8 +138,17 @@ public sealed class ClusterConfiguration
     /// </summary>
     /// <exception cref="IOException">The file cannot be read or written.</exception>
     /// <exception cref="UnauthorizedAccessException">The file may not be written.</exception>
-    public bool TryWrite(out string refusal, Action? whileHeld = null)
+    public bool TryWrite(RoleContext publisher, out string refusal, Action? whileHeld = null)
     {
+        ArgumentNullException.ThrowIfNull(publisher);
+        bool Allowed() => publisher.CanPublish(Name)
+            && (_begun || _originalCluster == Name || publisher.CanPublish(_originalCluster));
+        if (!Allowed())
+        {
+            refusal = "REFUSED: Developer access required for the target configuration.";
+            return false;
+        }
+
         string? directory = System.IO.Path.GetDirectoryName(Path);
         if (!string.IsNullOrEmpty(directory))
         {
@@ -167,7 +178,7 @@ public sealed class ClusterConfiguration
         }
 
         byte[] bytes = new UTF8Encoding(false).GetBytes(Text);
-        WholeFile.Replace(Path, bytes);
+        WholeFile.Replace(Path, bytes, Allowed);
 
         _read = Fingerprint(bytes);
         Exists = true;

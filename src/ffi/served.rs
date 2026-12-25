@@ -63,19 +63,14 @@ unsafe fn listed(lists: [Str<'_>; 3]) -> Option<Result<Grants, Refusal>> {
         developers: names(developers),
         ..OperateConfiguration::default()
     };
-    Some(
-        operate
-            .grants()
-            .map(Grants::listed)
-            .map_err(Refusal::Invalid),
-    )
+    Some(Grants::hosted(&operate).map_err(Refusal::Invalid))
 }
 
 /// Serve what is posted to the handle (`xmip_operate_post_v1`) and the
 /// acts on the nodes of this process on an operate listener at `listen`,
 /// presenting `certificate` with `key` and taking a surface whose
-/// certificate reaches `anchors`; each proven caller holds the role the
-/// list naming it is for — `observers`, `operators`, `developers`, one
+/// certificate reaches `anchors`; installed grants come from the host's directory.
+/// Isolated Test or Development accepts `observers`, `operators`, `developers`, one
 /// name a line — and a caller no list names holds none. Audited as
 /// `program`.
 ///
@@ -125,8 +120,8 @@ pub unsafe extern "C" fn xmip_operate_serve_v2(
 
 /// Serve the same on this machine's local endpoint called `local` — a
 /// named pipe on Windows, a Unix domain socket elsewhere — each caller the
-/// account its process runs as, holding the role the list naming that
-/// account is for (ADR-0014, amendment 2026-10-13; ADR-0009, amendment
+/// account its process runs as, checked against the same directory
+/// as the TLS listener (ADR-0014, amendment 2026-10-13; ADR-0009, amendment
 /// 2026-11-07). Audited as `program`.
 ///
 /// # Safety

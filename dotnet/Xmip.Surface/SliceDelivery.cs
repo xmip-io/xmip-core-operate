@@ -105,11 +105,11 @@ public sealed class SliceDelivery(
     /// slices are the ones that stand; each node then says so. A save calls
     /// this while it holds the file (<see cref="ClusterConfiguration.TryWrite"/>),
     /// so no other Xmip save delivers in between.</summary>
-    public IReadOnlyList<NodeDelivery> Deliver(ClusterConfiguration cluster)
+    public IReadOnlyList<NodeDelivery> Deliver(ClusterConfiguration cluster, RoleContext publisher)
     {
         ArgumentNullException.ThrowIfNull(cluster);
 
-        if (!cluster.OnDisk())
+        if (cluster.Path != ClusterPath || !cluster.OnDisk())
         {
             string file = Path.GetFileName(cluster.Path);
             return (NodeDelivery[])[.. cluster.Nodes.Select(name => new NodeDelivery(
@@ -118,13 +118,35 @@ public sealed class SliceDelivery(
                 + "replaced it, and its slice stands. Nothing was delivered."))];
         }
 
-        return (NodeDelivery[])[.. cluster.Nodes.Select(name => Deliver(cluster.Text, name))];
+        return (NodeDelivery[])[.. cluster.Nodes.Select(name =>
+            WriteSlice(cluster.Text, cluster.Name, name, publisher))];
     }
 
     /// <summary>Slice <paramref name="text"/>, a cluster's file, for
     /// <paramref name="name"/> and put the slice where it can go.</summary>
-    public NodeDelivery Deliver(string text, string name)
+    public NodeDelivery Deliver(string text, string name, RoleContext publisher)
     {
+        ArgumentNullException.ThrowIfNull(publisher);
+        bool saved = publisher.Isolated || (File.Exists(ClusterPath)
+            && File.ReadAllText(ClusterPath) == text);
+        string why = "REFUSED: the slice must come from the saved cluster file.";
+        return saved && ConfigurationViews.TryRead(text, out ConfigurationViews views, out why)
+            ? WriteSlice(text, views.Cluster, name, publisher)
+            : new NodeDelivery(name, new SliceRefused(), why);
+    }
+
+    private NodeDelivery WriteSlice(
+        string text, string cluster, string name, RoleContext publisher)
+    {
+        ArgumentNullException.ThrowIfNull(publisher);
+        bool Allowed() => publisher.CanPublish(cluster);
+        if (!Allowed() || string.IsNullOrWhiteSpace(name) || name is "." or ".."
+            || name.IndexOfAny(['/', '\\', ':']) >= 0)
+        {
+            return new NodeDelivery(name, new SliceRefused(),
+                "REFUSED: invalid node or missing Developer grant for the target cluster.");
+        }
+
         if (!RuntimeLibrary.TryGetDesign(out RuntimeDesign? design, out string? refusal))
         {
             return new NodeDelivery(name, new SliceRefused(), refusal);
@@ -142,10 +164,25 @@ public sealed class SliceDelivery(
 
         try
         {
-            System.IO.Directory.CreateDirectory(folder);
-            WholeFile.Replace(
-                Path.Combine(folder, AuthorityCertificate), signed?.Authority ?? string.Empty);
-            WholeFile.Replace(path, signed?.Text ?? string.Empty);
+            if (signed is not { Text.Length: > 0, Authority.Length: > 0 })
+            {
+                return new NodeDelivery(name, new SliceRefused(), "REFUSED: unsigned slice.");
+            }
+            string certificate = Path.Combine(folder, AuthorityCertificate);
+            if (!publisher.Isolated)
+            {
+                if (!File.Exists(certificate) || File.ReadAllText(certificate) != signed.Authority)
+                {
+                    return new NodeDelivery(name, new SliceRefused(),
+                        "REFUSED: the target authority must be provisioned by an Administrator.");
+                }
+            }
+            else
+            {
+                System.IO.Directory.CreateDirectory(folder);
+                WholeFile.Replace(certificate, signed.Authority, Allowed);
+            }
+            WholeFile.Replace(path, signed.Text, Allowed);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

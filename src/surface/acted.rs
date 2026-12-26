@@ -2,8 +2,9 @@
 //! the node it is asked of, asked — written to Xmip Storage and not taken
 //! yet within the door's bound, its node taking it as soon as it runs —
 //! refused (ADR-0014, amendment 2026-11-13), or uncertain — sent, and the
-//! node lost before it answered, so it may have been done; what came of a pause or a
-//! resume of a scope; and what came of setting a secret.
+//! node lost before it answered, or the library panicked in the middle of
+//! it, so it may have been done; what came of a pause or a resume of a
+//! scope; and what came of setting a secret.
 
 use action::{Act, ActionId};
 use runtime::plane::remote::Outcome;
@@ -35,14 +36,15 @@ impl ActOutcome {
 
     /// The outcome of the status an act's export answered with
     /// (`xmip_remote_act_v1`, per object): `XMIP_OK` taken,
-    /// `XMIP_E_AGAIN` asked, `XMIP_E_TRUNCATED` uncertain, and refused for
-    /// every other.
+    /// `XMIP_E_AGAIN` asked, `XMIP_E_TRUNCATED` uncertain, and
+    /// `XMIP_E_PANIC` too, for a panic says nothing of how far the act came;
+    /// refused for every other.
     #[must_use]
     pub const fn of_status(code: i32) -> Self {
         match code {
             abi::ffi::status::OK => Self::Taken,
             abi::ffi::status::AGAIN => Self::Asked,
-            abi::ffi::status::TRUNCATED => Self::Uncertain,
+            abi::ffi::status::TRUNCATED | abi::ffi::status::PANIC => Self::Uncertain,
             _ => Self::Refused,
         }
     }
@@ -274,9 +276,13 @@ mod tests {
         assert!(said.starts_with("UNCERTAIN: the line dropped. "), "{said}");
         assert!(said.ends_with("check the state of its object before repeating it."));
         assert_eq!(acted.outcome.said(&said), said, "said once");
+        // A panic says nothing of how far the act came (open problem 709).
+        for lost in [abi::ffi::status::TRUNCATED, abi::ffi::status::PANIC] {
+            assert_eq!(ActOutcome::of_status(lost), ActOutcome::Uncertain);
+        }
         assert_eq!(
-            ActOutcome::of_status(abi::ffi::status::TRUNCATED),
-            ActOutcome::Uncertain
+            ActOutcome::of_status(abi::ffi::status::INTERNAL),
+            ActOutcome::Refused
         );
 
         let scope = configure::fixture::test_cluster().node_scope(0);

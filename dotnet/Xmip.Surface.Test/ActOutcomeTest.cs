@@ -27,6 +27,7 @@ public sealed class ActOutcomeTest
         }
 
         Assert.Equal(Acted.Uncertain, ActOutcomes.Of(XmipStatus.Truncated));
+        Assert.Equal(Acted.Uncertain, ActOutcomes.Of(XmipStatus.Panic));
         Assert.Equal("asked", Acted.Asked.Word());
         Assert.Equal("uncertain", Acted.Uncertain.Word());
     }

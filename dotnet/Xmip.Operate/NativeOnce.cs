@@ -8,7 +8,9 @@ namespace Xmip.Operate;
 /// <summary>
 /// The one way a call that acts reads what it said: asked once, never again
 /// at a longer length, because asking again would act twice; a longer
-/// answer has an unknown outcome and must never be parsed as complete.
+/// answer has an unknown outcome and must never be parsed as complete, and
+/// so has a call that panicked, which says nothing of how far it came.
+/// Both are read as <see cref="XmipStatus.Truncated"/>.
 /// <see cref="NativeAnswer"/> is every call asked again at its true
 /// length.
 /// </summary>
@@ -55,7 +57,8 @@ internal static class NativeOnce
         {
             XmipStatus status = ask(state, rented, out nuint length);
 
-            return length > (nuint)rented.Length || status == XmipStatus.Truncated
+            return length > (nuint)rented.Length
+                || status is XmipStatus.Truncated or XmipStatus.Panic
                 ? read(
                     state,
                     XmipStatus.Truncated,

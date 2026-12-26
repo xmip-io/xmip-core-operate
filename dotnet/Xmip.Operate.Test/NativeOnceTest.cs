@@ -27,4 +27,25 @@ public sealed class NativeOnceTest
             return XmipStatus.Ok;
         }
     }
+
+    // A panic says nothing of how far the act came (open problem 709), so
+    // it is never read as a refusal, nor asked again.
+    [Fact]
+    public void AnActThatPanickedMayHaveBeenDoneAndIsNotRepeated()
+    {
+        int calls = 0;
+        XmipStatus status = NativeOnce.Ask(0, 1024, Ask, out string said);
+
+        Assert.Equal(1, calls);
+        Assert.Equal(XmipStatus.Truncated, status);
+        Assert.Equal(
+            RuntimeRulesTest.Rules.Sentences.Phrase(Phrase.UncertainAct), said);
+
+        XmipStatus Ask(int state, Span<byte> answer, out nuint needed)
+        {
+            calls++;
+            needed = 0;
+            return XmipStatus.Panic;
+        }
+    }
 }

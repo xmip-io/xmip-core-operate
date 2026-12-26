@@ -20,8 +20,8 @@ public static class ActOutcomes
     /// <summary>
     /// <see cref="Acted.Taken"/> for <c>XMIP_OK</c>,
     /// <see cref="Acted.Asked"/> for <c>XMIP_E_AGAIN</c> — asked, not a
-    /// failure — <see cref="Acted.Uncertain"/> for <c>XMIP_E_TRUNCATED</c>,
-    /// and <see cref="Acted.Refused"/> for any other.
+    /// failure — <see cref="Acted.Uncertain"/> for <c>XMIP_E_TRUNCATED</c>
+    /// and <c>XMIP_E_PANIC</c>, and <see cref="Acted.Refused"/> for any other.
     /// </summary>
     public static Acted Of(XmipStatus status)
     {

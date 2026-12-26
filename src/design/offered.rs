@@ -9,8 +9,7 @@
 //! that fit a call; and the words of what configure does not own —
 //! `[tuning]`'s keys and the role words — are handed in by the runtime that
 //! owns them ([`crate::design::views::Views::offering`]). The VS Code
-//! designer and the Operation Desktop's Configure page both draw this list
-//! and hold no rule.
+//! designer draws this list and holds no rule.
 
 use std::collections::BTreeSet;
 

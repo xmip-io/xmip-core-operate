@@ -182,6 +182,11 @@ pub fn stage(stage: &str) -> String {
         .to_string()
 }
 
+/// What an operator does about an act that was sent and never answered: it is
+/// neither taken nor refused, and repeating it blind may do it twice.
+pub const UNCERTAIN_ACT: &str =
+    "The act may have been done: check the state of its object before repeating it.";
+
 /// What a process stage holding Subscriptions alone says.
 pub const NO_WORK_PROCESS: &str = "no Work Process placed";
 

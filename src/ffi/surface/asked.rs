@@ -11,7 +11,7 @@
 
 use abi::ffi::{Str, status};
 use abi::operate::surface::Surface as Handle;
-use abi::operate::words::outcome::{ASKED, REFUSED, TAKEN};
+use abi::operate::words::outcome::{ASKED, REFUSED, TAKEN, UNCERTAIN};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -83,8 +83,8 @@ struct SecretAsked {
 /// ADR-0052, amendment 2026-12-09), the input
 /// `{"action","objects":[{"node","target","expected"}]}`, as `caller`:
 /// `{"results":[{"node","target","outcome","said"}]}` in the objects'
-/// order, each outcome `XMIP_ACTED_TAKEN`, `_ASKED` or `_REFUSED` (section
-/// 28.3). Each node is asked once, carrying every object of its own. A
+/// order, each outcome `XMIP_ACTED_TAKEN`, `_ASKED`, `_REFUSED` or
+/// `_UNCERTAIN` (section 28.3). Each node is asked once, carrying every object of its own. A
 /// snapshot takes no act and says why of each.
 ///
 /// # Safety
@@ -132,8 +132,8 @@ pub unsafe extern "C" fn xmip_surface_act_v1(
 /// Pause or resume a scope, the input `{"scope","action","who"}`, the
 /// action `pause` or `resume`, asked as `caller` at the door of the node
 /// it is on (ADR-0014, amendment 2026-12-09): `{"applied","outcome",
-/// "result"}`, the outcome `XMIP_ACTED_TAKEN`, `_ASKED` or `_REFUSED`
-/// (section 28.3). A snapshot takes no pause and says why.
+/// "result"}`, the outcome `XMIP_ACTED_TAKEN`, `_ASKED`, `_REFUSED`
+/// or `_UNCERTAIN` (section 28.3). A snapshot takes no pause and says why.
 ///
 /// # Safety
 /// As `asking`.
@@ -262,7 +262,8 @@ pub unsafe extern "C" fn xmip_surface_secrets_v1(
 
 /// Set a secret through a node, the input `{"node","name","kind"}`, the
 /// value the argument — never written anywhere but to the node — asked as
-/// `caller`: `{"applied","result"}`.
+/// `caller`: `{"applied","outcome","result"}`, the outcome `XMIP_ACTED_*`
+/// (section 28.3).
 ///
 /// # Safety
 /// As `asking`.
@@ -296,7 +297,11 @@ pub unsafe extern "C" fn xmip_surface_set_secret_v1(
                         "",
                     ),
                 };
-                Ok(json!({ "applied": set.applied, "result": set.result }).to_string())
+                let outcome = code(set.outcome);
+                Ok(
+                    json!({ "applied": set.applied, "outcome": outcome, "result": set.result })
+                        .to_string(),
+                )
             },
         )
     }
@@ -313,6 +318,7 @@ const fn code(outcome: ActOutcome) -> i32 {
         ActOutcome::Taken => TAKEN,
         ActOutcome::Asked => ASKED,
         ActOutcome::Refused => REFUSED,
+        ActOutcome::Uncertain => UNCERTAIN,
     }
 }
 

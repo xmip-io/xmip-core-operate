@@ -1,8 +1,9 @@
 //! FFPD edits produce ordinary TOML. Resolution is checked before publication.
 //! Other callers retain the stricter edit contract.
 
+use super::entry::{add_entry, walk};
 use super::kinds::{Holder, KINDS, Reads, holds};
-use super::view_edit::{ClusterEdit, add_entry};
+use super::view_edit::ClusterEdit;
 use crate::Refusal;
 use configure::section::SECTIONS;
 use toml_edit::Table;
@@ -41,7 +42,7 @@ pub(super) fn location(root: &mut Table, port: &[String], name: &str) -> Result<
     if section != SECTIONS || name.trim().is_empty() {
         return Err("a designed Port and Location name are required".into());
     }
-    let table = super::view_edit::walk(root, port, false)?;
+    let table = walk(root, port, false)?;
     match list.as_str() {
         "receive_ports" => {
             let at = [section.clone(), owner.clone(), "receive_locations".into()];
@@ -143,20 +144,22 @@ send_locations = ['First'] # keep
 
     #[test]
     fn a_missing_address_is_editable_but_refused_before_signing() {
-        let text = "[service]\nshort_name='Test'\n[nodes.worker]\nroles='sending'\n";
-        let section = ["nodes", "worker", "send_locations"];
+        let cluster = configure::fixture::test_cluster();
+        let node = &cluster.with_role("sending").name;
+        let text = format!("[service]\nshort_name='Test'\n[nodes.{node}]\nroles='sending'\n");
+        let section = ["nodes", node, "send_locations"];
         let add = json!({"add-entry":{"section":section,"name":"Out"}});
-        let incomplete = edit(text, &json!({"design":add}).to_string()).expect("editable");
+        let incomplete = edit(&text, &json!({"design":add}).to_string()).expect("editable");
         assert_ne!(runtime::start::validate(&incomplete).len(), 0);
         let place = file::temporary::Folder::new("unresolved-design");
         let authority = place.join("authority");
-        let signed = runtime::signed::sliced_signed(&incomplete, "worker", None, Some(&authority));
+        let signed = runtime::signed::sliced_signed(&incomplete, node, None, Some(&authority));
         assert!(signed.is_err());
         assert!(!authority.exists());
-        let fix = json!({"set":{"section":["nodes","worker","send_locations","Out"],
+        let fix = json!({"set":{"section":["nodes",node,"send_locations","Out"],
             "key":["address"], "value":"'file:///out'"}});
         let changed = edit(&incomplete, &json!({"design":fix}).to_string()).expect("address");
-        let sliced = configure::slice(&changed, "worker").expect("slice");
+        let sliced = configure::slice(&changed, node).expect("slice");
         assert!(configure::parse_toml(&sliced).is_ok(), "{sliced}");
     }
 }

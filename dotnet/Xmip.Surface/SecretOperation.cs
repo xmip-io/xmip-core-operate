@@ -1,3 +1,5 @@
+using Xmip.Abi.Operate;
+
 namespace Xmip.Surface;
 
 /// <summary>
@@ -9,6 +11,11 @@ public sealed record SecretOperation(string Node, string Name, bool Applied, str
 {
     /// <summary>The act's word, as the node's audit records it.</summary>
     public const string Act = "set";
+
+    /// <summary>What came of it: taken where it was set, refused where it
+    /// was not, unless the node was lost before it answered and it may have
+    /// been set (<see cref="Acted.Uncertain"/>).</summary>
+    public Acted Outcome { get; init; } = Applied ? Acted.Taken : Acted.Refused;
 
     /// <summary>Not set, with why.</summary>
     public static SecretOperation Declined(string node, string name, string why)

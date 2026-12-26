@@ -172,7 +172,7 @@ internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, Tim
 
     /// <summary>Pause or resume <paramref name="scope"/>, asked as
     /// <paramref name="caller"/> at the door of the node it is on: taken,
-    /// asked or refused (ADR-0014, amendment 2026-12-09).</summary>
+    /// asked, refused or uncertain (ADR-0014, amendment 2026-12-09).</summary>
     public ScopeOperation Control(
         HeldCaller? caller, string scope, ScopeAction action, string who)
     {
@@ -351,12 +351,13 @@ internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, Tim
 
     // XMIP_ACTED_*, as section 28.3 numbers what came of an act; any number
     // the header does not name is refused.
-    private static Acted Outcome(int outcome)
+    internal static Acted Outcome(int outcome)
     {
         return outcome switch
         {
             (int)Acted.Taken => Acted.Taken,
             (int)Acted.Asked => Acted.Asked,
+            (int)Acted.Uncertain => Acted.Uncertain,
             _ => Acted.Refused,
         };
     }

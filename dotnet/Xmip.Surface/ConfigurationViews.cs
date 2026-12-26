@@ -7,7 +7,7 @@ namespace Xmip.Surface;
 /// A cluster's <c>cluster.xmip</c> as the runtime views it, artifact kind by
 /// artifact kind (<c>xmip_operate.h</c> section 10,
 /// <c>xmip_cluster_views_v1</c>; ADR-0064, amendment 2026-10-03): what the
-/// VS Code designer draws and the Operation Desktop's Configure page draws.
+/// VS Code designer draws and the GUI's configuration views show.
 /// Every kind, title, entry, field and sentence is the runtime's answer read
 /// as it came; nothing here decides what the file holds (ADR-0031,
 /// amendment 2026-10-05).

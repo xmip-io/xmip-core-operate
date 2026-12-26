@@ -1,20 +1,28 @@
 using System.Buffers;
 using System.Text;
 using Xmip.Abi.Module;
+using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
 
 /// <summary>
 /// The one way a call that acts reads what it said: asked once, never again
 /// at a longer length, because asking again would act twice; a longer
-/// answer has an unknown outcome and must never be parsed as complete. <see cref="NativeAnswer"/> is every call
-/// asked again at its true length.
+/// answer has an unknown outcome and must never be parsed as complete.
+/// <see cref="NativeAnswer"/> is every call asked again at its true
+/// length.
 /// </summary>
 internal static class NativeOnce
 {
     // Allow room for each result sentence and the echoed object identifiers.
     internal static int ActRoom(int baseline, int count, int inputBytes) =>
         checked(baseline + (count * 1024) + inputBytes);
+
+    // What an operator does about an act whose answer was lost: the
+    // runtime's phrase, the same for every surface.
+    internal static string Uncertain =>
+        RuntimeWords.Current?.Phrase(Phrase.UncertainAct)
+            ?? $"status {XmipStatus.Truncated:D}";
 
     /// <summary>The status <paramref name="ask"/> answered, and what it
     /// wrote into <paramref name="room"/> bytes in
@@ -51,7 +59,7 @@ internal static class NativeOnce
                 ? read(
                     state,
                     XmipStatus.Truncated,
-                    "The action may have completed. Check its outcome before trying again."u8)
+                    Encoding.UTF8.GetBytes(Uncertain))
                 : read(state, status, rented.AsSpan(0, (int)length));
         }
         finally

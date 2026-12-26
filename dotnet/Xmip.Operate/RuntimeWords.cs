@@ -33,6 +33,7 @@ public sealed partial class RuntimeWords
             ActOutcome(XmipStatus.Ok).Word,
             ActOutcome(XmipStatus.Again).Word,
             ActOutcome(XmipStatus.Invalid).Word,
+            ActOutcome(XmipStatus.Truncated).Word,
         ];
         _columns = [.. Enum.GetValues<NounList>().Select(Listed)];
         Current = this;
@@ -75,7 +76,7 @@ public sealed partial class RuntimeWords
     }
 
     /// <summary>The word of the outcome <paramref name="outcome"/>:
-    /// <c>taken</c>, <c>asked</c>, <c>refused</c>.</summary>
+    /// <c>taken</c>, <c>asked</c>, <c>refused</c>, <c>uncertain</c>.</summary>
     public string OutcomeWord(Acted outcome)
     {
         return _outcomeWords[(int)outcome];

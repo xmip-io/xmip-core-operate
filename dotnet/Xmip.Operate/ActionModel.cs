@@ -21,7 +21,7 @@ namespace Xmip.Operate;
 /// <param name="Says">What it does, one sentence.</param>
 /// <param name="Who">Who may take it.</param>
 /// <param name="When">The states it applies in; every state where empty.</param>
-/// <param name="Otherwise">Each state it is greyed in, and why.</param>
+/// <param name="Otherwise">Each state it is grayed in, and why.</param>
 public sealed record ActionDeclared(
     uint Id,
     ActionKind Kind,

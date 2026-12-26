@@ -16,10 +16,10 @@
 use toml_edit::{Item, Key, Table, Value};
 
 use crate::Refusal;
+use crate::design::entry::{remove_entry, walk};
 use crate::design::field::NAMED_BY;
 use crate::design::keys::of_table;
 use crate::design::references::{Reference, references};
-use crate::design::view_edit::{remove_entry, walk};
 use crate::design::written::written;
 use configure::cluster::NODES;
 

@@ -17,6 +17,7 @@ use super::Held;
 use crate::Refusal;
 use crate::ffi::rule::refuse;
 use crate::ffi::text::{json_of, object, scope_text, tell, texts, with_held};
+use crate::surface::acted::Acted;
 use action::ActionId;
 use runtime::plane::Outcome;
 use serde_json::{Value, json};
@@ -40,8 +41,10 @@ struct Object {
 /// objects' order, each status the outcome's: `XMIP_OK` taken;
 /// `XMIP_E_AUTH` refused by role, or no one; `XMIP_E_NOT_FOUND` refused by
 /// the node; `XMIP_E_INVALID` no action Xmip declares; `XMIP_E_IO` Xmip
-/// Storage did not answer; `XMIP_E_AGAIN` asked — not a failure.
-/// `XMIP_E_UNAVAILABLE` with why in `out` where the node did not answer;
+/// Storage did not answer; `XMIP_E_AGAIN` asked — not a failure;
+/// `XMIP_E_TRUNCATED` uncertain, sent and never answered, `said` telling
+/// what to do about it. `XMIP_E_UNAVAILABLE` with why in `out` where the
+/// node was not reached, nothing done;
 /// `XMIP_E_MALFORMED` where `objects` does not read, with why in `out`
 /// where it is UTF-8.
 ///
@@ -99,7 +102,9 @@ unsafe fn remote_act(
             .iter()
             .zip(answers)
             .map(|(one, (outcome, said))| {
-                json!({ "target": one.target, "status": status_of(outcome), "said": said })
+                let status = status_of(outcome);
+                let said = Acted::of(outcome, said).said;
+                json!({ "target": one.target, "status": status, "said": said })
             })
             .collect();
         Ok(object([("results", Value::Array(results))]).to_string())
@@ -117,6 +122,7 @@ const fn status_of(outcome: Outcome) -> i32 {
         Outcome::Invalid => status::INVALID,
         Outcome::Failed => status::IO,
         Outcome::Asked => status::AGAIN,
+        Outcome::Uncertain => status::TRUNCATED,
     }
 }
 
@@ -150,7 +156,7 @@ pub unsafe extern "C" fn xmip_secret_v1(
             return status::MALFORMED;
         };
         let (code, sentence) = match held.remote.set_secret(caller, node, (name, kind, value)) {
-            Ok((outcome, sentence)) => (status_of(outcome), sentence),
+            Ok((outcome, sentence)) => (status_of(outcome), Acted::of(outcome, sentence).said),
             Err(why) => (status::UNAVAILABLE, why),
         };
         // SAFETY: `said` has room for `cap` bytes and `said_len` is

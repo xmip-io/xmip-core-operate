@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use toml_edit::{InlineTable, Table, Value, value};
 
 use crate::Refusal;
-use crate::design::view_edit::{add_entry, walk};
+use crate::design::entry::{add_entry, walk};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

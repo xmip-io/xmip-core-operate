@@ -12,7 +12,7 @@ namespace Xmip.Surface;
 /// <param name="Target">What it is called there.</param>
 /// <param name="Type">Its type's name: Message, Journey, Subscription.</param>
 /// <param name="Action">The action's name: Replay, Resume, Pause.</param>
-/// <param name="Outcome">Taken, asked or refused.</param>
+/// <param name="Outcome">Taken, asked, refused or uncertain.</param>
 /// <param name="Said">The node's sentence, or why it was not asked.</param>
 public sealed record ObjectActed(
     string Node, string Target, string Type, string Action, Acted Outcome, string Said)

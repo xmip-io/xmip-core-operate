@@ -253,13 +253,13 @@ public sealed partial class SurfaceNode : IDisposable
         JsonTypeInfo<T> type)
         where T : class
     {
-        return TryTaken(ask, caller, input, again, type, out T? taken, out string? refusal)
+        return TryTaken(ask, caller, input, again, type, out T? taken, out string? refusal, out _)
             ? taken
             : throw new InvalidOperationException(refusal);
     }
 
     // The runtime's answer read as JSON where it took the asking, true; false
-    // with its words where it refused: asked again at its length only where
+    // with its words and its status where it refused: asked again at its length only where
     // `again` says asking twice changes nothing. Disposed, the caller's
     // defect.
     private bool TryTaken<T>(
@@ -270,6 +270,7 @@ public sealed partial class SurfaceNode : IDisposable
         JsonTypeInfo<T> type,
         [NotNullWhen(true)] out T? taken,
         [NotNullWhen(false)] out string? refusal,
+        out XmipStatus status,
         int room = Answered)
         where T : class
     {
@@ -279,9 +280,11 @@ public sealed partial class SurfaceNode : IDisposable
         {
             Taking<T> taking = new(ask, _handle, caller, input, type);
 
-            (taken, refusal) = again
-                ? NativeAnswer.Ask<Taking<T>, (T?, string?)>(taking, Answered, Asking, Reading)
-                : NativeOnce.Ask<Taking<T>, (T?, string?)>(taking, room, Asking, Reading);
+            (status, taken, refusal) = again
+                ? NativeAnswer.Ask<Taking<T>, (XmipStatus, T?, string?)>(
+                    taking, Answered, Asking, Reading)
+                : NativeOnce.Ask<Taking<T>, (XmipStatus, T?, string?)>(
+                    taking, room, Asking, Reading);
 
             if (taken is null)
             {
@@ -307,11 +310,11 @@ public sealed partial class SurfaceNode : IDisposable
                 (nuint)into.Length,
                 out length);
 
-        static (T?, string?) Reading(
+        static (XmipStatus, T?, string?) Reading(
             Taking<T> asked, XmipStatus status, ReadOnlySpan<byte> said) =>
             status == XmipStatus.Ok && asked.Type is { } read
-                ? (OperateJson.Read(said, read), null)
-                : (null, Encoding.UTF8.GetString(said));
+                ? (status, OperateJson.Read(said, read), null)
+                : (status, null, Encoding.UTF8.GetString(said));
     }
 
     // The node's refusal, in its words.

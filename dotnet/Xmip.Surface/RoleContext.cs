@@ -41,7 +41,8 @@ public sealed class RoleContext(Role role, HeldCaller? caller, bool installed = 
 
     /// <summary>Read access requires a grant or a remote-only observer surface.</summary>
     public bool MayObserve() =>
-        RemoteReadOnly || (Caller is not null && Role is >= Role.Observer and <= Role.Administrator);
+        RemoteReadOnly
+            || (Caller is not null && Role is >= Role.Observer and <= Role.Administrator);
 
     /// <summary>Only Administrators may manage access and replace Secrets.</summary>
     public bool MayAdminister() => Caller is not null && Role == Role.Administrator;

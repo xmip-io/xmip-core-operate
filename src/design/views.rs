@@ -25,10 +25,14 @@ use toml::{Table, Value};
 
 use crate::Refusal;
 use crate::design::field::{Field, beneath, fields, named};
-use crate::design::kinds::{Holder, KINDS, ROUTE, Reads, holds};
+use crate::design::kinds::{Holder, KINDS, Reads, holds};
 use crate::design::routes::Routes;
 use configure::cluster::NODES;
-use configure::section::{ApplicationSection, SECTIONS};
+use configure::section::SECTIONS;
+
+mod route;
+
+use route::routes;
 
 /// What a cluster's file is, view by view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -344,47 +348,6 @@ fn delivery_order(table: &Table) -> Vec<String> {
     Value::Table(table.clone())
         .try_into::<configure::DesignedSendPort>()
         .map_or_else(|_| Vec::new(), |port| port.leaves_by().to_vec())
-}
-
-type Answer = (Option<&'static str>, Vec<Entry>, Vec<Place>);
-
-/// Every Xmip Application held as a section, its routes drawn, and every
-/// binding.
-fn routes(containers: &[Container<'_>]) -> Answer {
-    let mut entries = Vec::new();
-    let mut places = vec![Place {
-        section: vec![SECTIONS.into()],
-        scope: "cluster".to_string(),
-    }];
-    for container in containers {
-        let Some(own) = container.table else { continue };
-        match container.holder {
-            Holder::Application => {
-                let section = ApplicationSection(own.clone());
-                let mut drawn = entry(container.section.clone(), section.name(), "", own);
-                drawn.scope = "Xmip Application".to_string();
-                match section.application() {
-                    Ok(document) => drawn.routes = Some(Routes::of(&document)),
-                    Err(error) => drawn.problems.push(error),
-                }
-                entries.push(drawn);
-            }
-            Holder::Binding => {
-                let name = container.section.last().map_or("", String::as_str);
-                entries.push(entry(
-                    container.section.clone(),
-                    name,
-                    &container.scope,
-                    own,
-                ));
-            }
-            Holder::Node => places.push(Place {
-                section: beneath(&container.section, &["applications"]),
-                scope: container.scope.clone(),
-            }),
-        }
-    }
-    (Some(ROUTE), entries, places)
 }
 
 fn entry(section: Vec<String>, name: &str, scope: &str, own: &Table) -> Entry {

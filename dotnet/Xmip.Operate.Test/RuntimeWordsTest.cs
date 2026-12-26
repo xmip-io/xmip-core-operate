@@ -73,6 +73,7 @@ public sealed class RuntimeWordsTest
         Assert.Equal("taken", Words.OutcomeWord(Acted.Taken));
         Assert.Equal("asked", Words.OutcomeWord(Acted.Asked));
         Assert.Equal("refused", Words.OutcomeWord(Acted.Refused));
+        Assert.Equal("uncertain", Words.OutcomeWord(Acted.Uncertain));
         Assert.Equal(
             (Acted.Asked, "asked"), Words.ActOutcome(XmipStatus.Again));
         Assert.Equal("subscription", Words.Columns(NounList.Subscriptions)[0]);

@@ -1,11 +1,14 @@
 //! What came of an operator's act, said once for every surface: taken by
 //! the node it is asked of, asked — written to Xmip Storage and not taken
-//! yet within the door's bound, its node taking it as soon as it runs — or
-//! refused (ADR-0014, amendment 2026-11-13); what came of a pause or a
+//! yet within the door's bound, its node taking it as soon as it runs —
+//! refused (ADR-0014, amendment 2026-11-13), or uncertain — sent, and the
+//! node lost before it answered, so it may have been done; what came of a pause or a
 //! resume of a scope; and what came of setting a secret.
 
 use action::{Act, ActionId};
 use runtime::plane::remote::Outcome;
+
+use super::english;
 
 /// What came of an act.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,45 +16,51 @@ pub enum ActOutcome {
     Taken,
     Asked,
     Refused,
+    /// It may have been done: the object is checked before it is repeated.
+    Uncertain,
 }
 
 impl ActOutcome {
-    /// The outcome of what a node's door answered: taken, asked, and
-    /// refused for every other.
+    /// The outcome of what a node's door answered: taken, asked,
+    /// uncertain, and refused for every other.
     #[must_use]
     pub const fn of(outcome: Outcome) -> Self {
         match outcome {
             Outcome::Taken => Self::Taken,
             Outcome::Asked => Self::Asked,
+            Outcome::Uncertain => Self::Uncertain,
             _ => Self::Refused,
         }
     }
 
     /// The outcome of the status an act's export answered with
-    /// (`xmip_remote_act_v1`, per object): `XMIP_OK` taken, `XMIP_E_AGAIN` asked, and
-    /// refused for every other.
+    /// (`xmip_remote_act_v1`, per object): `XMIP_OK` taken,
+    /// `XMIP_E_AGAIN` asked, `XMIP_E_TRUNCATED` uncertain, and refused for
+    /// every other.
     #[must_use]
     pub const fn of_status(code: i32) -> Self {
         match code {
             abi::ffi::status::OK => Self::Taken,
             abi::ffi::status::AGAIN => Self::Asked,
+            abi::ffi::status::TRUNCATED => Self::Uncertain,
             _ => Self::Refused,
         }
     }
 
-    /// Its word, lower case: `taken`, `asked`, `refused`.
+    /// Its word, lower case: `taken`, `asked`, `refused`, `uncertain`.
     #[must_use]
     pub const fn word(self) -> &'static str {
         match self {
             Self::Taken => "taken",
             Self::Asked => "asked",
             Self::Refused => "refused",
+            Self::Uncertain => "uncertain",
         }
     }
 
-    /// The sentence a person reads: `OK.`, `ASKED.` or `REFUSED:`, then
-    /// `result` — said once where the node's own sentence opens with the
-    /// word already, as a node's refusal does.
+    /// The sentence a person reads: `OK.`, `ASKED.`, `REFUSED:` or
+    /// `UNCERTAIN:`, then `result` — said once where the node's own sentence
+    /// opens with the word already, as a node's refusal does.
     #[must_use]
     pub fn said(self, result: &str) -> String {
         match self {
@@ -62,6 +71,10 @@ impl ActOutcome {
                     .iter()
                     .find_map(|word| result.strip_prefix(word));
                 format!("REFUSED: {}", own.unwrap_or(result))
+            }
+            Self::Uncertain => {
+                let own = result.strip_prefix("UNCERTAIN: ");
+                format!("UNCERTAIN: {}", own.unwrap_or(result))
             }
         }
     }
@@ -76,6 +89,18 @@ pub struct Acted {
 }
 
 impl Acted {
+    /// What a node's door answered for one object: its outcome, and `said`
+    /// as it stands — or, uncertain, what the operator does about it too.
+    #[must_use]
+    pub fn of(outcome: Outcome, said: String) -> Self {
+        let outcome = ActOutcome::of(outcome);
+        let said = match outcome {
+            ActOutcome::Uncertain => format!("{said}. {}", english::UNCERTAIN_ACT),
+            _ => said,
+        };
+        Self { outcome, said }
+    }
+
     /// Not asked of any node, for `why`.
     #[must_use]
     pub fn declined(why: impl Into<String>) -> Self {
@@ -131,7 +156,7 @@ impl ScopeAction {
 }
 
 /// What came of a pause or a resume of a scope: taken by its node, asked of
-/// it, or refused, and the sentence.
+/// it, refused or uncertain, and the sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeOperation {
     pub scope: String,
@@ -204,18 +229,67 @@ impl SecretRecord {
     }
 }
 
-/// What came of setting a secret: whether it was set, and the sentence.
+/// What came of setting a secret: whether it was set, the outcome, and the
+/// sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SecretOperation {
     pub node: String,
     pub name: String,
     pub applied: bool,
+    pub outcome: ActOutcome,
     pub result: String,
+}
+
+impl SecretOperation {
+    /// Setting the secret `name` on the node at `node`, and what `acted`
+    /// says came of it: a node's sentence as it stands, an uncertain one
+    /// opening with its word.
+    #[must_use]
+    pub fn of(node: &str, name: &str, acted: &Acted) -> Self {
+        Self {
+            node: node.to_string(),
+            name: name.to_string(),
+            applied: acted.applied(),
+            outcome: acted.outcome,
+            result: match acted.outcome {
+                ActOutcome::Uncertain => acted.outcome.said(&acted.said),
+                _ => acted.said.clone(),
+            },
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_act_that_may_have_been_done_is_never_said_refused() {
+        let acted = Acted::of(Outcome::Uncertain, "the line dropped".to_string());
+
+        assert_eq!(acted.outcome, ActOutcome::Uncertain);
+        assert_eq!(acted.outcome.word(), "uncertain");
+        assert!(!acted.applied());
+        let said = acted.outcome.said(&acted.said);
+        assert!(said.starts_with("UNCERTAIN: the line dropped. "), "{said}");
+        assert!(said.ends_with("check the state of its object before repeating it."));
+        assert_eq!(acted.outcome.said(&said), said, "said once");
+        assert_eq!(
+            ActOutcome::of_status(abi::ffi::status::TRUNCATED),
+            ActOutcome::Uncertain
+        );
+
+        let scope = configure::fixture::test_cluster().node_scope(0);
+        let paused = ScopeOperation::of(&scope, ScopeAction::Pause, &acted);
+        assert_eq!(
+            (paused.applied, paused.outcome),
+            (false, ActOutcome::Uncertain)
+        );
+        assert_eq!(paused.result, said);
+        let set = SecretOperation::of(&scope, "key", &acted);
+        assert_eq!((set.applied, set.outcome), (false, ActOutcome::Uncertain));
+        assert_eq!(set.result, said);
+    }
 
     #[test]
     fn an_outcome_is_said_in_one_of_three_words() {

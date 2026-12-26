@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using Xmip.Abi.Module;
+using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
 
@@ -46,11 +47,18 @@ public sealed partial class SurfaceNode
             again: false,
             OperateJson.Default.SurfaceActedWire,
             out SurfaceActedWire? said,
-            out refusal,
+            out string? why,
+            out XmipStatus status,
             NativeOnce.ActRoom(Answered, asked.Length, Encoding.UTF8.GetByteCount(input))))
         {
-            acted = null;
-            return false;
+            // Asked, and the answer lost: each may have been done, which is
+            // no refusal.
+            bool uncertain = status == XmipStatus.Truncated;
+            acted = uncertain
+                ? [.. asked.Select(one => (one.Node, one.Target, (int)Acted.Uncertain, why))]
+                : null;
+            refusal = uncertain ? null : why;
+            return uncertain;
         }
 
         (string, string, int, string)[] results = new (string, string, int, string)[
@@ -67,6 +75,7 @@ public sealed partial class SurfaceNode
         }
 
         acted = results;
+        refusal = null;
         return true;
     }
 
@@ -84,14 +93,20 @@ public sealed partial class SurfaceNode
 
         string asked = JsonSerializer.Serialize(
             new ControlAskedWire(scope, action, who), OperateJson.Default.ControlAskedWire);
-        ControlledWire said = Taken(
+
+        return TryTaken(
             RuntimeExports.SurfaceControl,
             caller?.Handle ?? 0,
             asked,
             again: false,
-            OperateJson.Default.ControlledWire);
-
-        return (said.Applied, said.Outcome, OperateJson.Text(said.Result));
+            OperateJson.Default.ControlledWire,
+            out ControlledWire? said,
+            out string? refusal,
+            out XmipStatus status)
+                ? (said.Applied, said.Outcome, OperateJson.Text(said.Result))
+                : status == XmipStatus.Truncated
+                    ? (false, (int)Acted.Uncertain, UncertainSaid(refusal))
+                    : throw new InvalidOperationException(refusal);
     }
 
     /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,
@@ -155,8 +170,8 @@ public sealed partial class SurfaceNode
     /// to the UTF-8 <paramref name="utf8"/>, which the caller holds and
     /// overwrites (<see cref="PinnedSecret"/>), through the node at
     /// <paramref name="node"/>, as <paramref name="caller"/>: whether it was
-    /// set, and the sentence.</summary>
-    public (bool Applied, string Result) SetSecret(
+    /// set, the outcome, XMIP_ACTED_*, and the sentence.</summary>
+    public (bool Applied, int Outcome, string Result) SetSecret(
         HeldCaller? caller, string node, string name, string kind, ReadOnlySpan<byte> utf8)
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -187,17 +202,28 @@ public sealed partial class SurfaceNode
                     into,
                     (nuint)into.Length,
                     out length),
-                static (_, status, json) => status == XmipStatus.Ok
-                    ? OperateJson.Read(json, OperateJson.Default.SecretSetWire)
-                    : throw Refused(json));
+                static (_, status, json) => SecretSet(status, json));
 
-            return (said.Applied, OperateJson.Text(said.Result));
+            return (said.Applied, said.Outcome, OperateJson.Text(said.Result));
         }
         finally
         {
             Exit();
         }
     }
+
+    // What setting a secret came to: said by the node, or lost on its way.
+    private static SecretSetWire SecretSet(XmipStatus status, ReadOnlySpan<byte> json) =>
+        status == XmipStatus.Ok
+            ? OperateJson.Read(json, OperateJson.Default.SecretSetWire)
+            : status == XmipStatus.Truncated
+                ? new SecretSetWire(
+                    false, (int)Acted.Uncertain, UncertainSaid(NativeOnce.Uncertain))
+                : throw Refused(json);
+
+    // What the runtime says of an act whose answer was lost, its word first.
+    private static string UncertainSaid(string why) =>
+        RuntimeWords.Current?.ActSaid(Acted.Uncertain, why) ?? why;
 
     // What a secret is set with: its value the caller's bytes.
     private readonly ref struct Setting

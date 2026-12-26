@@ -22,7 +22,8 @@ public sealed class RoleAssignment(Role? stated, IDirectory? directory, bool ins
     /// <summary>The configuration key naming the directory's kind.</summary>
     public const string DirectoryKey = "Xmip:Directory";
 
-    /// <summary>Use installed security unless an isolated run explicitly names its tester.</summary>
+    /// <summary>Use installed security unless an isolated run explicitly names
+    /// its tester.</summary>
     public static RoleAssignment From(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);

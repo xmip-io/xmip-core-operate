@@ -12,8 +12,7 @@ namespace Xmip.Operate;
 /// 2026-10-03; ADR-0031, amendment 2026-10-05). The views, a Xmip
 /// Application's routes, a filter's text and structure, every edit and the
 /// slicing are <c>xmip-core-configure</c>'s, forwarded by the runtime's
-/// library; this binds each of the six once for every .NET surface, and the
-/// Operation Desktop's Configure page draws what they answer.
+/// library; this binds each of the six once for every .NET surface.
 /// </summary>
 /// <remarks>One instance serves a whole process from any thread. Answers are
 /// returned in memory. Topology also reads configuration dependencies relative

@@ -19,6 +19,7 @@
 mod draft;
 pub mod edit;
 mod element;
+mod entry;
 pub mod field;
 pub mod filter;
 pub mod identity;

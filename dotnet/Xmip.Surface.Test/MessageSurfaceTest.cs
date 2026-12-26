@@ -112,10 +112,13 @@ public sealed class MessageSurfaceTest : IDisposable
         foreach (RoleContext context in new[] { observer, missing })
         {
             GatedOperator gate = new(inner, context, audit);
-            Assert.False(gate.TrySecrets("node", other.Caller, out IReadOnlyList<SecretRecord>? secrets, out string? denied));
+            Assert.False(gate.TrySecrets(
+                "node", other.Caller, out IReadOnlyList<SecretRecord>? secrets,
+                out string? denied));
             Assert.Null(secrets);
             Assert.StartsWith("REFUSED. ", denied, StringComparison.Ordinal);
-            Assert.False(gate.TryAudit(new AuditQuery(), other.Caller, out AuditRead? records, out denied));
+            Assert.False(gate.TryAudit(
+                new AuditQuery(), other.Caller, out AuditRead? records, out denied));
             Assert.Null(records);
             Assert.StartsWith("REFUSED. ", denied, StringComparison.Ordinal);
         }

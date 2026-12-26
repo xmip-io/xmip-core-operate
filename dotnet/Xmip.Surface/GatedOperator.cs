@@ -271,7 +271,9 @@ public sealed class GatedOperator(
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        if (!Admits("read audit", query.Location ?? query.Pattern ?? "cluster", out _, out string refused))
+        string scope = query.Location ?? query.Pattern ?? "cluster";
+
+        if (!Admits("read audit", scope, out _, out string refused))
         {
             read = null;
             refusal = refused;

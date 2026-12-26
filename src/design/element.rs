@@ -5,7 +5,8 @@
 use toml_edit::{Table, value};
 
 use crate::Refusal;
-use crate::design::view_edit::{Given, walk};
+use crate::design::entry::walk;
+use crate::design::view_edit::Given;
 
 /// Append an inline table of `values` to the array at `key` of `table`.
 pub(crate) fn add(table: &mut Table, key: &[String], values: &[Given]) -> Result<(), Refusal> {

@@ -81,7 +81,8 @@ pub unsafe extern "C" fn xmip_sentence_v1(
 }
 
 /// `xmip_act_said_v1`: an act's outcome (`XMIP_ACTED_*`) and the node's
-/// words as a person reads them: `OK.`, `ASKED.` or `REFUSED:`, then them.
+/// words as a person reads them: `OK.`, `ASKED.`, `REFUSED:` or
+/// `UNCERTAIN:`, then them.
 ///
 /// # Safety
 /// `result` points at its stated length of readable bytes; `out` has room
@@ -99,6 +100,7 @@ pub unsafe extern "C" fn xmip_act_said_v1(
             outcome::TAKEN => ActOutcome::Taken,
             outcome::ASKED => ActOutcome::Asked,
             outcome::REFUSED => ActOutcome::Refused,
+            outcome::UNCERTAIN => ActOutcome::Uncertain,
             _ => return status::INVALID,
         };
         // SAFETY: the caller's contract is `answer`'s, passed on whole.

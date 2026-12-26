@@ -21,7 +21,7 @@ public partial interface IOperatorSurface
         [NotNullWhen(false)] out string? refusal)
     {
         secrets = null;
-        refusal = "No node is connected to list Secret metadata.";
+        refusal = "this surface reaches no node, so lists no secrets";
         return false;
     }
 
@@ -43,6 +43,6 @@ public partial interface IOperatorSurface
         string who,
         HeldCaller? caller)
     {
-        return SecretOperation.Declined(node, name, "No node is connected to set a Secret.");
+        return SecretOperation.Declined(node, name, "this surface reaches no node to set a secret");
     }
 }

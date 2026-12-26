@@ -350,12 +350,11 @@ cluster's `cluster.xmip` read, edited and sliced — is `RuntimeRules.Design`
 (`RuntimeDesign`): `TryViews`, `TryEdit`, `TrySlices`, `TryFilterStructure`
 and `TryFilterText`, each the header's JSON or text, or the runtime's
 refusal; `Xmip.Surface` reads them as `ConfigurationViews`, `ClusterEdit` and
-`NodeSlice`, which the desktop's Configure page draws and sends; the cluster's
-file it edits — opened, compared, locked and written whole
+`NodeSlice`, which the GUI's configuration views and its Party administration
+draw and send; the cluster's file — opened, compared, locked and written whole
 (`ClusterConfiguration`), sliced and delivered to each node
-(`SliceDelivery`, `NodeDelivery`, `SliceDelivery.From` for where), and
-validated, saved and planned with every step audited (`RuntimeCommands`) —
-is `Xmip.Surface`'s too, beneath the page. Section 12 — the
+(`SliceDelivery`, `NodeDelivery`, `SliceDelivery.From` for where) — is
+`Xmip.Surface`'s too, beneath them. Section 12 — the
 technologies the runtime carries and what each declares a Location may set —
 is `RuntimeRules.Catalogue` (`RuntimeCatalogue`): `TryRead` brings back the
 header's JSON, every technology or the one named; no .NET surface reads it

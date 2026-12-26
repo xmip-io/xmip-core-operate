@@ -296,4 +296,4 @@ internal sealed record FailedAskedWire(string Scope, ulong From, uint Most);
 
 internal sealed record SecretAskedWire(string Node, string Name, string Kind);
 
-internal sealed record SecretSetWire(bool Applied, string? Result);
+internal sealed record SecretSetWire(bool Applied, int Outcome, string? Result);

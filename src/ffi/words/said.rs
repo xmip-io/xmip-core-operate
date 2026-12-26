@@ -27,6 +27,7 @@ pub unsafe extern "C" fn xmip_phrase_v1(which: i32, out: *mut Str<'_>) -> i32 {
             phrase::NOTHING_RECORDED => english::mood_or_nothing(None),
             phrase::NO_AUDIT_DIRECTORY => english::NO_AUDIT_DIRECTORY,
             phrase::NO_WORK_PROCESS => english::NO_WORK_PROCESS,
+            phrase::UNCERTAIN_ACT => english::UNCERTAIN_ACT,
             _ => return status::INVALID,
         };
         // SAFETY: `out` is writable per the contract.
@@ -48,6 +49,7 @@ pub unsafe extern "C" fn xmip_act_outcome_v1(code: i32, out: *mut i32, word: *mu
             ActOutcome::Taken => words::outcome::TAKEN,
             ActOutcome::Asked => words::outcome::ASKED,
             ActOutcome::Refused => words::outcome::REFUSED,
+            ActOutcome::Uncertain => words::outcome::UNCERTAIN,
         };
         // SAFETY: `out` is writable per the contract.
         unsafe { out.write(number) };
@@ -140,6 +142,15 @@ mod tests {
         // SAFETY: as above.
         unsafe { xmip_act_outcome_v1(status::AUTH, &raw mut outcome, &raw mut said) };
         assert_eq!(outcome, words::outcome::REFUSED);
+        // SAFETY: as above.
+        unsafe { xmip_act_outcome_v1(status::TRUNCATED, &raw mut outcome, &raw mut said) };
+        assert_eq!(
+            (outcome, text(said)),
+            (words::outcome::UNCERTAIN, "uncertain".to_string())
+        );
+        // SAFETY: as above.
+        unsafe { xmip_phrase_v1(phrase::UNCERTAIN_ACT, &raw mut said) };
+        assert_eq!(text(said), english::UNCERTAIN_ACT);
     }
 
     #[test]

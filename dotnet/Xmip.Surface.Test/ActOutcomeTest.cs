@@ -4,11 +4,11 @@ using Xmip.Abi.Operate;
 namespace Xmip.Surface.Test;
 
 /// <summary>
-/// An act at a node's door comes to one of three outcomes (ADR-0014,
+/// An act at a node's door comes to one of four outcomes (ADR-0014,
 /// amendment 2026-11-13): taken, asked — written to Xmip Storage and not
-/// taken yet, the status <c>XMIP_E_AGAIN</c>, which is no failure — or
-/// refused; every act's record carries it, and every command says it first
-/// in words.
+/// taken yet, the status <c>XMIP_E_AGAIN</c>, which is no failure —
+/// refused, or uncertain, sent and never answered; every act's record carries
+/// it, and every command says it first in words.
 /// </summary>
 public sealed class ActOutcomeTest
 {
@@ -26,7 +26,9 @@ public sealed class ActOutcomeTest
             Assert.Equal(Acted.Refused, ActOutcomes.Of(refused));
         }
 
+        Assert.Equal(Acted.Uncertain, ActOutcomes.Of(XmipStatus.Truncated));
         Assert.Equal("asked", Acted.Asked.Word());
+        Assert.Equal("uncertain", Acted.Uncertain.Word());
     }
 
     [Fact]
@@ -52,5 +54,8 @@ public sealed class ActOutcomeTest
             "ASKED. asked of receiving; not taken yet",
             ActOutcomes.Said(Acted.Asked, "asked of receiving; not taken yet"));
         Assert.Equal("REFUSED: gone", ActOutcomes.Said(Acted.Refused, "gone"));
+        Assert.Equal(
+            "UNCERTAIN: the line dropped",
+            ActOutcomes.Said(Acted.Uncertain, "the line dropped"));
     }
 }

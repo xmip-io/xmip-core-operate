@@ -288,12 +288,8 @@ pub trait OperatorSurface {
         (_kind, _value): (&str, &str),
         _who: &str,
     ) -> SecretOperation {
-        SecretOperation {
-            node: node.to_string(),
-            name: name.to_string(),
-            applied: false,
-            result: format!("{} reaches no node to set a secret", self.source()),
-        }
+        let why = format!("{} reaches no node to set a secret", self.source());
+        SecretOperation::of(node, name, &Acted::declined(why))
     }
 }
 

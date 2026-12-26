@@ -454,7 +454,19 @@ mod tests {
         // SAFETY: `out` is writable; on refusal it is not written.
         let code = unsafe { xmip_operate_v1(1, out.as_mut_ptr()) };
 
-        assert_eq!(abi::operate::XMIP_OPERATE_VERSION, 2);
+        assert_eq!(code, status::UNSUPPORTED);
+    }
+
+    #[test]
+    fn a_surface_built_before_an_act_could_be_uncertain_is_refused() {
+        // Version 2 knew three outcomes; a surface built against it would
+        // say an act that may have been done was refused.
+        let mut out = std::mem::MaybeUninit::<Operate>::uninit();
+
+        // SAFETY: `out` is writable; on refusal it is not written.
+        let code = unsafe { xmip_operate_v1(2, out.as_mut_ptr()) };
+
+        assert_eq!(abi::operate::XMIP_OPERATE_VERSION, 3);
         assert_eq!(code, status::UNSUPPORTED);
     }
 

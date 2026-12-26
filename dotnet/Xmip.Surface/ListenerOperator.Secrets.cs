@@ -41,7 +41,11 @@ public abstract partial class ListenerOperator
 
         // The bytes pass on as they came: no string is made of them, and the
         // caller wipes them.
-        (bool applied, string result) = _held.Node.SetSecret(caller, node, name, kind, utf8);
-        return new SecretOperation(node, name, applied, result);
+        (bool applied, int outcome, string result) =
+            _held.Node.SetSecret(caller, node, name, kind, utf8);
+        return new SecretOperation(node, name, applied, result)
+        {
+            Outcome = HeldSurface.Outcome(outcome),
+        };
     }
 }

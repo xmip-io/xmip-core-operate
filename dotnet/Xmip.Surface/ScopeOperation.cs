@@ -12,7 +12,7 @@ public sealed record ScopeOperation(
 {
     /// <summary>What came of it: taken where it was applied, refused where
     /// it was not, unless the node's door said asked (<see cref="Acted"/>;
-    /// ADR-0014, amendment 2026-12-09).</summary>
+    /// ADR-0014, amendment 2026-12-09) or was lost before it answered.</summary>
     public Acted Outcome { get; init; } = Applied ? Acted.Taken : Acted.Refused;
 
     /// <summary>

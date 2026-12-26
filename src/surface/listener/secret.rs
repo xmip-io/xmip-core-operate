@@ -7,7 +7,7 @@ use runtime::plane::remote::Outcome;
 use super::ListenerSurface;
 use crate::Refusal;
 use crate::surface::OperatorSurface;
-use crate::surface::acted::{SecretOperation, SecretRecord};
+use crate::surface::acted::{Acted, SecretOperation, SecretRecord};
 
 impl ListenerSurface {
     /// The secrets the node at `node` keeps, asked as `caller` (0: this
@@ -29,7 +29,8 @@ impl ListenerSurface {
     }
 
     /// Set the secret `name` of `kind` to `value` on the node at `node`,
-    /// asked as `caller` (0: this side). A node that did not answer is lost.
+    /// asked as `caller` (0: this side). A node that did not answer is
+    /// lost, and the setting uncertain where it had been asked.
     pub fn set_secret_as(
         &self,
         caller: u64,
@@ -37,25 +38,21 @@ impl ListenerSurface {
         name: &str,
         (kind, value): (&str, &str),
     ) -> SecretOperation {
-        let declined = |result: String| SecretOperation {
-            node: node.to_string(),
-            name: name.to_string(),
-            applied: false,
-            result,
-        };
-        let Some(remote) = &self.node else {
-            return declined(self.source());
-        };
-
-        match remote.set_secret(caller, node, (name, kind, value)) {
-            Ok((outcome, said)) => SecretOperation {
-                applied: outcome == Outcome::Taken,
-                ..declined(said)
+        let acted = match &self.node {
+            None => Acted::declined(self.source()),
+            Some(remote) => match remote.set_secret(caller, node, (name, kind, value)) {
+                Ok((outcome, said)) => {
+                    if outcome == Outcome::Uncertain {
+                        self.lost(said.clone());
+                    }
+                    Acted::of(outcome, said)
+                }
+                Err(said) => {
+                    self.lost(said.clone());
+                    Acted::declined(said)
+                }
             },
-            Err(said) => {
-                self.lost(said.clone());
-                declined(said)
-            }
-        }
+        };
+        SecretOperation::of(node, name, &acted)
     }
 }

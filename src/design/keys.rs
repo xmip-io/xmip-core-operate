@@ -217,6 +217,7 @@ fn bound_own(location: &Shapes, table: &[String]) -> Vec<Key> {
             settings: LocationSettings::default(),
             contract_settings: LocationSettings::default(),
             accept: configure::Accept::default(),
+            limits: configure::ReceiveLimits::default(),
             prepare: Vec::new(),
             transform: None,
             promote: None,

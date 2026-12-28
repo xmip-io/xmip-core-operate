@@ -5,6 +5,7 @@
 //! tries it again on its own loop (ADR-0052, note of 2026-10-05), deciding
 //! afresh what it follows as it reconnects.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -13,17 +14,15 @@ use xcore::lock::Locked;
 use xcore::wake::Revision;
 
 use super::ListenerSurface;
-use crate::surface::{OperatorSurface, SurfaceChange, rest_until, stopped};
-
-/// How long a follow waits for the node to tell before it looks again. The
-/// surface's end (`ListenerSurface::end`) wakes it at once; a stop raised
-/// alone is heard within it.
-const TURN: Duration = Duration::from_secs(1);
+use crate::surface::{OperatorSurface, REST, SurfaceChange, rest_until};
 
 impl ListenerSurface {
     /// Tell `each` what the surface is at now, then once each time the
-    /// runtime's follow tells, until `stop` is raised.
-    pub(super) fn follow(&self, stop: &Revision, each: &mut dyn FnMut(&SurfaceChange)) {
+    /// runtime's follow tells, until `stop` is raised or the surface ends
+    /// ([`ListenerSurface::end`]): one wait, on the stop, which each telling
+    /// wakes. Until 2026-12-28 it waited on the tellings a second at a time,
+    /// so `xmip`'s Ctrl+C was heard up to a second late (open problem 342).
+    pub(super) fn follow(&self, stop: &Arc<Revision>, each: &mut dyn FnMut(&SurfaceChange)) {
         each(&SurfaceChange {
             revision: 0,
             source: self.source(),
@@ -34,10 +33,11 @@ impl ListenerSurface {
         };
 
         self.following.store(true, Ordering::Release);
+        node.waking(stop);
         let mut seen = 0;
 
-        while !stopped(stop) {
-            let Ok(told) = node.follow(Follows::Answered, seen, TURN) else {
+        while !node.ended() {
+            let Ok(told) = node.follow(Follows::Answered, seen, Duration::ZERO) else {
                 // Refused for good — the node is followed for another
                 // publication — and asked again it answers the same: the
                 // watch rests until its end rather than asking at once.
@@ -45,6 +45,10 @@ impl ListenerSurface {
                 break;
             };
             if told.told == seen {
+                let moved = || node.ended() || node.state().told != seen;
+                if stop.wait_unless(0, REST, moved) > 0 {
+                    break;
+                }
                 continue;
             }
             seen = told.told;

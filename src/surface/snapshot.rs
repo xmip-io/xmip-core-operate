@@ -44,6 +44,20 @@ struct Cached {
     revision: u64,
 }
 
+/// What came of reading the file again as a change of it was told.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Reread {
+    /// What is held is what the file says.
+    Current,
+    /// It could not be read, and what was read last stands: what makes it
+    /// readable changes it, and is told.
+    Unread,
+    /// Another program holds it open and shares it with no one, which
+    /// Windows alone lets one do. Windows tells nobody as it is let go
+    /// (measured 2026-12-28), so whoever waits for it asks again.
+    Held,
+}
+
 /// A publication's file, read.
 pub struct SnapshotSurface {
     path: PathBuf,
@@ -116,18 +130,18 @@ impl SnapshotSurface {
     // so a copy renamed over the last with every stamp it had is another
     // publication. A file that could not be read at all is a moment, not a
     // verdict — a publisher renaming over it — and what was read last
-    // stands (`false`).
+    // stands.
     #[expect(
         clippy::significant_drop_tightening,
         reason = "one flight: the cache stays locked across the read and the parse, so a \
                   publication is parsed once and its revision counted once"
     )]
-    fn refresh(&self, told: bool) -> (Arc<PublicationReading>, bool) {
+    fn refresh(&self, told: bool) -> (Arc<PublicationReading>, Reread) {
         let mut cached = self.cached.locked();
         let file = stamp(&self.path);
         let known = match file {
             Some(_) if told => match identity(&self.path) {
-                None => return (self.held(&cached), false),
+                None => return (self.held(&cached), Reread::Unread),
                 known => known,
             },
             _ => None,
@@ -139,13 +153,16 @@ impl SnapshotSurface {
         {
             let held = Arc::clone(held);
             cached.identity = known.or(cached.identity);
-            return (held, true);
+            return (held, Reread::Current);
         }
 
         let text = match file.map(|_| std::fs::read_to_string(&self.path)) {
             None => None,
             Some(Ok(text)) => Some(text),
-            Some(Err(_)) => return (self.held(&cached), false),
+            Some(Err(error)) if held_elsewhere(&error) => {
+                return (self.held(&cached), Reread::Held);
+            }
+            Some(Err(_)) => return (self.held(&cached), Reread::Unread),
         };
 
         let read = Arc::new(match text {
@@ -158,7 +175,7 @@ impl SnapshotSurface {
         cached.stamp = file;
         cached.identity = known;
         cached.reading = Some(Arc::clone(&read));
-        (read, true)
+        (read, Reread::Current)
     }
 
     // What was read last, or nothing where nothing was.
@@ -314,11 +331,16 @@ impl OperatorSurface for SnapshotSurface {
 }
 
 impl SnapshotSurface {
-    /// Read the file again where it changed: whether what is held is
-    /// current.
-    pub(crate) fn reread(&self) -> bool {
+    /// Read the file again where it changed.
+    pub(crate) fn reread(&self) -> Reread {
         self.refresh(true).1
     }
+}
+
+/// Whether `error` says another program holds the file for itself, whole or
+/// in part: `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`.
+fn held_elsewhere(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33))
 }
 
 #[cfg(test)]

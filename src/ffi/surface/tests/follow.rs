@@ -2,9 +2,12 @@
 //! told of a directory made after the follow began.
 
 use abi::ffi::status;
+use abi::operate::surface::Surface as Handle;
 use file::temporary::Folder;
 
-use super::super::{xmip_surface_free_v1, xmip_surface_wait_v1};
+use std::time::{Duration, Instant};
+
+use super::super::{xmip_surface_free_v1, xmip_surface_wait_v1, xmip_surface_wake_v1};
 use super::{published, snapshot_over};
 
 #[test]
@@ -28,6 +31,47 @@ fn a_follow_tells_at_once_then_each_replacement() {
         unsafe { xmip_surface_wait_v1(surface, 1, 5_000, &raw mut told, &raw mut revision) };
     assert_eq!(waited, status::OK);
     assert!(told >= 2, "the replacement is told: {told}");
+
+    // SAFETY: a handle this section handed out, freed once.
+    unsafe { xmip_surface_free_v1(surface) };
+}
+
+#[test]
+fn a_wake_ends_the_wait_under_way_or_the_next_with_nothing_told() {
+    const LONG: u32 = 10_000;
+    let folder = Folder::new("operate-surface-woken");
+    let surface = snapshot_over(&published(&folder, "woken", "first"));
+    let (mut told, mut revision) = (0_u64, 0_u64);
+    // SAFETY: a live surface and writable answers.
+    unsafe { xmip_surface_wait_v1(surface, 0, LONG, &raw mut told, &raw mut revision) };
+    let seen = told;
+
+    // Before the wait: the next one ends at once, and the one after waits.
+    // SAFETY: a live surface.
+    assert_eq!(unsafe { xmip_surface_wake_v1(surface) }, status::OK);
+    let began = Instant::now();
+    // SAFETY: as above.
+    unsafe { xmip_surface_wait_v1(surface, seen, LONG, &raw mut told, &raw mut revision) };
+    assert!(began.elapsed() < Duration::from_secs(1));
+    assert_eq!(told, seen, "nothing was told");
+    let began = Instant::now();
+    // SAFETY: as above.
+    unsafe { xmip_surface_wait_v1(surface, seen, 20, &raw mut told, &raw mut revision) };
+    assert!(began.elapsed() >= Duration::from_millis(20), "one wait");
+
+    // While it waits.
+    let address = surface.expose_provenance();
+    let waking = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        let surface = std::ptr::with_exposed_provenance::<Handle>(address);
+        // SAFETY: a live surface: the test joins this thread before it frees it.
+        unsafe { xmip_surface_wake_v1(surface) }
+    });
+    let began = Instant::now();
+    // SAFETY: as above.
+    unsafe { xmip_surface_wait_v1(surface, seen, LONG, &raw mut told, &raw mut revision) };
+    assert!(began.elapsed() < Duration::from_secs(1));
+    assert_eq!(waking.join().expect("woken"), status::OK);
 
     // SAFETY: a handle this section handed out, freed once.
     unsafe { xmip_surface_free_v1(surface) };

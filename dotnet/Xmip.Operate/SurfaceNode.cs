@@ -184,9 +184,9 @@ public sealed partial class SurfaceNode : IDisposable
     }
 
     /// <summary>Wait until its follow has told more than <paramref name="seen"/>
-    /// times, or <paramref name="within"/> passed: how many times and the
-    /// revision it last told. The first wait starts the follow, which tells
-    /// once at once.</summary>
+    /// times, <see cref="Wake"/> ends the wait, or <paramref name="within"/>
+    /// passed: how many times and the revision it last told. The first wait
+    /// starts the follow, which tells once at once.</summary>
     public (ulong Told, ulong Revision) Wait(ulong seen, TimeSpan within)
     {
         if (!Enter())
@@ -210,7 +210,27 @@ public sealed partial class SurfaceNode : IDisposable
         }
     }
 
-    /// <summary>Release the surface once every call in flight returned.</summary>
+    /// <summary>End one wait on its follow with nothing told: the one under
+    /// way, or the next where none is.</summary>
+    public void Wake()
+    {
+        if (!Enter())
+        {
+            return;
+        }
+
+        try
+        {
+            Check(RuntimeExports.SurfaceWake(_handle));
+        }
+        finally
+        {
+            Exit();
+        }
+    }
+
+    /// <summary>Release the surface once every call in flight returned, a
+    /// wait on its follow ended for it.</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, true))
@@ -218,6 +238,8 @@ public sealed partial class SurfaceNode : IDisposable
             return;
         }
 
+        // A wait entered before the surface was disposed holds the handle.
+        _ = RuntimeExports.SurfaceWake(_handle);
         _handle.Dispose();
     }
 

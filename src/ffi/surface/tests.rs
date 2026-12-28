@@ -24,7 +24,7 @@ use super::chosen::{xmip_surface_port_at_v1, xmip_surface_remote_refusal_v1};
 use super::opened::{xmip_surface_answers_v1, xmip_surface_local_v1, xmip_surface_snapshot_v1};
 use super::opened::{xmip_surface_remote_kept_v1, xmip_surface_remote_v1, xmip_surface_source_v1};
 use super::read::{xmip_surface_published_v1, xmip_surface_read_v1};
-use super::{xmip_surface_free_v1, xmip_surface_wait_v1};
+use super::{xmip_surface_free_v1, xmip_surface_wait_v1, xmip_surface_wake_v1};
 use crate::ffi::publication::xmip_publication_free_v1;
 use crate::ffi::scope_index::xmip_scope_index_free_v1;
 use abi::ffi::Str;
@@ -40,6 +40,7 @@ fn every_export_has_the_shape_the_binding_declares() {
     let _: declared::AnswersFn = xmip_surface_answers_v1;
     let _: declared::ReadFn = xmip_surface_read_v1;
     let _: declared::WaitFn = xmip_surface_wait_v1;
+    let _: declared::WakeFn = xmip_surface_wake_v1;
     for asking in [
         xmip_surface_source_v1 as declared::AskFn,
         xmip_surface_act_v1,

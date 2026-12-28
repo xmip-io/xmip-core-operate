@@ -84,6 +84,9 @@ internal static partial class RuntimeExports
     internal static safe partial XmipStatus SurfaceWait(
         SurfaceHandle surface, ulong seen, uint within, out ulong told, out ulong revision);
 
+    [LibraryImport(Library, EntryPoint = OperateAbi.SurfaceWakeEntrypoint)]
+    internal static safe partial XmipStatus SurfaceWake(SurfaceHandle surface);
+
     // The shape of SurfaceAsk, each.
     [LibraryImport(Library, EntryPoint = OperateAbi.SurfaceSourceEntrypoint,
         StringMarshalling = StringMarshalling.Custom,

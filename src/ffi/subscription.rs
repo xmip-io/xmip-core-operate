@@ -199,7 +199,7 @@ mod tests {
         pickup
             .act("billing", Act::Resume, "alice")
             .expect("the Subscription should resume");
-        let released = pickup.released(std::time::Duration::ZERO, 8);
+        let released = pickup.released(8);
         assert_eq!(released.len(), 1);
         pickup.moved(&released[0], None);
         let entry = listed_here()["subscriptions"][0].clone();

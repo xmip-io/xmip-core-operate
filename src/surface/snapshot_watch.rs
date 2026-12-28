@@ -12,10 +12,11 @@ use std::time::Duration;
 
 use xcore::wake::Revision;
 
-use crate::surface::snapshot::SnapshotSurface;
+use crate::surface::snapshot::{Reread, SnapshotSurface};
 use crate::surface::{OperatorSurface, REST, SurfaceChange, stopped};
 
-/// How often a follow the operating system tells nothing looks again.
+/// How often a follow the operating system tells nothing looks again: where
+/// it watches no directory, and where another program holds the file.
 const TURN: Duration = Duration::from_millis(100);
 
 /// How long a notice waits for the others one replacement makes.
@@ -46,9 +47,10 @@ pub(crate) fn watch(
     let watch = watched(directory, &notice, stop);
     let polling = watch.is_none();
 
-    if !surface.reread() {
-        notice.store(true, Ordering::Release);
-    }
+    // One that cannot be read is read again as the operating system tells
+    // of its next change; one another program holds is asked for each turn,
+    // since nobody is told as it is let go.
+    let mut held = surface.reread() == Reread::Held;
 
     if waited {
         announced += 1;
@@ -58,14 +60,15 @@ pub(crate) fn watch(
     let mut last = surface.index();
     each(&told(announced, surface));
 
-    while let Some(()) = next(stop, &notice, polling) {
+    while let Some(()) = next(stop, &notice, polling || held) {
         if stop.wait(0, SETTLE) > 0 {
             return;
         }
         notice.store(false, Ordering::Release);
 
-        if !surface.reread() {
-            notice.store(true, Ordering::Release);
+        let read = surface.reread();
+        held = read == Reread::Held;
+        if read != Reread::Current {
             continue;
         }
 
@@ -165,4 +168,51 @@ fn arrived(directory: &Path, stop: &Arc<Revision>) -> bool {
 // The nearest folder above `directory` that is there.
 fn nearest(directory: &Path) -> Option<&Path> {
     directory.ancestors().skip(1).find(|above| above.is_dir())
+}
+
+#[cfg(all(test, windows, feature = "node"))]
+mod tests {
+    use std::fs::OpenOptions;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::sync::mpsc::channel;
+
+    use file::temporary::Folder;
+
+    use super::*;
+
+    /// Windows tells nobody as a file held is let go, nothing written.
+    #[test]
+    fn a_snapshot_another_program_holds_is_read_once_it_is_let_go() {
+        const PATIENCE: Duration = Duration::from_secs(10);
+        let folder = Folder::new("operate-snapshot-held");
+        let path = folder.join("snapshot.xmip");
+        std::fs::write(&path, "source = \"one\"\n").expect("it should be written");
+        let alone = OpenOptions::new().read(true).share_mode(0).open(&path);
+        let holder = alone.expect("it should be held");
+        let surface = SnapshotSurface::new(&path, Arc::new(xcore::SystemClock));
+        assert_eq!(surface.reread(), Reread::Held);
+
+        let stop = Arc::new(Revision::default());
+        let (tell, told) = channel();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                watch(&surface, &stop, &mut |change| {
+                    tell.send(change.revision).expect("the test hears");
+                });
+            });
+            assert_eq!(
+                told.recv_timeout(PATIENCE),
+                Ok(0),
+                "said as the follow begins"
+            );
+            drop(holder);
+            assert_eq!(
+                told.recv_timeout(PATIENCE),
+                Ok(1),
+                "read once it was let go"
+            );
+            stop.raise();
+        });
+        assert_eq!(surface.reread(), Reread::Current);
+    }
 }

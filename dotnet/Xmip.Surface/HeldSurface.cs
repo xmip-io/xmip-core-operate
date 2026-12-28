@@ -26,9 +26,9 @@ namespace Xmip.Surface;
 internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, TimeProvider clock)
     : IDisposable
 {
-    // How long one wait on the runtime's follow lasts before the follower
-    // looks whether any watch is left.
-    private static readonly TimeSpan s_turn = TimeSpan.FromMilliseconds(200);
+    // As long as the runtime takes a wait for: the follow's telling ends it,
+    // and the last watch leaving and the surface's release wake it.
+    private static readonly TimeSpan s_untilTold = TimeSpan.FromMilliseconds(uint.MaxValue);
 
     private readonly Lock _gate = new();
     private PublicationReading? _held;
@@ -54,6 +54,19 @@ internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, Tim
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Thread? _follower;
     private ulong _heard;
+
+    /// <summary>The thread waiting on the runtime's follow, while any watch
+    /// is told.</summary>
+    internal Thread? Follower
+    {
+        get
+        {
+            lock (_watchGate)
+            {
+                return _follower;
+            }
+        }
+    }
 
     public SurfaceNode Node { get; } = node;
 
@@ -232,12 +245,23 @@ internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, Tim
         }
     }
 
+    // A watch told no more; the last ends the follower's wait, so the thread
+    // looks at once whether any is left. Until 2026-12-28 it looked every
+    // 200 ms (open problem 342).
     private void Unwatch(Channel<SurfaceChange> changes)
     {
+        bool last;
+
         lock (_watchGate)
         {
             _ = _watches.Remove(changes);
             Interlocked.Decrement(ref _watching);
+            last = _watches.Count == 0;
+        }
+
+        if (last)
+        {
+            Node.Wake();
         }
     }
 
@@ -274,7 +298,7 @@ internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, Tim
             while (true)
             {
                 ulong from = _heard;
-                (ulong tells, ulong revision) = Node.Wait(from, s_turn);
+                (ulong tells, ulong revision) = Node.Wait(from, s_untilTold);
 
                 if (Node.Disposed)
                 {

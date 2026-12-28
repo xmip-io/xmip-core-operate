@@ -33,6 +33,7 @@ public sealed class RuntimeSurfaces
         OperateAbi.SurfacePublishedEntrypoint,
         OperateAbi.SurfaceReadEntrypoint,
         OperateAbi.SurfaceWaitEntrypoint,
+        OperateAbi.SurfaceWakeEntrypoint,
         OperateAbi.SurfaceActEntrypoint,
         OperateAbi.SurfaceControlEntrypoint,
         OperateAbi.SurfaceFailedEntrypoint,

@@ -472,7 +472,10 @@ answer even when it lists none; *Unlisted* is a source that cannot list;
   that reading without touching the file; `SurfaceChoice.OpenAll` follows
   every surface its `Clusters` names (`ClusterSurfaces.Follow`), so no render
   reads one (ADR-0052, amendment 2026-10-03; `SnapshotReadCostTest` holds the
-  bound). A watch begun before its source recovers when the source arrives
+  bound). The last watch leaving and the surface's `Dispose` wake the wait on
+  the runtime (`SurfaceNode.Wake`, `xmip_surface_wake_v1`), so both return at
+  once (`SurfaceStopTest`; ADR-0052, amendment 2026-12-28).
+  A watch begun before its source recovers when the source arrives
   (`operate::surface::snapshot_watch`): a snapshot whose publication's
   directory is not made yet says its first view, waits on the operating
   system's watch of the nearest folder above it and tells a change the

@@ -17,7 +17,7 @@ mod chosen;
 mod opened;
 mod read;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -54,6 +54,8 @@ use crate::surface::publication_reading::PublicationReading;
 struct Told {
     times: Revision,
     revision: AtomicU64,
+    /// Whether a wait is to end with nothing told: taken by the one it ends.
+    woken: AtomicBool,
 }
 
 /// A surface handed across, and the one follow of it, started the first
@@ -108,14 +110,22 @@ impl Held {
         Ok(())
     }
 
-    // Once told more than `seen` times, or once `within` passed: how many
-    // times and the revision last told; why not, where the follow could not
-    // be started.
+    // Once told more than `seen` times, once `wake` ends it, or once
+    // `within` passed: how many times and the revision last told; why not,
+    // where the follow could not be started.
     fn wait(&self, seen: u64, within: Duration) -> std::io::Result<(u64, u64)> {
         self.follow()?;
-        let times = self.told.times.wait(seen, within);
+        let woken = || self.told.woken.swap(false, Ordering::AcqRel);
+        let times = self.told.times.wait_unless(seen, within, woken);
 
         Ok((times, self.told.revision.load(Ordering::Acquire)))
+    }
+
+    /// End one wait with nothing told: the one under way, or the next where
+    /// none is, so a wake that comes as a wait begins is not missed.
+    fn wake(&self) {
+        self.told.woken.store(true, Ordering::Release);
+        self.told.times.wake();
     }
 
     /// The follow told to end, its wait woken at once, a node's follow too.
@@ -175,9 +185,10 @@ pub unsafe extern "C" fn xmip_surface_free_v1(surface: *mut Handle) {
     });
 }
 
-/// Wait until the surface's follow has told more than `seen` times, or
-/// `within` milliseconds passed; how many times it told and the revision it
-/// last told. The first wait starts the follow, which tells once at once:
+/// Wait until the surface's follow has told more than `seen` times, a wake
+/// ends the wait, or `within` milliseconds passed; how many times it told
+/// and the revision it last told. The first wait starts the follow, which
+/// tells once at once:
 /// `XMIP_E_CAPACITY` where its thread could not be started.
 ///
 /// # Safety
@@ -205,6 +216,23 @@ pub unsafe extern "C" fn xmip_surface_wait_v1(
     // SAFETY: `surface` is a live handle per the contract above.
     abi::guarded(status::PANIC, || unsafe {
         with_held(surface, status::INVALID, waited)
+    })
+}
+
+/// End one wait on the surface's follow with nothing told, from any thread:
+/// the one under way, or the next where none is.
+///
+/// # Safety
+/// `surface` is a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_surface_wake_v1(surface: *const Handle) -> i32 {
+    let woken = |held: &Held| {
+        held.wake();
+        status::OK
+    };
+    // SAFETY: `surface` is a live handle per the contract above.
+    abi::guarded(status::PANIC, || unsafe {
+        with_held(surface, status::INVALID, woken)
     })
 }
 

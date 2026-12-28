@@ -21,7 +21,7 @@ use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
 use crate::surface::failed_message_list::FailedMessageList;
 use crate::surface::figures::Figures;
 use crate::surface::pressure_figures::PressureFigures;
-use crate::surface::publication_reading::PublicationReading;
+use crate::surface::publication_reading::{PublicationReading, unreadable};
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
 use crate::surface::{Asked, OperatorSurface, SurfaceChange};
@@ -114,6 +114,24 @@ impl SnapshotSurface {
         self.read()
     }
 
+    /// Whether there is a file to read, and why it does not read where it
+    /// does not.
+    #[must_use]
+    pub fn standing(&self) -> (bool, String) {
+        let exists = self.exists();
+        let reason = exists.then(|| self.read().unreadable.clone());
+        (exists, reason.flatten().unwrap_or_default())
+    }
+
+    // Where the file is, whatever it says.
+    fn named(&self) -> String {
+        if self.exists() {
+            format!("SNAPSHOT — {}", self.path.display())
+        } else {
+            format!("SNAPSHOT — no file at {}", self.path.display())
+        }
+    }
+
     fn read(&self) -> Arc<PublicationReading> {
         if self.following.load(Ordering::Acquire) > 0 {
             let told = self.cached.locked().reading.clone();
@@ -166,10 +184,10 @@ impl SnapshotSurface {
         };
 
         let read = Arc::new(match text {
-            None => PublicationReading::nothing(&self.source()),
+            None => PublicationReading::nothing(&self.named()),
             Some(text) => {
                 cached.revision += 1;
-                PublicationReading::of(&text, cached.revision, &self.source())
+                PublicationReading::of(&text, cached.revision, &self.named())
             }
         });
         cached.stamp = file;
@@ -183,7 +201,7 @@ impl SnapshotSurface {
         cached
             .reading
             .clone()
-            .unwrap_or_else(|| Arc::new(PublicationReading::nothing(&self.source())))
+            .unwrap_or_else(|| Arc::new(PublicationReading::nothing(&self.named())))
     }
 }
 
@@ -227,10 +245,11 @@ cfg_select! {
 
 impl OperatorSurface for SnapshotSurface {
     fn source(&self) -> String {
-        if self.exists() {
-            format!("SNAPSHOT — {}", self.path.display())
+        let (_, reason) = self.standing();
+        if reason.is_empty() {
+            self.named()
         } else {
-            format!("SNAPSHOT — no file at {}", self.path.display())
+            unreadable(&self.named(), &reason)
         }
     }
 
@@ -396,6 +415,32 @@ mod tests {
         let mut read = String::new();
         reading.read_to_string(&mut read).expect("read");
         assert_eq!(read, last, "the last, whole, to the reader holding it");
+    }
+
+    #[test]
+    fn a_publication_that_does_not_read_is_said_to_be_unreadable_and_why_until_one_reads() {
+        let folder = Folder::new("operate-snapshot-unreadable");
+        let path = folder.join("snapshot.xmip");
+        let surface = SnapshotSurface::new(&path, Arc::new(xcore::SystemClock));
+        assert_eq!(surface.standing(), (false, String::new()), "no file");
+
+        for refused in ["node = \"cut sho", "records = 5\n"] {
+            let why = Publication::read(refused).expect_err("refused");
+            let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+            write_atomic(&path, refused).expect("written");
+            assert_eq!(surface.standing(), (true, why.clone()));
+            let source = surface.source();
+            assert!(
+                source.ends_with(&format!(" — unreadable: {why}")),
+                "{source}"
+            );
+            assert_eq!(surface.index().source, source, "what every list says");
+            assert_eq!(surface.health(ROOT), Vec::new());
+        }
+
+        write_atomic(&path, &publication(2)).expect("written");
+        assert_eq!(surface.standing(), (true, String::new()));
+        assert_eq!(surface.health(ROOT).len(), 2);
     }
 
     #[test]

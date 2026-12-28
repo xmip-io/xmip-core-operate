@@ -1,12 +1,15 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using Xmip.Abi.Module;
 using Xmip.Abi.Operate;
 
 namespace Xmip.Operate;
 
 /// <summary>
 /// Section 27 of <c>include/xmip_operate.h</c>, crossed by P/Invoke: a
-/// configuration document read, written and one key of it set by
+/// configuration document read, written, one key of it set, and a file a
+/// surface saves kept whole, by
 /// <c>xmip-core-configure</c>, the one reader the runtime reads its
 /// configuration with (ADR-0031, amendment 2026-11-17). Every TOML document
 /// a .NET surface reads or writes crosses here — its own, the Desktop's
@@ -29,6 +32,7 @@ public sealed class RuntimeDocuments
         OperateAbi.DocumentReadEntrypoint,
         OperateAbi.DocumentWriteEntrypoint,
         OperateAbi.DocumentSetEntrypoint,
+        OperateAbi.DocumentKeepEntrypoint,
     ];
 
     /// <summary>The TOML <paramref name="text"/> as a JSON object: a table an
@@ -85,4 +89,48 @@ public sealed class RuntimeDocuments
 
         return RuntimeDesign.TryCall(RuntimeExports.DocumentSet, text, edit, out set, out refusal);
     }
+
+    /// <summary>
+    /// The file at <paramref name="path"/> replaced whole with
+    /// <paramref name="bytes"/>: synced beside it, renamed over it, its
+    /// directory synced. <paramref name="allowed"/> is asked once they are
+    /// on storage, before the rename, and no leaves the file as it was.
+    /// <see cref="XmipStatus.Ok"/>; <see cref="XmipStatus.Auth"/> where it
+    /// may not be written, any other status where it could not be, with why
+    /// in <paramref name="said"/>.
+    /// </summary>
+    public XmipStatus Keep(
+        string path, ReadOnlySpan<byte> bytes, Func<bool> allowed, out string said)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(allowed);
+
+        // The bytes are pinned and the handle held for the whole call, which
+        // keeps neither.
+        unsafe
+        {
+            using GCHandle<Func<bool>> asked = new(allowed);
+
+            fixed (byte* data = bytes)
+            {
+                return NativeOnce.Ask(
+                    (Path: path, Bytes: new XmipSlice(data, (nuint)bytes.Length),
+                        Asked: GCHandle<Func<bool>>.ToIntPtr(asked)),
+                    Refusal,
+                    static (state, into, out length) =>
+                    {
+                        unsafe
+                        {
+                            return RuntimeExports.DocumentKeep(
+                                state.Path, state.Bytes, &WriteAllowed.Ask, (void*)state.Asked,
+                                into, (nuint)into.Length, out length);
+                        }
+                    },
+                    out said);
+            }
+        }
+    }
+
+    // Room for a path as long as a platform takes, and why it was refused.
+    private const int Refusal = 128 * 1024;
 }

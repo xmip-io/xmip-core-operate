@@ -6,7 +6,7 @@ namespace Xmip.Operate;
 
 // Section 27 of the header: a configuration document read, written and one
 // key of it set (RuntimeDocuments), each in the shape RuntimeDesign.Call
-// asks.
+// asks; and a file kept whole.
 internal static partial class RuntimeExports
 {
     [LibraryImport(Library, EntryPoint = OperateAbi.DocumentReadEntrypoint,
@@ -26,4 +26,18 @@ internal static partial class RuntimeExports
         StringMarshallingCustomType = typeof(XmipStrMarshaller))]
     internal static safe partial XmipStatus DocumentSet(
         string text, string edit, Span<byte> answer, nuint capacity, out nuint length);
+
+    // Unsafe: the runtime reads bytes and asks allowed with the context
+    // within the call; the caller vouches both stay good until it returns.
+    [LibraryImport(Library, EntryPoint = OperateAbi.DocumentKeepEntrypoint,
+        StringMarshalling = StringMarshalling.Custom,
+        StringMarshallingCustomType = typeof(XmipStrMarshaller))]
+    internal static unsafe partial XmipStatus DocumentKeep(
+        string path,
+        XmipSlice bytes,
+        delegate* unmanaged[Cdecl]<void*, int> allowed,
+        void* context,
+        Span<byte> refusal,
+        nuint capacity,
+        out nuint length);
 }

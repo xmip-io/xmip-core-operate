@@ -2,8 +2,13 @@
 //! `xmip_operate.h` section 27 hands them across: the document as JSON, in
 //! memory only (ADR-0031 clause 2). Reading, writing and editing are
 //! `configure::document`'s, the one the runtime reads with; this turns its
-//! tables into JSON and back and nothing else. In a remote build too: the
-//! phone reads its own document (ADR-0031, amendment 2026-11-17).
+//! tables into JSON and back and nothing else. A document a surface saves is
+//! kept by the one writer of a file replaced whole ([`keep`]). In a remote
+//! build too: the phone reads its own document (ADR-0031, amendment
+//! 2026-11-17).
+
+use std::io;
+use std::path::Path;
 
 use serde_json::{Map, Number, Value as Json};
 use toml::{Table, Value};
@@ -26,6 +31,25 @@ pub fn read(text: &str) -> Result<String, Refusal> {
 /// It is not a JSON object, it holds a null, or TOML cannot write it.
 pub fn write(json: &str) -> Result<String, Refusal> {
     configure::document::write(&table_of(json)?).map_err(Refusal::Invalid)
+}
+
+/// `bytes` kept at `path` whole, in place of what was there, where `allowed`
+/// says so once they are on storage and before they take their place
+/// (`file::whole`).
+///
+/// # Errors
+/// `allowed` said no, or the file cannot be written; what was at `path` is
+/// then as it was. Where the directory's sync fails the file is replaced and
+/// may not outlive a crash.
+pub fn keep(path: &str, bytes: &[u8], allowed: impl FnOnce() -> bool) -> Result<(), Refusal> {
+    let syncing = |sync: &mut dyn FnMut() -> io::Result<()>| xcore::spent::on_sync(sync);
+    file::whole::replace_where(Path::new(path), bytes, syncing, allowed).map_err(|error| {
+        if error.kind() == io::ErrorKind::PermissionDenied {
+            Refusal::Auth(format!("{path}: {error}"))
+        } else {
+            Refusal::io(path, error)
+        }
+    })
 }
 
 /// `json`, a JSON object, as the TOML table it writes: what a host's own

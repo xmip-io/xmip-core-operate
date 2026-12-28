@@ -345,9 +345,9 @@ pub(crate) fn listed(failed: &FailedMessageList) -> Value {
 /// How the surface stands, nothing asked of a node:
 /// `{"connected","reason","gathers","declines"}` — whether its node answered
 /// when last asked (a snapshot: whether its file is there), why not where it
-/// did not, whether it follows the cluster's view its node gathers, and why
-/// it declines every act, empty where an act is asked at a node's door
-/// (`OperatorSurface::declines`).
+/// did not or why what is published does not read, whether it follows the
+/// cluster's view its node gathers, and why it declines every act,
+/// empty where an act is asked at a node's door (`OperatorSurface::declines`).
 ///
 /// # Safety
 /// As `asking`.
@@ -370,7 +370,10 @@ pub unsafe extern "C" fn xmip_surface_standing_v1(
             |held, _, _| {
                 let (connected, reason, gathers) = match &*held.surface {
                     Chosen::Listener(node) => node.standing(),
-                    Chosen::Snapshot(snapshot) => (snapshot.exists(), String::new(), false),
+                    Chosen::Snapshot(snapshot) => {
+                        let (exists, reason) = snapshot.standing();
+                        (exists, reason, false)
+                    }
                 };
                 let declines = held.surface.surface().declines().unwrap_or_default();
                 Ok(json!({

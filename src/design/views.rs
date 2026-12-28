@@ -75,7 +75,7 @@ pub struct Unit {
 }
 
 /// The tables of the cluster's own that a node's document reads.
-pub const CLUSTER_TABLES: [&str; 9] = [
+pub const CLUSTER_TABLES: [&str; 10] = [
     "service",
     "tuning",
     "runtime",
@@ -83,6 +83,7 @@ pub const CLUSTER_TABLES: [&str; 9] = [
     "audit",
     "storage",
     "store",
+    "retention",
     "operate",
     "provision",
 ];

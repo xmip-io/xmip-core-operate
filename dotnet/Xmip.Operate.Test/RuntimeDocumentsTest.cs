@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Xmip.Abi.Module;
 
 namespace Xmip.Operate.Test;
 
@@ -41,6 +42,30 @@ public sealed class RuntimeDocumentsTest
         Assert.True(
             RuntimeRulesTest.Rules.Documents.TryRead(text, out string? back, out refusal), refusal);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Json), JsonNode.Parse(back)), back);
+    }
+
+    [Fact]
+    public void AFileIsKeptWholeWhereItIsStillAllowedAndLeftAsItWasWhereNot()
+    {
+        using TestFolder folder = new("operate-kept");
+        string path = folder.Inside("cluster.xmip");
+        RuntimeDocuments documents = RuntimeRulesTest.Rules.Documents;
+        Assert.Equal(
+            XmipStatus.Ok, documents.Keep(path, "first"u8, () => true, out string said));
+        Assert.Empty(said);
+        Assert.Equal(
+            XmipStatus.Auth, documents.Keep(path, "second"u8, () => false, out said));
+        Assert.Contains(path, said, StringComparison.Ordinal);
+        Assert.Equal(
+            XmipStatus.Auth,
+            documents.Keep(
+                path, "second"u8, () => throw new InvalidOperationException(), out said));
+        Assert.Equal("first", File.ReadAllText(path));
+        Assert.Equal(
+            XmipStatus.Io,
+            documents.Keep(Path.Combine(path, "inside"), [], () => true, out said));
+        Assert.NotEmpty(said);
+        Assert.Single(Directory.GetFiles(folder.Path));
     }
 
     [Fact]

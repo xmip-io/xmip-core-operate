@@ -1,40 +1,33 @@
 using System.Buffers;
 using System.Text;
+using Xmip.Abi.Module;
+using Xmip.Operate;
 
 namespace Xmip.Surface;
 
 /// <summary>
-/// A file replaced whole, so a reader never sees half of it: the bytes are
-/// written to a temporary file of their own beside it — a name no other
-/// writer uses — flushed to the device, then renamed over it. The temporary
-/// file is gone afterwards, whether the rename happened or not.
+/// A file replaced whole, so a reader never sees half of it, by the one
+/// writer Xmip replaces a file with
+/// (<see cref="RuntimeDocuments.Keep"/>): on storage, its directory synced,
+/// once this returns, and as it was where this throws.
 /// </summary>
 internal static class WholeFile
 {
-    /// <summary>Replace <paramref name="path"/> with <paramref name="bytes"/>.</summary>
+    /// <summary>Replace <paramref name="path"/> with <paramref name="bytes"/>,
+    /// where <paramref name="allowed"/> still says so once they are on
+    /// storage.</summary>
     /// <exception cref="IOException">The file cannot be written.</exception>
     /// <exception cref="UnauthorizedAccessException">The file may not be written.</exception>
     public static void Replace(string path, ReadOnlySpan<byte> bytes, Func<bool> allowed)
     {
-        string temp = $"{path}.{Guid.NewGuid():n}.writing";
+        XmipStatus status =
+            RuntimeLibrary.Rules.Documents.Keep(path, bytes, allowed, out string said);
 
-        try
+        if (status != XmipStatus.Ok)
         {
-            using (FileStream file = new(temp, FileMode.CreateNew, FileAccess.Write))
-            {
-                file.Write(bytes);
-                file.Flush(flushToDisk: true);
-            }
-
-            if (!allowed())
-            {
-                throw new UnauthorizedAccessException("Publication grant expired or revoked.");
-            }
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temp);
+            throw status == XmipStatus.Auth
+                ? new UnauthorizedAccessException(said)
+                : new IOException(said);
         }
     }
 

@@ -35,6 +35,9 @@ pub struct PublicationReading {
     /// `<cluster>, gathered by <node>` among them; empty where it names no
     /// one.
     pub said: String,
+    /// Why what was published does not read, where it does not: a text the
+    /// reader refuses, of a newer form or malformed. Never empty.
+    pub unreadable: Option<String>,
     paths: OnceLock<Arc<HashMap<String, FromTo>>>,
 }
 
@@ -53,17 +56,30 @@ impl PublicationReading {
             dead_messages: Vec::new(),
             failed_messages: FailedMessageList::unlisted(),
             said: String::new(),
+            unreadable: None,
             paths: OnceLock::new(),
         }
     }
 
+    // Something published at `source` the reader refuses with `reason`:
+    // nothing to answer with, its source saying so on every surface.
+    fn refused(source: &str, reason: &str) -> Self {
+        // One line: a parser draws where it stopped over several.
+        let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+        Self {
+            unreadable: Some(reason.clone()),
+            ..Self::nothing(&unreadable(source, &reason))
+        }
+    }
+
     /// `text` read as revision `revision`; its own source where it names
-    /// one, `source` otherwise. Text the reader refuses is nothing
-    /// published.
+    /// one, `source` otherwise. Text the reader refuses answers nothing and
+    /// says why (`unreadable`), in its source too.
     #[must_use]
     pub fn of(text: &str, revision: u64, source: &str) -> Self {
-        let Ok(read) = Publication::read(text) else {
-            return Self::nothing(source);
+        let read = match Publication::read(text) {
+            Ok(read) => read,
+            Err(reason) => return Self::refused(source, &reason),
         };
 
         let said = if read.source.is_empty() {
@@ -95,6 +111,7 @@ impl PublicationReading {
             dead_messages: read.dead_messages.clone(),
             failed_messages: FailedMessageList::published(&read.failed_messages),
             said: read.source.clone(),
+            unreadable: None,
             paths: OnceLock::new(),
             publication: Arc::new(read),
         }
@@ -109,6 +126,12 @@ impl PublicationReading {
                 .get_or_init(|| Arc::new(paths(&self.publication))),
         )
     }
+}
+
+/// `source`, saying that what is published there does not read, and why.
+#[must_use]
+pub fn unreadable(source: &str, reason: &str) -> String {
+    format!("{source} — unreadable: {reason}")
 }
 
 // The from and to of everything the publication draws, by the scope it is

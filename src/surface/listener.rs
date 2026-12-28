@@ -8,6 +8,7 @@
 
 mod audit;
 mod door;
+mod flight;
 mod follow;
 mod secret;
 
@@ -18,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use action::ActionId;
+use flight::Flight;
 use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances, topology::from_to::FromTo};
 use runtime::plane::Remote;
@@ -30,7 +32,7 @@ use crate::Refusal;
 use crate::surface::acted::{Acted, ScopeAction, ScopeOperation};
 use crate::surface::acted::{SecretOperation, SecretRecord};
 use crate::surface::failed_message_list::FailedMessageList;
-use crate::surface::publication_reading::PublicationReading;
+use crate::surface::publication_reading::{PublicationReading, unreadable};
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
 use crate::surface::{Asked, OperatorSurface, SurfaceChange};
@@ -71,13 +73,22 @@ struct State {
     gathered: String,
 }
 
+impl State {
+    /// Why what the node published does not read, where it answers and
+    /// that does not.
+    fn unreadable(&self) -> Option<&str> {
+        let (_, held) = self.held.as_ref().filter(|_| self.connected)?;
+        held.unreadable.as_deref()
+    }
+}
+
 /// A node reached at its operate listener, or why it is not.
 pub struct ListenerSurface {
     kind: &'static str,
     address: String,
     node: Option<Remote>,
     state: Mutex<State>,
-    reading: Mutex<()>,
+    reading: Flight<Arc<PublicationReading>>,
     following: AtomicBool,
 }
 
@@ -144,7 +155,7 @@ impl ListenerSurface {
                 follows: Follows::Answered,
                 gathered: String::new(),
             }),
-            reading: Mutex::new(()),
+            reading: Flight::default(),
             following: AtomicBool::new(false),
         }
     }
@@ -156,14 +167,14 @@ impl ListenerSurface {
     }
 
     /// Whether the node answered when last asked, why not where it did
-    /// not, and whether what it follows is the cluster's view its node
-    /// gathers — nothing asked of the node.
+    /// not — or why what it published does not read — and whether what it
+    /// follows is the cluster's view its node gathers — nothing asked of the node.
     #[must_use]
     pub fn standing(&self) -> (bool, String, bool) {
         let state = self.state.locked();
         (
             state.connected,
-            state.reason.clone(),
+            state.unreadable().unwrap_or(&state.reason).to_string(),
             state.follows == Follows::Cluster,
         )
     }
@@ -176,25 +187,27 @@ impl ListenerSurface {
     }
 
     // What this follows, read once per revision the follow told; read on
-    // every question where nothing follows. Unreachable is nothing, never
-    // what was held from before.
+    // every question where nothing follows, once for all who ask at once
+    // and with no lock held while the node is asked. Unreachable is nothing,
+    // never what was held from before.
     fn read(&self) -> Arc<PublicationReading> {
         let Some(node) = &self.node else {
             self.state.locked().connected = false;
             return Arc::new(PublicationReading::nothing(&self.source()));
         };
-        let _one = self.reading.locked();
-
-        {
+        let held = || {
             let state = self.state.locked();
-            if self.following.load(Ordering::Acquire)
-                && state.connected
-                && let Some((_, held)) = &state.held
-            {
-                return Arc::clone(held);
-            }
-        }
+            let told = self.following.load(Ordering::Acquire) && state.connected;
+            let held = state.held.as_ref().filter(|_| told);
+            let held = held.map(|(_, held)| Arc::clone(held));
+            drop(state);
+            held
+        };
+        self.reading.answer(held, || self.ask(node))
+    }
 
+    // What `node` answers now, kept as what this follows.
+    fn ask(&self, node: &Remote) -> Arc<PublicationReading> {
         let (revision, text) = match self.fetch(node) {
             Ok(read) => read,
             Err(reason) => {
@@ -217,7 +230,7 @@ impl ListenerSurface {
             }
         }
 
-        let read = Arc::new(PublicationReading::of(&text, revision, &self.source()));
+        let read = Arc::new(PublicationReading::of(&text, revision, &self.named()));
         let mut state = self.state.locked();
         state.gathered = if state.follows == Follows::Cluster {
             read.said.clone()
@@ -254,6 +267,11 @@ impl ListenerSurface {
         }
     }
 
+    // Which node this reaches.
+    fn named(&self) -> String {
+        format!("{} — {}", self.kind, self.address)
+    }
+
     fn lost(&self, reason: String) {
         let mut state = self.state.locked();
         state.connected = false;
@@ -266,14 +284,13 @@ impl OperatorSurface for ListenerSurface {
         let state = self.state.locked();
 
         let said = if !state.connected {
-            format!(
-                "{} — {} unreachable: {}",
-                self.kind, self.address, state.reason
-            )
+            format!("{} unreachable: {}", self.named(), state.reason)
+        } else if let Some(reason) = state.unreadable() {
+            unreadable(&self.named(), reason)
         } else if !state.gathered.is_empty() {
-            format!("{} — {} — {}", self.kind, self.address, state.gathered)
+            format!("{} — {}", self.named(), state.gathered)
         } else {
-            format!("{} — {}", self.kind, self.address)
+            self.named()
         };
         drop(state);
         said

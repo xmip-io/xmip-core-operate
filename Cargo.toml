@@ -67,6 +67,9 @@ node = { workspace = true }
 # asked of a node (ADR-0052, amendment 2026-12-09).
 action = { workspace = true }
 observe = { workspace = true }
+# The one writer of a file replaced whole, which a surface keeps the
+# cluster's file and a node's slice by (section 27).
+file = { workspace = true }
 # Section 9: a program's audit record, forwarded to the capability that owns
 # it (ADR-0062). xaudit, as xcore, because the export's own file is ffi/audit.rs.
 xaudit = { workspace = true }

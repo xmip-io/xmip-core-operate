@@ -120,9 +120,9 @@ public sealed record OpenedJourney(
     uint Pages,
     IReadOnlyList<byte> Content);
 
-/// <summary>A Section of a Message: its name, what it holds and how many
-/// bytes.</summary>
-public sealed record SectionRecord(string Name, string? MediaType, ulong? Length);
+/// <summary>A Section of a Message: its name, what it holds, the encoding its
+/// text is in, where it is text and that is known, and how many bytes.</summary>
+public sealed record SectionRecord(string Name, string? MediaType, string? Encoding, ulong? Length);
 
 /// <summary>A breakpoint to set (<c>xmip_surface_set_breakpoint_v1</c>).</summary>
 /// <param name="Scope">The Subscription's scope,

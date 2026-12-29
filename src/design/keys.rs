@@ -208,6 +208,7 @@ fn bound_own(location: &Shapes, table: &[String]) -> Vec<Key> {
             connection: None,
             from_party: None,
             external_peer: None,
+            encoding: None,
             name: String::new(),
             start: false,
             address: String::new(),

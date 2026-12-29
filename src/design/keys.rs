@@ -281,6 +281,23 @@ mod tests {
     }
 
     #[test]
+    fn a_contact_is_offered_with_its_meaning_wherever_one_is_read() {
+        for table in [
+            &["xmip_applications", "receive_locations"][..],
+            &["xmip_applications", "send_ports"],
+            &["parties"],
+        ] {
+            let field = named(table, "contact");
+            assert!(!field.required);
+            assert!(
+                field
+                    .meaning
+                    .is_some_and(|said| said.contains("Whom to ask"))
+            );
+        }
+    }
+
+    #[test]
     fn every_table_of_the_file_has_its_readers_keys() {
         let node = configure::fixture::test_cluster().node(0).name.clone();
 

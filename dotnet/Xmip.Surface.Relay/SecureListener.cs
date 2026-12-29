@@ -50,11 +50,10 @@ internal sealed class SecureListener : IConnectionListener
         while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
         {
 #pragma warning disable CA2000 // Kestrel owns the connection returned, and it the session
-            if (reader.TryRead(out SecureSurfaceSession? session))
-            {
-                SecureConnection connection = new(session);
+            if (reader.TryRead(out SecureSurfaceSession? session)
+                && Made(session) is { } connection)
 #pragma warning restore CA2000
-                connection.Start();
+            {
                 return connection;
             }
         }
@@ -81,6 +80,27 @@ internal sealed class SecureListener : IConnectionListener
         while (_finished.Reader.TryRead(out SecureSurfaceSession? left))
         {
             left.Dispose();
+        }
+    }
+
+    // The connection Kestrel owns, and it the session; null where it cannot
+    // be made, which refuses that browser alone: its session is closed, the
+    // host told, and the accept goes on for the others.
+    private SecureConnection? Made(SecureSurfaceSession session)
+    {
+        try
+        {
+            SecureConnection connection = new(session);
+            connection.Start();
+            return connection;
+        }
+#pragma warning disable CA1031 // Whatever it is, it must not end the host's accept loop.
+        catch (Exception failed)
+#pragma warning restore CA1031
+        {
+            session.Dispose();
+            _ = Tell($"REFUSED. The connection from {session.Remote}: {failed.Message}");
+            return null;
         }
     }
 

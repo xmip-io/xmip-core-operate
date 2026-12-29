@@ -211,7 +211,8 @@ pub unsafe extern "C" fn xmip_listener_free_v1(listener: *mut SecureListener) {
         if !listener.is_null() {
             // SAFETY: made by `Box::into_raw` in `xmip_listener_open_v1`,
             // freed once.
-            drop(unsafe { Box::from_raw(listener) });
+            let listener = unsafe { Box::from_raw(listener) };
+            listener.stop();
         }
     });
 }

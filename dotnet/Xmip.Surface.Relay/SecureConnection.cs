@@ -106,13 +106,22 @@ internal sealed class SecureConnection
         await base.DisposeAsync().ConfigureAwait(false);
     }
 
-    private static void Pumped(Action pump, TaskCompletionSource done, string name)
+    // A pump on a thread of its own. Kestrel ends a pipe with an exception
+    // where its own work on the connection failed, and the pipe throws it
+    // here: it is this connection's end, and never the web host's process.
+    private void Pumped(Action pump, TaskCompletionSource done, string name)
     {
         Thread thread = new(() =>
         {
             try
             {
                 pump();
+            }
+#pragma warning disable CA1031 // Whatever it is, it must not end the host's process.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                _session.Close();
             }
             finally
             {

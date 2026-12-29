@@ -271,7 +271,8 @@ pub unsafe extern "C" fn xmip_operate_serve_stop_v1(served: *mut ServedHandle) {
         if !served.is_null() {
             // SAFETY: per the contract above, the box this handle was made
             // from, freed once.
-            drop(unsafe { Box::from_raw(served.cast::<Serving>()) });
+            let mut serving = unsafe { Box::from_raw(served.cast::<Serving>()) };
+            serving.listener.stop();
         }
     });
 }

@@ -314,7 +314,8 @@ pub unsafe extern "C" fn xmip_remote_free_v1(remote: *mut RemoteHandle) {
         if !remote.is_null() {
             // SAFETY: per the contract above, the box this handle was made
             // from, freed once.
-            drop(unsafe { Box::from_raw(remote.cast::<Held>()) });
+            let held = unsafe { Box::from_raw(remote.cast::<Held>()) };
+            xcore::told::told(held.remote.stop(), "a remote was released");
         }
     });
 }

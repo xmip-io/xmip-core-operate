@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -71,6 +72,13 @@ internal sealed class TestAuthority : IDisposable
         return Issue(name, ClientAuthentication);
     }
 
+    /// <summary>A client certificate <paramref name="padding"/> bytes longer
+    /// than one is, by an extension no one reads.</summary>
+    public (string Certificate, string PrivateKey) LongClient(int padding)
+    {
+        return Issue("long", ClientAuthentication, padding);
+    }
+
     /// <summary>
     /// This authority kept as the cluster's is (<c>xmip-core-provision</c>'s
     /// <c>authority.pem</c> and <c>authority.key</c>) beside a node's slice
@@ -107,7 +115,8 @@ internal sealed class TestAuthority : IDisposable
         _place.Dispose();
     }
 
-    private (string Certificate, string PrivateKey) Issue(string name, string purpose)
+    private (string Certificate, string PrivateKey) Issue(
+        string name, string purpose, int padding = 0)
     {
         using ECDsa leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         CertificateRequest request = new($"CN=xmip-{name}", leafKey, HashAlgorithmName.SHA256);
@@ -122,6 +131,14 @@ internal sealed class TestAuthority : IDisposable
             new X509EnhancedKeyUsageExtension([new Oid(purpose)], false));
         request.CertificateExtensions.Add(
             X509AuthorityKeyIdentifierExtension.CreateFromCertificate(_anchor, true, false));
+
+        if (padding > 0)
+        {
+            AsnWriter written = new(AsnEncodingRules.DER);
+            written.WriteOctetString(new byte[padding]);
+            request.CertificateExtensions.Add(
+                new X509Extension(new Oid("1.3.6.1.4.1.99999.1"), written.Encode(), false));
+        }
 
         using X509Certificate2 issued = request.Create(
             _anchor,

@@ -39,7 +39,7 @@ use super::crossing::{Texts, asked, event_of, subscriber, texts_of, view_of};
 /// listener calling it back, which is held only to be dropped.
 struct Held {
     drained: Option<EventSubscription>,
-    _listening: Option<Listener>,
+    listening: Option<Listener>,
 }
 
 /// A drained batch: the Events, their texts, the header's structs
@@ -339,7 +339,12 @@ pub unsafe extern "C" fn xmip_event_unsubscribe_v1(subscription: *mut Handle) {
         if !subscription.is_null() {
             // SAFETY: per the contract, the box subscribe or listen made,
             // freed once.
-            drop(unsafe { Box::from_raw(subscription.cast::<Held>()) });
+            let held = unsafe { Box::from_raw(subscription.cast::<Held>()) };
+            // No callback after this returns, as the header promises.
+            if let Some(listener) = held.listening {
+                listener.stop();
+            }
+            drop(held.drained);
             xaudit::keeper::settle();
         }
     });
@@ -377,10 +382,7 @@ pub unsafe extern "C" fn xmip_event_publish_v1(
 
 /// A new handle's box.
 fn handle(drained: Option<EventSubscription>, listening: Option<Listener>) -> *mut Handle {
-    let held = Held {
-        drained,
-        _listening: listening,
-    };
+    let held = Held { drained, listening };
     Box::into_raw(Box::new(held)).cast::<Handle>()
 }
 

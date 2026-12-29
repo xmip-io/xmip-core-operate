@@ -33,6 +33,8 @@ public sealed class RuntimeActionsTest
     [InlineData(ObjectTypeNumber.Node, "node")]
     [InlineData(ObjectTypeNumber.Stage, "stage")]
     [InlineData(ObjectTypeNumber.WorkProcess, "work-process")]
+    [InlineData(ObjectTypeNumber.Debugger, "debugger")]
+    [InlineData(ObjectTypeNumber.Breakpoint, "breakpoint")]
     public void EachTypeNumberIsTheRuntimesAndEachActionCarriesIt(ushort number, string word)
     {
         ObjectType type = Rules.Actions.Of(number)
@@ -67,6 +69,10 @@ public sealed class RuntimeActionsTest
     [InlineData(ObjectTypeNumber.Node, "pause", ActionKind.Act)]
     [InlineData(ObjectTypeNumber.Stage, "resume", ActionKind.Act)]
     [InlineData(ObjectTypeNumber.WorkProcess, "pause", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.Subscription, "debug", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.Debugger, "activate", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.Debugger, "deactivate", ActionKind.Act)]
+    [InlineData(ObjectTypeNumber.Breakpoint, "remove", ActionKind.Act)]
     [InlineData(ObjectTypeNumber.Setting, "configure", ActionKind.Configure)]
     [InlineData(ObjectTypeNumber.Identity, "export", ActionKind.NotYetAvailable)]
     public void EachActionIsDeclaredOnItsTypeOfItsKind(ushort type, string word, ActionKind kind)

@@ -33,6 +33,8 @@ pub mod ffi;
 pub mod module_probe;
 #[cfg(feature = "node")]
 pub mod operator;
+#[cfg(feature = "node")]
+mod process_design;
 mod refusal;
 #[cfg(feature = "node")]
 pub mod reports;

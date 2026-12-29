@@ -86,6 +86,7 @@ public sealed partial class RuntimeRules
         Surfaces = new RuntimeSurfaces();
         Sentences = new RuntimeWords();
         Actions = new RuntimeActions();
+        Drawing = new RuntimeDrawing();
         SecurityRoles = new RuntimeSecurityRoles(library);
         Hosting = Node(library, RuntimeSecureSurface.Entrypoints)
             ? new RuntimeSecureSurface(SecurityRoles)
@@ -114,7 +115,7 @@ public sealed partial class RuntimeRules
     public IReadOnlyList<string> RoleWords { get; }
 
     /// <summary>Section 7's, section 8's, section 9's, section 17's client,
-    /// section 18's, section 19's request and section 27's symbols, each of
+    /// section 18's, section 19's request, section 27's and section 32's symbols, each of
     /// which a runtime must export, its remote build too. Sections 10 to 16,
     /// section 17's serve side, section 19's signing and sections 25 and 26
     /// are a node's, bound where the library exports them
@@ -139,6 +140,7 @@ public sealed partial class RuntimeRules
         .. RuntimeScopeIndexes.Entrypoints,
         .. RuntimeSurfaces.Entrypoints,
         .. RuntimeWords.Entrypoints,
+        .. RuntimeDrawing.Entrypoints,
         OperateAbi.ScopeContainsEntrypoint,
         OperateAbi.ScopeMatchesEntrypoint,
         OperateAbi.ScopePartsEntrypoint,

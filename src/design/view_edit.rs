@@ -90,6 +90,16 @@ pub enum ClusterEdit {
         index: Option<usize>,
         name: String,
     },
+    /// Have the node `to` run the Receive Location, Send Port or Work
+    /// Process designed at `section` instead of the node `from`
+    /// ([`crate::design::running`]).
+    Run {
+        section: Vec<String>,
+        #[serde(default)]
+        from: Option<String>,
+        #[serde(default)]
+        to: Option<String>,
+    },
     /// Rename the key `key` of the table at `section` to `to`, its value
     /// kept.
     RenameKey {
@@ -193,6 +203,9 @@ pub(super) fn design(source: &str, edit: &ClusterEdit) -> Result<String, Refusal
         } => reference_edit::refer(root, section, key, *index, name)?,
         ClusterEdit::RenameKey { section, key, to } => {
             reference_edit::rename_key(root, section, key, to)?;
+        }
+        ClusterEdit::Run { section, from, to } => {
+            super::running::run(root, source, section, from.as_deref(), to.as_deref())?;
         }
         ClusterEdit::AddNode { name } => {
             if name.trim().is_empty() {

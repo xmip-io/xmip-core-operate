@@ -58,6 +58,7 @@ use figures::Figures;
 use node_capability::NodeCapability;
 use pressure_figures::PressureFigures;
 use run_header::RunHeader;
+use runtime::plane::DebuggerAsk;
 use scope_index::ScopeIndex;
 use scope_item::ScopeItem;
 use scope_tree::ROOT;
@@ -266,6 +267,23 @@ pub trait OperatorSurface {
             outcome: acted::ActOutcome::Taken,
             result,
         }
+    }
+
+    /// `ask` of the debugger, as `asked` says it in the JSON `xmip_operate.h`
+    /// section 33 says.
+    ///
+    /// # Errors
+    ///
+    /// The node's refusal, or why no node was asked.
+    fn debugger(
+        &self,
+        _ask: DebuggerAsk,
+        _asked: &serde_json::Value,
+    ) -> Result<serde_json::Value, Refusal> {
+        Err(Refusal::Unsupported(format!(
+            "{} reaches no node, so has no debugger",
+            self.source()
+        )))
     }
 
     /// The secrets the node at `node` keeps, never a value.

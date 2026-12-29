@@ -14,6 +14,7 @@
 mod asked;
 mod audit;
 mod chosen;
+mod debugger;
 mod opened;
 mod read;
 
@@ -35,6 +36,9 @@ pub use chosen::{
     xmip_surface_decided_v1, xmip_surface_local_refusal_v1, xmip_surface_named_v1,
     xmip_surface_not_acted_v1, xmip_surface_port_at_v1, xmip_surface_remote_refusal_v1,
     xmip_surface_unlisted_v1, xmip_surface_unnamed_v1,
+};
+pub use debugger::{
+    xmip_surface_debugger_v1, xmip_surface_paused_journey_v1, xmip_surface_set_breakpoint_v1,
 };
 pub use opened::{
     xmip_surface_answers_v1, xmip_surface_local_v1, xmip_surface_remote_kept_v1,

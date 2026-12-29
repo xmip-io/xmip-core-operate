@@ -124,4 +124,8 @@ public sealed partial class RuntimeRules
     /// its actions, and the preview before an operator confirms one (ADR-0052,
     /// amendment 2026-12-09).</summary>
     public RuntimeActions Actions { get; }
+
+    /// <summary>Section 32: the lines of a map, drawn by the one rule every
+    /// surface draws by.</summary>
+    public RuntimeDrawing Drawing { get; }
 }

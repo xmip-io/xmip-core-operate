@@ -131,7 +131,7 @@ public sealed class SubscriptionSurfaceTest
     {
         ObjectType type = Declared();
         Assert.Equal(
-            [("pause", ActionKind.Act), ("resume", ActionKind.Act)],
+            [("pause", ActionKind.Act), ("resume", ActionKind.Act), ("debug", ActionKind.Act)],
             type.Actions.Where(action => action.Kind == ActionKind.Act)
                 .Select(action => (action.Word, action.Kind)));
         Assert.DoesNotContain(

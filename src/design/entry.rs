@@ -98,7 +98,7 @@ pub(crate) fn remove_entry(root: &mut Table, section: &[String]) -> Result<(), R
         .ok_or_else(|| Refusal::NotFound(format!("there is no [{}]", section.join("."))))
 }
 
-fn named(entry: &Table) -> &str {
+pub(super) fn named(entry: &Table) -> &str {
     NAMED_BY
         .iter()
         .find_map(|key| entry.get(key).and_then(Item::as_str))

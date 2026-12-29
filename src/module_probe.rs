@@ -69,6 +69,24 @@ pub fn probe(library: &str) -> ModuleProbed {
     said(library, probed::probe(Path::new(library)))
 }
 
+/// Every module the program carried and those in the folder `path`, none
+/// where it is empty, as section 26's JSON: each as a probe says it, its
+/// library empty where the program links it.
+///
+/// # Errors
+/// The folder cannot be read, naming it.
+pub fn provided(path: &str) -> Result<String, String> {
+    let folder = (!path.is_empty()).then(|| Path::new(path));
+    let modules: Vec<Value> = runtime::provided::provided(folder)?
+        .into_iter()
+        .map(|found| {
+            let library = found.library.unwrap_or_default();
+            said(&library.to_string_lossy(), found.probed).to_json()
+        })
+        .collect();
+    Ok(json!({ "modules": modules }).to_string())
+}
+
 /// What `probed` found, its words moved into the answer.
 fn said(library: &str, probed: Probed) -> ModuleProbed {
     let conforms = probed.conforms();

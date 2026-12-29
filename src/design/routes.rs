@@ -126,6 +126,24 @@ pub fn destination_of(document: &XmipApplication, id: &str) -> Option<Subscriber
     document.declares(&destination).then_some(destination)
 }
 
+impl RouteNode {
+    /// A Subscription still being designed: it routes nowhere yet, or has no
+    /// `filter`, or one that does not read.
+    pub(crate) fn unfinished(id: &str, filter: Option<&str>) -> Self {
+        Self {
+            id: subscription_id(id),
+            kind: SUBSCRIPTION,
+            title: title(SUBSCRIPTION),
+            name: id.to_string(),
+            column: 1,
+            target: false,
+            large: false,
+            filter: filter.and_then(|filter| filter::structure(filter).ok()),
+            summary: filter.map(str::to_string),
+        }
+    }
+}
+
 impl Routes {
     /// The graph of `document`'s routes, drawn whether or not it is sound.
     #[must_use]

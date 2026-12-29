@@ -112,10 +112,11 @@ public static class ObjectTypeNumber
     /// <summary>A Message: Replay, where it has no Journey.</summary>
     public const ushort Message = 1;
 
-    /// <summary>A Journey: Resume and Dismiss, where it failed.</summary>
+    /// <summary>A Journey: Resume and Dismiss, where it failed, and
+    /// Resume, where it paused at a breakpoint.</summary>
     public const ushort Journey = 2;
 
-    /// <summary>A Subscription: Pause and Resume.</summary>
+    /// <summary>A Subscription: Pause, Resume and Debug.</summary>
     public const ushort Subscription = 3;
 
     /// <summary>An Event subscription: Pause, Resume and Remove.</summary>
@@ -146,6 +147,12 @@ public static class ObjectTypeNumber
 
     /// <summary>A Work Process: Pause and Resume, at its node's door.</summary>
     public const ushort WorkProcess = 12;
+
+    /// <summary>The debugger of a cluster: Activate and Deactivate.</summary>
+    public const ushort Debugger = 13;
+
+    /// <summary>A breakpoint: Remove.</summary>
+    public const ushort Breakpoint = 14;
 }
 
 /// <summary>
@@ -161,6 +168,9 @@ public static class ObjectState
 
     /// <summary>A Journey that failed.</summary>
     public const string Failed = "Failed";
+
+    /// <summary>A Journey paused at a breakpoint.</summary>
+    public const string Paused = "Paused";
 }
 
 /// <summary>

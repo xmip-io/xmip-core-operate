@@ -16,6 +16,7 @@
 //! and slicing, is `xmip-core-configure`'s, and nothing here restates it
 //! (ADR-0064, amendment 2026-11-16).
 
+pub mod check;
 mod draft;
 pub mod edit;
 mod element;
@@ -28,9 +29,11 @@ pub mod keys;
 mod kinds;
 pub mod offered;
 mod probe;
+pub mod publish;
 mod reference_edit;
 pub mod references;
 pub mod routes;
+pub mod running;
 pub mod shape;
 pub mod view_edit;
 pub mod views;
@@ -148,6 +151,51 @@ pub fn signed_slice(cluster: &str, argument: &str) -> Result<String, Refusal> {
             )
         })?;
     json(&serde_json::json!({ "text": text, "authority": authority }))
+}
+
+/// What stands between the cluster's file and its publication, as
+/// `{"problems":[{"said","nodes","section","key","at"}]}`
+/// ([`check::problems`]).
+///
+/// # Errors
+/// None of the file's: what is wrong with it is the answer.
+pub fn checked(cluster: &str) -> Result<String, Refusal> {
+    json(&serde_json::json!({ "problems": check::problems(cluster) }))
+}
+
+/// Where the work of the cluster's file runs, as `{"nodes":[{"node","roles",
+/// "band","column"}],"work":[{"section","nodes"}],"refused":[{"said",
+/// "sections"}],"unfit":[…],"bound"}` ([`running::runs`]).
+///
+/// # Errors
+/// The text is not TOML.
+pub fn run_where(cluster: &str) -> Result<String, Refusal> {
+    json(&running::runs(cluster)?)
+}
+
+/// The cluster's file published to the folder `argument` names,
+/// `{"directory"}`, and where given `"authority"`, the folder the authority
+/// that signs is kept in; the answer is `{"nodes"}`, those given their slice
+/// ([`publish::publish`]).
+///
+/// # Errors
+/// As [`publish::publish`]; an argument that is not those.
+pub fn published(cluster: &str, argument: &str) -> Result<String, Refusal> {
+    #[derive(serde::Deserialize)]
+    struct Asked {
+        directory: String,
+        authority: Option<String>,
+    }
+    let asked: Asked = serde_json::from_str(argument).map_err(|error| {
+        Refusal::Malformed(format!("the argument is not {{\"directory\"}}: {error}"))
+    })?;
+    let target = publish::Target {
+        directory: std::path::Path::new(&asked.directory),
+        authority: asked.authority.as_deref().map(std::path::Path::new),
+        places_authority: runtime::plane::grant::Grants::isolated(),
+    };
+    let nodes = publish::publish(cluster, &target, publish::allowed)?;
+    json(&serde_json::json!({ "nodes": nodes }))
 }
 
 /// A filter's text as rows and groups, [`filter::structure`].

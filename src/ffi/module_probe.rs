@@ -1,5 +1,6 @@
 //! `xmip_operate.h` section 26: a module library, probed (ADR-0012,
-//! amendment 2026-11-17). The export only: the opening and the judgment are
+//! amendment 2026-11-17), and every module a path provides, those a program
+//! carried among them (`runtime::provided`). The exports only: the opening and the judgment are
 //! the runtime loader's (`runtime::ffi::probed`), the one a node opens its
 //! modules with, and every surface shows what this answers.
 //!
@@ -12,10 +13,11 @@
               told"
 )]
 
-use abi::ffi::{Str, status};
+use abi::ffi::{CreateModuleFn, Str, status};
 
+use crate::Refusal;
 use crate::ffi::rule::refuse;
-use crate::ffi::text::scope_text;
+use crate::ffi::text::{answer, scope_text, tell};
 use crate::module_probe;
 
 /// `xmip_module_probe_v1`: `crate::module_probe::probe`, the one the command
@@ -47,6 +49,53 @@ pub unsafe extern "C" fn xmip_module_probe_v1(
     })
 }
 
+/// `xmip_modules_v1`: `crate::module_probe::provided`, every module the
+/// program carried and those in the folder `path`, answered as the header's
+/// JSON.
+///
+/// # Safety
+/// As [`xmip_module_probe_v1`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_modules_v1(
+    path: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: the caller upholds the header's contract, passed on whole.
+    unsafe {
+        answer(path, Str::empty(), out, cap, out_len, |path, _| {
+            module_probe::provided(path).map_err(Refusal::Invalid)
+        })
+    }
+}
+
+/// `xmip_module_carry_v1`: `runtime::provided::carry`, the module a program
+/// links found from then on as one on a path is.
+///
+/// # Safety
+/// As the header states: `create` null or an entrypoint that lives as long
+/// as the process, `out` room for `cap` bytes, `out_len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_module_carry_v1(
+    create: Option<CreateModuleFn>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    abi::guarded(status::PANIC, || {
+        let said = create
+            .ok_or_else(|| "no entrypoint: a module is carried by its own".to_string())
+            .and_then(runtime::provided::carry)
+            .map(|()| String::new())
+            .map_err(Refusal::Invalid);
+
+        // SAFETY: `out` has room for `cap` bytes and `out_len` is writable,
+        // per the contract.
+        unsafe { tell(said, out, cap, out_len) }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,6 +104,8 @@ mod tests {
     #[test]
     fn the_export_has_the_shape_the_binding_declares() {
         let _: abi::operate::module_probe::ModuleProbeFn = xmip_module_probe_v1;
+        let _: abi::operate::module_probe::ModuleProbeFn = xmip_modules_v1;
+        let _: abi::operate::module_probe::ModuleCarryFn = xmip_module_carry_v1;
     }
 
     fn asked(library: &str) -> serde_json::Value {

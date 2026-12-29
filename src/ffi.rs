@@ -1,6 +1,6 @@
 //! The operating C boundary, in one folder (ADR-0050, amendment
 //! 2026-11-16): the operator's table and the exports a surface calls
-//! (`xmip_operate.h` sections 1 and 5 to 27, ADR-0027, ADR-0053, ADR-0064,
+//! (`xmip_operate.h` sections 1 and 5 to 32, ADR-0027, ADR-0053, ADR-0064,
 //! ADR-0065, ADR-0013, ADR-0034, ADR-0072, ADR-0012 and ADR-0031), each
 //! over the runtime. The
 //! local operate endpoint's pipe on Windows is `net::pipe`'s, the estate's
@@ -9,7 +9,7 @@
 //! at its top, and `test/Unsafe.Test.ps1` holds the folder.
 //!
 //! A remote build (`remote` without `node`) carries what a surface reads
-//! and records with: sections 7, 8, 9, 18 and 27, section 17's client,
+//! and records with: sections 7, 8, 9, 18, 27 and 32, section 17's client,
 //! section 19's request, and of sections 11, 14, 15 and 16 only what a read
 //! publication carries; the rest is the node's.
 
@@ -34,6 +34,8 @@ pub mod design;
 #[cfg(feature = "remote")]
 pub mod document;
 #[cfg(feature = "remote")]
+pub mod drawn_line;
+#[cfg(feature = "remote")]
 pub mod event;
 #[cfg(feature = "remote")]
 pub mod from_to;
@@ -51,6 +53,8 @@ pub mod module_probe;
 pub mod node_certificate;
 #[cfg(feature = "node")]
 pub mod process;
+#[cfg(feature = "node")]
+pub mod process_design;
 #[cfg(feature = "remote")]
 pub mod publication;
 #[cfg(feature = "remote")]
@@ -81,7 +85,7 @@ pub mod surface;
 #[cfg(feature = "node")]
 pub mod table;
 #[cfg(feature = "remote")]
-mod text;
+pub(crate) mod text;
 #[cfg(feature = "remote")]
 pub mod topology;
 #[cfg(feature = "remote")]

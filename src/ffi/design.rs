@@ -184,6 +184,62 @@ pub unsafe extern "C" fn xmip_cluster_signed_slice_v1(
     unsafe { answer(input, argument, out, cap, out_len, design::signed_slice) }
 }
 
+/// `xmip_cluster_check_v1`: [`design::checked`].
+///
+/// # Safety
+/// As [`xmip_cluster_views_v1`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_cluster_check_v1(
+    input: Str<'_>,
+    argument: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: the caller upholds the header's contract, passed on whole.
+    unsafe {
+        answer(input, argument, out, cap, out_len, |text, _| {
+            design::checked(text)
+        })
+    }
+}
+
+/// `xmip_cluster_runs_v1`: [`design::run_where`].
+///
+/// # Safety
+/// As [`xmip_cluster_views_v1`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_cluster_runs_v1(
+    input: Str<'_>,
+    argument: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: the caller upholds the header's contract, passed on whole.
+    unsafe {
+        answer(input, argument, out, cap, out_len, |text, _| {
+            design::run_where(text)
+        })
+    }
+}
+
+/// `xmip_cluster_publish_v1`: [`design::published`].
+///
+/// # Safety
+/// As [`xmip_cluster_views_v1`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xmip_cluster_publish_v1(
+    input: Str<'_>,
+    argument: Str<'_>,
+    out: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: the caller upholds the header's contract, passed on whole.
+    unsafe { answer(input, argument, out, cap, out_len, design::published) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +256,9 @@ mod tests {
         let _: abi::operate::design::DesignFn = xmip_cluster_edit_v1;
         let _: abi::operate::design::DesignFn = xmip_cluster_slices_v1;
         let _: abi::operate::design::DesignFn = xmip_cluster_signed_slice_v1;
+        let _: abi::operate::design::DesignFn = xmip_cluster_check_v1;
+        let _: abi::operate::design::DesignFn = xmip_cluster_runs_v1;
+        let _: abi::operate::design::DesignFn = xmip_cluster_publish_v1;
     }
 
     #[test]

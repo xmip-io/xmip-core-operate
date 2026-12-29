@@ -7,6 +7,7 @@
 //! amendment 2026-11-12), as the runtime's follow says.
 
 mod audit;
+mod debugger;
 mod door;
 mod flight;
 mod follow;
@@ -22,8 +23,8 @@ use action::ActionId;
 use flight::Flight;
 use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
 use observe::{Subscription, Unheard, WorkProcessInstances, topology::from_to::FromTo};
-use runtime::plane::Remote;
 use runtime::plane::remote::{Clustered, Follows};
+use runtime::plane::{DebuggerAsk, Remote};
 use xcore::Clock;
 use xcore::lock::Locked;
 use xcore::wake::Revision;
@@ -372,6 +373,14 @@ impl OperatorSurface for ListenerSurface {
 
     fn control(&self, scope: &str, action: ScopeAction, _who: &str) -> ScopeOperation {
         self.control_as(0, scope, action)
+    }
+
+    fn debugger(
+        &self,
+        ask: DebuggerAsk,
+        asked: &serde_json::Value,
+    ) -> Result<serde_json::Value, Refusal> {
+        self.debugger_as(0, ask, asked)
     }
 
     fn secrets(&self, node: &str) -> Result<Vec<SecretRecord>, Refusal> {

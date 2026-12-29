@@ -675,6 +675,34 @@ receive_idle = "30s"
     }
 
     #[test]
+    fn a_subscription_that_is_not_finished_takes_no_filter_from_the_others() {
+        let (text, _, _) = written();
+        let destination = "destination = { send-port = \"Billing\" }\n";
+        let open = |rest: &str| {
+            let one = format!("[[xmip_applications.subscriptions]]\nid = \"open\"\n{rest}\n");
+            text.replace("[[applications]]\n", &format!("{one}\n[[applications]]\n"))
+        };
+        for (rest, summary, reads) in [
+            ("filter = \"Amount > 4\"\n", Some("Amount > 4"), true),
+            (destination, None, false),
+            ("filter = \"Amount == 4\"\n", Some("Amount == 4"), false),
+        ] {
+            let views = Views::of(&open(rest)).expect("reads");
+            let entry = &view(&views, "route").entries[1];
+            assert_eq!(entry.problems.len(), 1, "{rest}: {:?}", entry.problems);
+            let routes = entry.routes.as_ref().expect("drawn");
+            let of = |name: &str| {
+                let mut nodes = routes.nodes.iter();
+                nodes.find(|one| one.name == name && one.kind == "subscription")
+            };
+            assert!(of("billing").expect("whole").filter.is_some());
+            let open = of("open").expect("open");
+            assert_eq!(open.summary.as_deref(), summary);
+            assert_eq!(open.filter.is_some(), reads);
+        }
+    }
+
+    #[test]
     fn a_receive_port_is_an_entry_of_its_application_and_added_there() {
         let (text, _, _) = written();
         let views = Views::of(&text).expect("reads");

@@ -21,6 +21,9 @@ use super::chosen::xmip_surface_unnamed_v1;
 use super::chosen::{xmip_surface_decided_v1, xmip_surface_named_v1, xmip_surface_unlisted_v1};
 use super::chosen::{xmip_surface_local_refusal_v1, xmip_surface_not_acted_v1};
 use super::chosen::{xmip_surface_port_at_v1, xmip_surface_remote_refusal_v1};
+use super::debugger::{
+    xmip_surface_debugger_v1, xmip_surface_paused_journey_v1, xmip_surface_set_breakpoint_v1,
+};
 use super::opened::{xmip_surface_answers_v1, xmip_surface_local_v1, xmip_surface_snapshot_v1};
 use super::opened::{xmip_surface_remote_kept_v1, xmip_surface_remote_v1, xmip_surface_source_v1};
 use super::read::{xmip_surface_published_v1, xmip_surface_read_v1};
@@ -49,6 +52,9 @@ fn every_export_has_the_shape_the_binding_declares() {
         xmip_surface_secrets_v1,
         xmip_surface_set_secret_v1,
         super::audit::xmip_surface_audit_v1,
+        xmip_surface_debugger_v1,
+        xmip_surface_set_breakpoint_v1,
+        xmip_surface_paused_journey_v1,
         super::asked::xmip_surface_standing_v1,
         xmip_surface_published_v1,
     ] {
@@ -218,6 +224,17 @@ fn a_snapshot_is_read_once_handed_with_its_tree_and_never_acted_on() {
         Some(i64::from(abi::operate::words::outcome::REFUSED)),
         "a snapshot takes no pause"
     );
+
+    for export in [
+        xmip_surface_debugger_v1 as declared::AskFn,
+        xmip_surface_set_breakpoint_v1,
+        xmip_surface_paused_journey_v1,
+    ] {
+        let (code, said) = asked(export, surface, "{}", "");
+        assert_eq!(code, status::UNSUPPORTED, "{said}");
+        let (code, said) = asked(export, surface, "not JSON", "");
+        assert_eq!(code, status::MALFORMED, "{said}");
+    }
 
     // What a surface asks of a node reads as its shape or is refused,
     // naming the member left out or not known.

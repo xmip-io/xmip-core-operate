@@ -44,6 +44,9 @@ pub enum Refusal {
     Unavailable(String),
     /// Who asked may not: `XMIP_E_AUTH`.
     Auth(String),
+    /// Sent, and never answered: it may have been done, and whoever asked
+    /// looks before asking again. `XMIP_E_TRUNCATED`.
+    Uncertain(String),
     /// The machine had no room for what the call needs, a thread or a
     /// buffer: `XMIP_E_CAPACITY`.
     Capacity(String),
@@ -81,6 +84,7 @@ impl Refusal {
             Self::Io { .. } => status::IO,
             Self::Unavailable(_) => status::UNAVAILABLE,
             Self::Auth(_) => status::AUTH,
+            Self::Uncertain(_) => status::TRUNCATED,
             Self::Capacity(_) => status::CAPACITY,
             Self::Internal(_) => status::INTERNAL,
         }
@@ -97,6 +101,7 @@ impl fmt::Display for Refusal {
             | Self::Malformed(said)
             | Self::Unavailable(said)
             | Self::Auth(said)
+            | Self::Uncertain(said)
             | Self::Capacity(said)
             | Self::Internal(said)
             | Self::Io { said, cause: None } => f.write_str(said),
@@ -126,6 +131,7 @@ impl std::error::Error for Refusal {
             | Self::Io { cause: None, .. }
             | Self::Unavailable(_)
             | Self::Auth(_)
+            | Self::Uncertain(_)
             | Self::Capacity(_)
             | Self::Internal(_) => None,
         }

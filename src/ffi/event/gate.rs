@@ -1,6 +1,6 @@
 //! `xmip_operate.h` section 11, who may subscribe: the program hosting this
 //! library hands the process's hub its policy, as a Rust program hands
-//! `xcluster::delivery::hub::Hub::authorize_by` an `authorize::Authorizer` (ADR-0065,
+//! `xcluster::delivery::hub::Hub::authorize_by` an `identity::authorize::Authorizer` (ADR-0065,
 //! amendment 2026-09-26: being in the process admits nobody, and who may
 //! subscribe is a policy and nothing beside it).
 //!
@@ -8,7 +8,7 @@
 //! attempt with the accountable identity — the Party it resolved to, its
 //! mechanism and value — and the attempt's artifact and Contract, it answers
 //! allow, deny, or no opinion. The gate around it, the order of policies and
-//! what no opinion means are `authorize::authorize`'s.
+//! what no opinion means are `identity::authorize::authorize`'s.
 #![expect(
     unsafe_code,
     reason = "the hosting program's policy is a callback, called with the context it lent"
@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use abi::ffi::{Str, status};
 use abi::operate::event::{Authorizer as Decide, decision};
-use authorize::{Attempt, Authorizer, Decision};
 use context::IdentityFacts;
+use identity::authorize::{Attempt, Authorizer, Decision};
 use xcluster::delivery::hub::Hub;
 use xcore::Layer;
 

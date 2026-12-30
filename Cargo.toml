@@ -113,7 +113,7 @@ expression = { workspace = true, optional = true }
 # An Event subscriber's identity and the gate's decision on it (section 11),
 # and the authenticated identity a role check takes (section 18).
 context = { workspace = true, optional = true }
-authorize = { workspace = true, optional = true }
+identity = { workspace = true, optional = true }
 # Section 24: the scripts IT runs for a database server, written by Xmip
 # Storage's schema.
 persist = { workspace = true, optional = true }
@@ -239,7 +239,7 @@ node = [
     "dep:route",
     "dep:expression",
     "dep:context",
-    "dep:authorize",
+    "dep:identity",
     "dep:persist",
     "dep:secret",
     "dep:xcluster",

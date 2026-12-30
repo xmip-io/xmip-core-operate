@@ -28,6 +28,14 @@ fn of_debugger(held: &Held, caller: u64, ask: DebuggerAsk, input: &str) -> Resul
     answer.map(|answer| answer.to_string())
 }
 
+/// What answers `ask` of `caller`, as [`asking`] asks it.
+fn saying(
+    caller: u64,
+    ask: DebuggerAsk,
+) -> impl FnOnce(&Held, &str, &str) -> Result<String, Refusal> {
+    move |held, input, _| of_debugger(held, caller, ask, input)
+}
+
 /// The debugger of the cluster of the surface's node, as it stands or once
 /// it is past the revision the input names.
 ///
@@ -43,8 +51,7 @@ pub unsafe extern "C" fn xmip_surface_debugger_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let answering =
-        |held: &Held, input: &str, _: &str| of_debugger(held, caller, DebuggerAsk::State, input);
+    let answering = saying(caller, DebuggerAsk::State);
     // SAFETY: the export's contract is the common asking contract.
     unsafe { asking(surface, (input, argument), (out, cap, out_len), answering) }
 }
@@ -63,8 +70,7 @@ pub unsafe extern "C" fn xmip_surface_set_breakpoint_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let ask = DebuggerAsk::SetBreakpoint;
-    let answering = |held: &Held, input: &str, _: &str| of_debugger(held, caller, ask, input);
+    let answering = saying(caller, DebuggerAsk::SetBreakpoint);
     // SAFETY: the export's contract is the common asking contract.
     unsafe { asking(surface, (input, argument), (out, cap, out_len), answering) }
 }
@@ -83,8 +89,7 @@ pub unsafe extern "C" fn xmip_surface_paused_journey_v1(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    let ask = DebuggerAsk::PausedJourney;
-    let answering = |held: &Held, input: &str, _: &str| of_debugger(held, caller, ask, input);
+    let answering = saying(caller, DebuggerAsk::PausedJourney);
     // SAFETY: the export's contract is the common asking contract.
     unsafe { asking(surface, (input, argument), (out, cap, out_len), answering) }
 }

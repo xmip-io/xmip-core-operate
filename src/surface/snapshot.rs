@@ -234,9 +234,7 @@ cfg_select! {
             let nanos = |at: std::io::Result<std::time::SystemTime>| {
                 at.ok()
                     .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map_or(0, |since| {
-                        u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
-                    })
+                    .map_or(0, xcore::clock::nanos_u64)
             };
             Some((nanos(file.modified()), nanos(file.created()), file.len()))
         }

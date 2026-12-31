@@ -177,7 +177,7 @@ public sealed record WorkProcessInstanceRecord(
 /// One Definition's Instances on one node — a Work Process's, a Receive
 /// Location's or a Send Location's — and the Messages that failed in its queue:
 /// <c>observe::WorkProcessInstances</c>. A failed Message is a
-/// <see cref="FailedMessageRecord"/> whose port is empty: it waits at the Work
+/// <see cref="XmipFailedMessageRecord"/> whose port is empty: it waits at the Work
 /// Process, and takes the acts every failed Message takes.
 /// </summary>
 /// <param name="Node">The node that runs it.</param>
@@ -211,7 +211,7 @@ public sealed record WorkProcessInstances(
     string Uri,
     IReadOnlyList<UriStepRecord> UriSteps,
     ulong FailedCount,
-    IReadOnlyList<FailedMessageRecord> Failed,
+    IReadOnlyList<XmipFailedMessageRecord> Failed,
     IReadOnlyList<WorkProcessInstanceRecord> Instances)
 {
     /// <summary>Opaque native facts forwarded when a scoped native query is asked.</summary>
@@ -266,7 +266,7 @@ public sealed record WorkProcessInstanceList(IReadOnlyList<WorkProcessInstances>
             process.FailedCount,
             [
                 .. process.Failed.Select(failed =>
-                    FailedMessageList.Record(node, string.Empty, failed)),
+                    XmipFailedMessageList.Record(node, string.Empty, failed)),
             ],
             [.. process.Instances.Select(one => Instance((node, kind, name), one))])
         {

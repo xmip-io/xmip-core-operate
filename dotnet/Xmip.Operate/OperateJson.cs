@@ -16,8 +16,8 @@ namespace Xmip.Operate;
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(SubscriptionsWire))]
 [JsonSerializable(typeof(EventSubscriptionsWire))]
-[JsonSerializable(typeof(DeadMessagesWire))]
-[JsonSerializable(typeof(FailedMessagesWire))]
+[JsonSerializable(typeof(XmipDeadMessagesWire))]
+[JsonSerializable(typeof(XmipFailedMessagesWire))]
 [JsonSerializable(typeof(InstancesWire))]
 [JsonSerializable(typeof(ProcessMonitor))]
 [JsonSerializable(typeof(FromToWire))]
@@ -46,7 +46,7 @@ namespace Xmip.Operate;
 [JsonSerializable(typeof(DebuggerWire))]
 [JsonSerializable(typeof(BreakpointAsked))]
 [JsonSerializable(typeof(BreakpointSetWire))]
-[JsonSerializable(typeof(JourneyAskedWire))]
+[JsonSerializable(typeof(XmipJourneyAskedWire))]
 [JsonSerializable(typeof(OpenedWire))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(string[][]))]
@@ -127,9 +127,9 @@ internal sealed record UnheardWire(
     string? By, string? Node, long SinceUnixNanos, string? Why, string? Said);
 
 // Section 15's Dead Message Queues.
-internal sealed record DeadMessagesWire(IReadOnlyList<DeadMessageWire> DeadMessages);
+internal sealed record XmipDeadMessagesWire(IReadOnlyList<XmipDeadMessageWire> DeadMessages);
 
-internal sealed record DeadMessageWire(
+internal sealed record XmipDeadMessageWire(
     string? Node,
     string? Message,
     ulong Sequence,
@@ -141,7 +141,7 @@ internal sealed record DeadMessageWire(
 
 // Section 16's Messages that failed, by Send Port; a surface's list (section
 // 28.2) says too whether it is one, and why not.
-internal sealed record FailedMessagesWire(
+internal sealed record XmipFailedMessagesWire(
     IReadOnlyList<FailedPortWire> FailedMessages, bool Listed = true, string? Failure = null);
 
 internal sealed record FailedPortWire(

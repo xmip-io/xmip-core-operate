@@ -144,9 +144,9 @@ pub(super) unsafe fn event_of<'w>(wire: &Wire<'w>) -> Result<Event, i32> {
     if wire.time_unix_nanos != 0 {
         event.time_unix_nanos = i128::from(wire.time_unix_nanos);
     }
-    event.journey = parsed(wire.journey)?.map(xcore::JourneyId::new);
-    event.message = parsed(wire.message)?.map(xcore::MessageId::new);
-    event.stream = parsed(wire.stream)?.map(xcore::StreamId::new);
+    event.journey = parsed(wire.journey)?.map(xcore::XmipJourneyId::new);
+    event.message = parsed(wire.message)?.map(xcore::XmipMessageId::new);
+    event.stream = parsed(wire.stream)?.map(xcore::XmipStreamId::new);
     event.party = parsed(wire.party)?.map(xcore::PartyId::new);
     event.endpoint = optional(wire.endpoint)?;
     event.module = optional(wire.module)?;

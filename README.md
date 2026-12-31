@@ -215,7 +215,7 @@ is `RuntimeRules.DeadMessages` (`RuntimeDeadMessages`): `Standing`, the
 keeps, each with its gate verdicts, promoted properties and declines as name
 and value pairs; a `Publication` carries its own `DeadMessages`. Section 16
 — a Message that failed (runtime-model.md section 13; ADR-0013) — is
-`RuntimeRules.Messages` (`RuntimeMessages`): `Failed`, the `FailedMessageList`
+`RuntimeRules.Messages` (`RuntimeMessages`): `Failed`, the `XmipFailedMessageList`
 of every Message that failed at the Send Ports of the nodes running in the
 process, each Port's `FailedMessagePort` with its count, the place its next
 page reads from and its `FailedMessageRecord`s, read from Xmip Storage a page
@@ -225,10 +225,10 @@ count and oldest hundred. `Xmip.Surface` lists them through
 scope (`MessageOperation.PortAt`, `MessageOperation.Within`). A Port's page
 may be empty with a next place, where the stretch the node read held no
 failed Message: the place, not the Messages, says whether more remain. A
-list is an answer (`FailedMessageList.Listed`) even when it lists none;
-`FailedMessageList.Unlisted` is a surface that cannot list them — no node
+list is an answer (`XmipFailedMessageList.Listed`) even when it lists none;
+`XmipFailedMessageList.Unlisted` is a surface that cannot list them — no node
 reached, no runtime loaded, no publication read yet — and
-`FailedMessageList.Unanswered` one that asked and was not answered, its
+`XmipFailedMessageList.Unanswered` one that asked and was not answered, its
 `Failure` the sentence, opening `FAILED:`, in the runtime's words: where Xmip
 Storage does not answer, a surface says so through `MessageOperation.Read`
 rather than throwing. The evidence a Send
@@ -421,7 +421,7 @@ should know which one it is:
 *Listed* is an
 answer even when it lists none; *Unlisted* is a source that cannot list;
 *Unanswered* one that asked and was not answered, its sentence opening
-`FAILED:` (`FailedMessageList`).
+`FAILED:` (`XmipFailedMessageList`).
 
 - **Surfaces.** `IOperatorSurface` with its implementations —
   `ListenerOperator` over a node's operate listener, the runtime's surface

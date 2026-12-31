@@ -34,10 +34,10 @@ public static class FailedMessageReader
     /// <summary>
     /// The Messages that failed at <paramref name="scope"/>, as
     /// <paramref name="read"/> lists them — or, where Xmip Storage did not
-    /// answer it, <see cref="FailedMessageList.Unanswered"/> in the runtime's
+    /// answer it, <see cref="XmipFailedMessageList.Unanswered"/> in the runtime's
     /// words: said, not thrown, so a screen or a command shows it and goes on.
     /// </summary>
-    public static FailedMessageList Read(string scope, Func<FailedMessageList> read)
+    public static XmipFailedMessageList Read(string scope, Func<XmipFailedMessageList> read)
     {
         ArgumentNullException.ThrowIfNull(read);
 
@@ -47,7 +47,7 @@ public static class FailedMessageReader
         }
         catch (InvalidOperationException unanswered)
         {
-            return FailedMessageList.Unanswered(
+            return XmipFailedMessageList.Unanswered(
                 $"the Messages that failed at {scope} could not be read: {unanswered.Message}");
         }
     }
@@ -60,7 +60,7 @@ public static class FailedMessageReader
     /// LISTED:</c>). Empty where the list is an answer. The one sentence
     /// every surface says it with, the runtime's (section 28.2).
     /// </summary>
-    public static string Unlisted(FailedMessageList failed, string scope, string source)
+    public static string Unlisted(XmipFailedMessageList failed, string scope, string source)
     {
         ArgumentNullException.ThrowIfNull(failed);
 

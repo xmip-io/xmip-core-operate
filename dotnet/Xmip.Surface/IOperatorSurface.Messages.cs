@@ -16,9 +16,9 @@ public partial interface IOperatorSurface
     /// surface reads a publication (ADR-0052, amendment 2026-10-01). None
     /// where this surface cannot list them.
     /// </summary>
-    public DeadMessageList DeadMessages()
+    public XmipDeadMessageList DeadMessages()
     {
-        return DeadMessageList.Empty;
+        return XmipDeadMessageList.Empty;
     }
 
     /// <summary>
@@ -41,13 +41,13 @@ public partial interface IOperatorSurface
     /// before it passed over, and no Port names a next, the window being all
     /// it carries. Either way <paramref name="from"/> 0 is the start, and a
     /// next place is only ever passed back to the surface that gave it.</para>
-    /// <see cref="FailedMessageList.Unlisted"/> where this surface cannot list
+    /// <see cref="XmipFailedMessageList.Unlisted"/> where this surface cannot list
     /// them, which a caller tells from an answer that lists none;
-    /// <see cref="FailedMessageList.Unanswered"/>, with what it was told,
+    /// <see cref="XmipFailedMessageList.Unanswered"/>, with what it was told,
     /// where it asked and Xmip Storage did not answer.
     /// </summary>
-    public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
+    public XmipFailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
-        return FailedMessageList.Unlisted;
+        return XmipFailedMessageList.Unlisted;
     }
 }

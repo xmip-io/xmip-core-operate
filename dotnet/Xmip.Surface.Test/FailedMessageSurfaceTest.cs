@@ -79,17 +79,17 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     {
         using SnapshotOperator surface = Published();
 
-        FailedMessageList cluster = surface.FailedMessages(s_cluster.Scope);
+        XmipFailedMessageList cluster = surface.FailedMessages(s_cluster.Scope);
         Assert.Equal(3, cluster.Ports.Count);
 
-        FailedMessageList node = surface.FailedMessages(s_sending);
+        XmipFailedMessageList node = surface.FailedMessages(s_sending);
         Assert.Equal(["invoices", "orders"], node.Ports.Select(port => port.SendPort));
 
-        FailedMessagePort port = Assert.Single(
+        XmipFailedMessagePort port = Assert.Single(
             surface.FailedMessages($"{s_sending}/SendPort/invoices").Ports);
         Assert.Equal((3ul, null), (port.Count, port.Next));
         Assert.Equal(["j-1", "j-2"], port.Messages.Select(journey => journey.Journey));
-        FailedMessageRecord first = port.Messages[0];
+        XmipFailedMessageRecord first = port.Messages[0];
         Assert.Equal(
             (s_sending, "invoices", 2ul, "invoices: refused"),
             (first.Node, first.SendPort, first.Sequence, first.Reason));
@@ -100,7 +100,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     {
         using SnapshotOperator surface = Published();
 
-        FailedMessagePort paged = Assert.Single(
+        XmipFailedMessagePort paged = Assert.Single(
             surface.FailedMessages($"{s_sending}/SendPort/invoices", from: 3, most: 1).Ports);
 
         Assert.Equal(["j-2"], paged.Messages.Select(journey => journey.Journey));
@@ -112,14 +112,14 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     {
         using SnapshotOperator surface = Published();
 
-        FailedMessageList none = surface.FailedMessages($"{s_sending}/SendPort/nothing");
+        XmipFailedMessageList none = surface.FailedMessages($"{s_sending}/SendPort/nothing");
         Assert.True(none.Listed);
         Assert.Empty(none.Messages);
 
         using SnapshotOperator unpublished = new(_scratch.Inside("not-published-yet.xmip"));
-        FailedMessageList unread = unpublished.FailedMessages(s_cluster.Scope);
+        XmipFailedMessageList unread = unpublished.FailedMessages(s_cluster.Scope);
         Assert.False(unread.Listed);
-        Assert.False(FailedMessageList.Unlisted.Listed);
+        Assert.False(XmipFailedMessageList.Unlisted.Listed);
     }
 
     [Fact]
@@ -127,20 +127,20 @@ public sealed class FailedMessageSurfaceTest : IDisposable
     {
         string port = $"{s_sending}/SendPort/invoices";
 
-        FailedMessageList failed = FailedMessageReader.Read(
+        XmipFailedMessageList failed = FailedMessageReader.Read(
             port, () => throw new InvalidOperationException("Xmip Storage is not open"));
 
         Assert.False(failed.Listed);
         Assert.Empty(failed.Messages);
-        Assert.NotSame(FailedMessageList.Unlisted, failed);
+        Assert.NotSame(XmipFailedMessageList.Unlisted, failed);
         Assert.Equal(
             $"FAILED: the Messages that failed at {port} could not be read: "
                 + "Xmip Storage is not open",
             failed.Failure);
-        Assert.Empty(FailedMessageList.Unlisted.Failure);
+        Assert.Empty(XmipFailedMessageList.Unlisted.Failure);
 
         using SnapshotOperator surface = Published();
-        FailedMessageList answered =
+        XmipFailedMessageList answered =
             FailedMessageReader.Read(port, () => surface.FailedMessages(port));
         Assert.True(answered.Listed);
         Assert.Empty(answered.Failure);
@@ -150,7 +150,7 @@ public sealed class FailedMessageSurfaceTest : IDisposable
         Assert.Equal(failed.Failure, FailedMessageReader.Unlisted(failed, port, "here"));
         Assert.StartsWith(
             "NOT LISTED: here cannot list",
-            FailedMessageReader.Unlisted(FailedMessageList.Unlisted, port, "here"),
+            FailedMessageReader.Unlisted(XmipFailedMessageList.Unlisted, port, "here"),
             StringComparison.Ordinal);
     }
 

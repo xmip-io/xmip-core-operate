@@ -21,7 +21,7 @@ use crate::Refusal;
 use crate::ffi::text::{answer, json_of};
 use crate::surface::choice::named::Named;
 use crate::surface::choice::{self, Asked, Choice, Document, SurfaceLine};
-use crate::surface::failed_message_list::{FailedMessageList, port_at};
+use crate::surface::failed_message_list::{XmipFailedMessageList, port_at};
 use crate::surface::listener::{UNNAMED, local_refusal, remote_refusal};
 use crate::surface::snapshot::NOT_ACTED;
 
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn xmip_surface_unlisted_v1(
     unsafe {
         answer(input, argument, out, cap, out_len, |input, _| {
             let asked: UnlistedAsked = json_of(input, "")?;
-            let list = FailedMessageList {
+            let list = XmipFailedMessageList {
                 ports: Vec::new(),
                 listed: asked.listed,
                 failure: asked.failure,

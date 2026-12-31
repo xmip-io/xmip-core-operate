@@ -17,7 +17,7 @@ use abi::ffi::status;
 use abi::operate::publication::Publication as Handle;
 #[cfg(feature = "node")]
 use node::Scope;
-use observe::FailedMessages;
+use observe::XmipFailedMessages;
 use serde_json::{Value, json};
 
 #[cfg(feature = "node")]
@@ -28,11 +28,11 @@ use crate::ffi::text::{object, with_held};
 #[cfg(feature = "node")]
 use crate::ffi::text::{tell, texts};
 #[cfg(feature = "node")]
-use runtime::send_step::{FAILED_WINDOW, FailedMessage, PortFigures, SendStep};
+use runtime::send_step::{FAILED_WINDOW, PortFigures, SendStep, XmipFailedMessage};
 
 /// A list of failed Messages as the header writes it: each Port's, with the
 /// place its next page reads from, where there is one.
-fn listed<'a>(failed: impl Iterator<Item = (&'a FailedMessages, Option<u64>)>) -> String {
+fn listed<'a>(failed: impl Iterator<Item = (&'a XmipFailedMessages, Option<u64>)>) -> String {
     let failed = failed
         .map(|(port, next)| {
             let messages = port
@@ -112,7 +112,7 @@ fn failed(
     port: &str,
     from: u64,
     most: u32,
-) -> Result<Vec<(FailedMessages, Option<u64>)>, Refusal> {
+) -> Result<Vec<(XmipFailedMessages, Option<u64>)>, Refusal> {
     let within = Scope::new(node);
     let mut failed = Vec::new();
     for step in SendStep::registered() {
@@ -128,9 +128,13 @@ fn failed(
             let page = step
                 .failed_messages(&name, from, most)
                 .map_err(Refusal::io_said)?;
-            let messages = page.messages.iter().map(FailedMessage::published).collect();
+            let messages = page
+                .messages
+                .iter()
+                .map(XmipFailedMessage::published)
+                .collect();
             let figures = figures.get(&name);
-            let listed = FailedMessages {
+            let listed = XmipFailedMessages {
                 node: step.node().to_string(),
                 count: page.count,
                 blocked: figures.is_some_and(|figures| figures.blocked),
@@ -175,8 +179,8 @@ mod tests {
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
-        let _: abi::operate::message::FailedMessagesFn = xmip_failed_messages_v1;
-        let _: abi::operate::message::PublicationFailedMessagesFn =
+        let _: abi::operate::message::XmipFailedMessagesFn = xmip_failed_messages_v1;
+        let _: abi::operate::message::XmipPublicationFailedMessagesFn =
             xmip_publication_failed_messages_v1;
     }
 
@@ -205,12 +209,12 @@ mod tests {
             serde_json::from_slice(&buffer[..length]).expect("the failed Messages should be JSON");
         assert_eq!(said["failed_messages"], json!([]));
 
-        let port = FailedMessages {
+        let port = XmipFailedMessages {
             node,
             send_port: "Out".to_string(),
             count: 3,
             blocked: true,
-            messages: vec![observe::FailedMessage {
+            messages: vec![observe::XmipFailedMessage {
                 journey: "j".to_string(),
                 sequence: 2,
                 reason: "refused".to_string(),
@@ -220,9 +224,9 @@ mod tests {
                 reason: "refused since".to_string(),
             }),
         };
-        let none_now = FailedMessages {
+        let none_now = XmipFailedMessages {
             send_port: "Quiet".to_string(),
-            ..FailedMessages::default()
+            ..XmipFailedMessages::default()
         };
         let read: Value =
             serde_json::from_str(&listed([(&port, Some(3)), (&none_now, None)].into_iter()))

@@ -3,7 +3,7 @@
 //! the section's whole JSON, so a member no query reads is passed over; one
 //! left out is empty, as a surface writes only what its query reads.
 
-use observe::{DeadMessage, EventSubscription, PauseState, Subscription, Unheard};
+use observe::{EventSubscription, PauseState, Subscription, Unheard, XmipDeadMessage};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -14,7 +14,7 @@ pub(super) struct Listed {
     pub(super) subscriptions: Vec<SubscriptionEntry>,
     pub(super) event_subscriptions: Vec<EventSubscriptionEntry>,
     pub(super) unheard: Vec<UnheardEntry>,
-    pub(super) dead_messages: Vec<DeadMessageEntry>,
+    pub(super) dead_messages: Vec<XmipDeadMessageEntry>,
     /// Each read on its own, so one that does not read keeps its place.
     pub(super) work_process_instances: Vec<Value>,
     pub(super) process_populations: Vec<observe::process_lifecycle::ProcessPopulation>,
@@ -105,7 +105,7 @@ impl From<EventSubscriptionEntry> for EventSubscription {
 /// each pair empty.
 #[derive(Default, Deserialize)]
 #[serde(default)]
-pub(super) struct DeadMessageEntry {
+pub(super) struct XmipDeadMessageEntry {
     node: String,
     message: String,
     sequence: u64,
@@ -116,8 +116,8 @@ pub(super) struct DeadMessageEntry {
     declines: Vec<Vec<String>>,
 }
 
-impl From<DeadMessageEntry> for DeadMessage {
-    fn from(entry: DeadMessageEntry) -> Self {
+impl From<XmipDeadMessageEntry> for XmipDeadMessage {
+    fn from(entry: XmipDeadMessageEntry) -> Self {
         let pairs = |pairs: Vec<Vec<String>>| -> Vec<[String; 2]> {
             pairs
                 .into_iter()

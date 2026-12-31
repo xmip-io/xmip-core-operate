@@ -19,7 +19,7 @@ public sealed partial class SurfaceNode
     {
         ArgumentNullException.ThrowIfNull(node);
 
-        List<PausedJourneyRecord> paused = [];
+        List<XmipPausedJourneyRecord> paused = [];
         ulong after = 0;
 
         while (true)
@@ -79,16 +79,16 @@ public sealed partial class SurfaceNode
     /// words.</summary>
     public bool TryPausedJourney(
         HeldCaller? caller,
-        PausedJourneyRecord journey,
+        XmipPausedJourneyRecord journey,
         (int Section, uint Page) at,
-        [NotNullWhen(true)] out OpenedJourney? opened,
+        [NotNullWhen(true)] out XmipOpenedJourney? opened,
         [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(journey);
 
         string asked = JsonSerializer.Serialize(
-            new JourneyAskedWire(journey.Node, journey.Journey, at.Section, at.Page),
-            OperateJson.Default.JourneyAskedWire);
+            new XmipJourneyAskedWire(journey.Node, journey.Journey, at.Section, at.Page),
+            OperateJson.Default.XmipJourneyAskedWire);
         bool read = TryTaken(
             RuntimeExports.SurfacePausedJourney, caller?.Handle ?? 0, asked, again: true,
             OperateJson.Default.OpenedWire, out OpenedWire? said, out refusal, out _);

@@ -11,14 +11,14 @@ use std::sync::{Arc, Mutex};
 
 use action::ActionId;
 use observe::topology::from_to::FromTo;
-use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord};
+use observe::{Count, Counted, EventSubscription, HealthRecord, XmipDeadMessage};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::Clock;
 use xcore::lock::Locked;
 use xcore::wake::Revision;
 
 use crate::surface::acted::{ActOutcome, Acted, ScopeAction, ScopeOperation};
-use crate::surface::failed_message_list::FailedMessageList;
+use crate::surface::failed_message_list::XmipFailedMessageList;
 use crate::surface::figures::Figures;
 use crate::surface::pressure_figures::PressureFigures;
 use crate::surface::publication_reading::{PublicationReading, unreadable};
@@ -311,7 +311,7 @@ impl OperatorSurface for SnapshotSurface {
         (read.event_subscriptions.clone(), read.unheard.clone())
     }
 
-    fn dead_messages(&self) -> Vec<DeadMessage> {
+    fn dead_messages(&self) -> Vec<XmipDeadMessage> {
         self.read().dead_messages.clone()
     }
 
@@ -319,7 +319,7 @@ impl OperatorSurface for SnapshotSurface {
         self.read().publication.work_process_instances.clone()
     }
 
-    fn failed_messages(&self, scope: &str, from: u64, most: u32) -> FailedMessageList {
+    fn failed_messages(&self, scope: &str, from: u64, most: u32) -> XmipFailedMessageList {
         self.read().failed_messages.within(scope).paged(from, most)
     }
 

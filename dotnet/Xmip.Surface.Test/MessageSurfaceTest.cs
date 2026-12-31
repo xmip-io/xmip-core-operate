@@ -32,7 +32,7 @@ public sealed class MessageSurfaceTest : IDisposable
     private static readonly string s_port = $"{s_sending}/SendPort/invoices";
 
     // The Message of the Journey, failed at the Send Port.
-    private static readonly FailedMessageRecord s_failed =
+    private static readonly XmipFailedMessageRecord s_failed =
         new(s_sending, "invoices", Journey, 0, "every Send Location failed its tries");
 
     private readonly TestFolder _scratch = new("journey");
@@ -171,7 +171,7 @@ public sealed class MessageSurfaceTest : IDisposable
     public void TheGateDecidesAndAuditsEachObjectAndKeepsTheirOrder()
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
-        FailedMessageRecord second = s_failed with { Journey = "j-2", Sequence = 1 };
+        XmipFailedMessageRecord second = s_failed with { Journey = "j-2", Sequence = 1 };
 
         using SnapshotOperator inner = Over();
         using RoleContext operating = new(Role.Operator, RoleAssignment.ProcessCaller());

@@ -59,13 +59,13 @@ public sealed partial class PublicationReader
                     publication,
                     static (handle, into, out length) => RuntimeExports.PublicationDeadMessages(
                         handle, into, (nuint)into.Length, out length),
-                    DeadMessageList.Parse),
+                    XmipDeadMessageList.Parse),
                 Listed(
                     publication,
                     static (handle, into, out length) =>
                         RuntimeExports.PublicationFailedMessages(
                             handle, into, (nuint)into.Length, out length),
-                    FailedMessageList.Parse),
+                    XmipFailedMessageList.Parse),
                 Listed(
                     publication,
                     static (handle, into, out length) => RuntimeExports.PublicationInstances(

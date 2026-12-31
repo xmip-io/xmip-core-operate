@@ -20,7 +20,7 @@ use crate::Refusal;
 use crate::ffi::text::{json_of, object, scope_text, tell, with_held};
 use crate::surface::acted::{ActOutcome, Acted, ScopeAction};
 use crate::surface::choice::Chosen;
-use crate::surface::failed_message_list::{FailedMessageList, FailedPort};
+use crate::surface::failed_message_list::{FailedPort, XmipFailedMessageList};
 
 /// Read the surface and both texts, answer, and write the answer or the
 /// refusal: `XMIP_OK` with the answer, the refusal with its own status
@@ -324,7 +324,7 @@ const fn code(outcome: ActOutcome) -> i32 {
 
 /// A list of the Messages that failed as section 16's JSON, with whether it
 /// is one and why it was not answered.
-pub(crate) fn listed(failed: &FailedMessageList) -> Value {
+pub(crate) fn listed(failed: &XmipFailedMessageList) -> Value {
     let port = |port: &FailedPort| {
         json!({
             "node": port.node,

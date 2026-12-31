@@ -201,7 +201,7 @@ internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, Tim
     /// <summary>The Messages that failed at or beneath <paramref name="scope"/>,
     /// each Port's page from <paramref name="from"/>, at most
     /// <paramref name="most"/>.</summary>
-    public FailedMessageList Failed(string scope, ulong from, uint most)
+    public XmipFailedMessageList Failed(string scope, ulong from, uint most)
     {
         // The runtime's answer reaches .NET as text (SurfaceNode.Failed) and
         // its reader takes UTF-8: encoded into a rented buffer, read whole,
@@ -212,7 +212,7 @@ internal sealed partial class HeldSurface(SurfaceNode node, bool readsAhead, Tim
         try
         {
             int written = Encoding.UTF8.GetBytes(answer, rented);
-            return FailedMessageList.Parse(rented.AsMemory(0, written));
+            return XmipFailedMessageList.Parse(rented.AsMemory(0, written));
         }
         finally
         {

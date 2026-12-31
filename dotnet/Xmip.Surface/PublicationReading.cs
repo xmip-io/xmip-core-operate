@@ -15,7 +15,7 @@ internal sealed record PublicationReading(
     string Root,
     SubscriptionList Subscriptions,
     EventSubscriptionList EventSubscriptions,
-    DeadMessageList DeadMessages,
+    XmipDeadMessageList DeadMessages,
     WorkProcessInstanceList WorkProcessInstances)
 {
     /// <summary>Who published, in the publication's own words: a gathered
@@ -55,7 +55,7 @@ internal sealed record PublicationReading(
             ScopeTree.Root,
             SubscriptionList.Empty,
             EventSubscriptionList.Empty,
-            DeadMessageList.Empty,
+            XmipDeadMessageList.Empty,
             WorkProcessInstanceList.Empty);
     }
 

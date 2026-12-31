@@ -29,10 +29,10 @@ public abstract partial class ListenerOperator
 
     /// <inheritdoc />
     public bool TryPausedJourney(
-        PausedJourneyRecord journey,
+        XmipPausedJourneyRecord journey,
         (int Section, uint Page) at,
         HeldCaller? caller,
-        [NotNullWhen(true)] out OpenedJourney? opened,
+        [NotNullWhen(true)] out XmipOpenedJourney? opened,
         [NotNullWhen(false)] out string? refusal)
     {
         return _held.Node.TryPausedJourney(caller, journey, at, out opened, out refusal);

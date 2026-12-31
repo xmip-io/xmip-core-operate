@@ -17,7 +17,7 @@ public sealed record DebuggerState(
     bool Active,
     string By,
     IReadOnlyList<BreakpointRecord> Breakpoints,
-    IReadOnlyList<PausedJourneyRecord> Paused) : IActionable
+    IReadOnlyList<XmipPausedJourneyRecord> Paused) : IActionable
 {
     /// <summary><see cref="ObjectTypeNumber.Debugger"/>: Activate and
     /// Deactivate.</summary>
@@ -80,7 +80,7 @@ public sealed record BreakpointRecord(
 /// <param name="Paused">When it paused.</param>
 /// <param name="Node">The node that answered, which takes its
 /// Resume.</param>
-public sealed record PausedJourneyRecord(
+public sealed record XmipPausedJourneyRecord(
     string Journey,
     string Breakpoint,
     string Message,
@@ -110,8 +110,8 @@ public sealed record PausedJourneyRecord(
 /// <param name="Page">Which page of it, counted from 0.</param>
 /// <param name="Pages">How many pages the Section has.</param>
 /// <param name="Content">The page's bytes.</param>
-public sealed record OpenedJourney(
-    PausedJourneyRecord Journey,
+public sealed record XmipOpenedJourney(
+    XmipPausedJourneyRecord Journey,
     IReadOnlyDictionary<string, string?> Context,
     IReadOnlyDictionary<string, string?> Properties,
     IReadOnlyList<SectionRecord> Sections,
@@ -142,7 +142,7 @@ internal sealed record DebuggerAskedWire(string Node, ulong PausedAfter);
 
 internal sealed record BreakpointSetWire(string Id, string Said);
 
-internal sealed record JourneyAskedWire(string Node, string Journey, int Section, uint Page);
+internal sealed record XmipJourneyAskedWire(string Node, string Journey, int Section, uint Page);
 
 internal sealed record BreakpointWire(
     string Id, string Scope, string? Expression, ulong FromHit, bool All, string? Journey,
@@ -157,7 +157,7 @@ internal sealed record PausedWire(
     string Journey, string Breakpoint, string Message, string Node, string Subscription,
     ulong Place, long PausedUnixNanos)
 {
-    internal PausedJourneyRecord Record(string node) => new(
+    internal XmipPausedJourneyRecord Record(string node) => new(
         Journey, Breakpoint, Message, Node, Subscription, Place,
         DebuggerWire.At(PausedUnixNanos), node);
 }
@@ -178,7 +178,7 @@ internal sealed record OpenedWire(
     PausedWire Paused, IReadOnlyList<NamedWire> Context, IReadOnlyList<NamedWire> Properties,
     IReadOnlyList<SectionRecord> Sections, ContentWire Content)
 {
-    internal OpenedJourney Opened(string node) => new(
+    internal XmipOpenedJourney Opened(string node) => new(
         Paused.Record(node), Named(Context), Named(Properties), Sections,
         Content.Section, Content.Page, Content.Pages, Content.Base64);
 

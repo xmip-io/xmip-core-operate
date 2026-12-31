@@ -17,7 +17,7 @@ use abi::ffi::status;
 use abi::operate::publication::Publication as Handle;
 #[cfg(feature = "node")]
 use node::Scope;
-use observe::DeadMessage;
+use observe::XmipDeadMessage;
 use serde_json::json;
 
 use crate::ffi::publication::Read;
@@ -29,7 +29,7 @@ use crate::ffi::text::{object, with_held};
 use runtime::pickup::{PUBLISHED, Pickup};
 
 /// A list of Dead Message Queue entries as the header writes it.
-fn listed<'a>(dead: impl Iterator<Item = &'a DeadMessage>) -> String {
+fn listed<'a>(dead: impl Iterator<Item = &'a XmipDeadMessage>) -> String {
     let dead = dead
         .map(|entry| {
             json!({
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn xmip_dead_messages_v1(
             return status::MALFORMED;
         };
         let within = Scope::new(node);
-        let dead: Vec<DeadMessage> = Pickup::registered()
+        let dead: Vec<XmipDeadMessage> = Pickup::registered()
             .iter()
             .filter(|pickup| within.contains(Scope::new(pickup.node())))
             .filter_map(|pickup| pickup.dead_messages(PUBLISHED).ok())
@@ -113,8 +113,8 @@ mod tests {
 
     #[test]
     fn the_exports_have_the_shapes_the_binding_declares() {
-        let _: abi::operate::dead_message::DeadMessagesFn = xmip_dead_messages_v1;
-        let _: abi::operate::dead_message::PublicationDeadMessagesFn =
+        let _: abi::operate::dead_message::XmipDeadMessagesFn = xmip_dead_messages_v1;
+        let _: abi::operate::dead_message::XmipPublicationDeadMessagesFn =
             xmip_publication_dead_messages_v1;
     }
 

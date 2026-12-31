@@ -5,7 +5,7 @@
 //! three it is: listed, not listed — whether any wait is not known — or not
 //! answered, with why.
 
-use observe::FailedMessages;
+use observe::XmipFailedMessages;
 
 use crate::surface::scope_tree;
 
@@ -18,14 +18,14 @@ pub struct FailedPort {
     pub send_port: String,
     pub count: u64,
     pub next: Option<u64>,
-    pub messages: Vec<observe::FailedMessage>,
+    pub messages: Vec<observe::XmipFailedMessage>,
     /// Whether the oldest blocks its sequence.
     pub blocked: bool,
 }
 
 /// The Messages that failed, Port by Port, or why they were not listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FailedMessageList {
+pub struct XmipFailedMessageList {
     pub ports: Vec<FailedPort>,
     /// Whether the surface could list them at all.
     pub listed: bool,
@@ -33,7 +33,7 @@ pub struct FailedMessageList {
     pub failure: String,
 }
 
-impl FailedMessageList {
+impl XmipFailedMessageList {
     /// Listed: these Ports.
     #[must_use]
     pub fn listed(ports: Vec<FailedPort>) -> Self {
@@ -66,7 +66,7 @@ impl FailedMessageList {
 
     /// What a publication carries, its node's window of each Port.
     #[must_use]
-    pub fn published(ports: &[FailedMessages]) -> Self {
+    pub fn published(ports: &[XmipFailedMessages]) -> Self {
         Self::listed(
             ports
                 .iter()
@@ -197,7 +197,7 @@ mod tests {
     fn a_list_narrows_to_a_cluster_a_node_or_one_port() {
         let test = configure::fixture::test_cluster();
         let (cluster, a, b) = (test.scope(), test.node_scope(0), test.node_scope(1));
-        let list = FailedMessageList::listed(vec![port(&a, "p"), port(&a, "q"), port(&b, "p")]);
+        let list = XmipFailedMessageList::listed(vec![port(&a, "p"), port(&a, "q"), port(&b, "p")]);
 
         assert_eq!(list.within(&cluster).ports.len(), 3);
         assert_eq!(list.within(&a).ports.len(), 2);
@@ -211,7 +211,7 @@ mod tests {
         let beneath = format!("{a}/SendPort/q/SendLocation/x");
         assert_eq!(port_at(&beneath), (a, "q".into()));
         assert!(
-            FailedMessageList::unlisted()
+            XmipFailedMessageList::unlisted()
                 .unlisted_said("s", "src")
                 .starts_with("NOT LISTED")
         );

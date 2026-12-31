@@ -25,7 +25,7 @@ namespace Xmip.Operate;
 /// name.</param>
 /// <param name="Declines">Each Subscription asked and why it declined, in
 /// the order asked.</param>
-public sealed record DeadMessageRecord(
+public sealed record XmipDeadMessageRecord(
     string Node,
     string Message,
     ulong Sequence,
@@ -49,22 +49,23 @@ public sealed record DeadMessageRecord(
 /// The Dead Message Queue entries a node or a publication carries.
 /// </summary>
 /// <param name="DeadMessages">The entries, by node and Message.</param>
-public sealed record DeadMessageList(IReadOnlyList<DeadMessageRecord> DeadMessages)
+public sealed record XmipDeadMessageList(IReadOnlyList<XmipDeadMessageRecord> DeadMessages)
 {
     /// <summary>No entry.</summary>
-    public static DeadMessageList Empty { get; } = new([]);
+    public static XmipDeadMessageList Empty { get; } = new([]);
 
     /// <summary>The list section 15 wrote.</summary>
-    public static DeadMessageList Parse(ReadOnlySpan<byte> json)
+    public static XmipDeadMessageList Parse(ReadOnlySpan<byte> json)
     {
-        DeadMessagesWire wire = OperateJson.Read(json, OperateJson.Default.DeadMessagesWire);
+        XmipDeadMessagesWire wire = OperateJson.Read(
+            json, OperateJson.Default.XmipDeadMessagesWire);
 
-        return new DeadMessageList([.. wire.DeadMessages.Select(Record)]);
+        return new XmipDeadMessageList([.. wire.DeadMessages.Select(Record)]);
     }
 
-    private static DeadMessageRecord Record(DeadMessageWire entry)
+    private static XmipDeadMessageRecord Record(XmipDeadMessageWire entry)
     {
-        return new DeadMessageRecord(
+        return new XmipDeadMessageRecord(
             OperateJson.Text(entry.Node),
             OperateJson.Text(entry.Message),
             entry.Sequence,

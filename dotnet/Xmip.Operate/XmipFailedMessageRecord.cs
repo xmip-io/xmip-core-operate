@@ -11,7 +11,7 @@ namespace Xmip.Operate;
 /// <param name="Journey">The Journey's identifier: what an act names.</param>
 /// <param name="Sequence">Its place in the queue, oldest lowest.</param>
 /// <param name="Reason">Why it failed, in words.</param>
-public sealed record FailedMessageRecord(
+public sealed record XmipFailedMessageRecord(
     string Node, string SendPort, string Journey, ulong Sequence, string Reason) : IActionable
 {
     /// <summary>Its Journey: <see cref="ObjectTypeNumber.Journey"/>, whose
@@ -41,12 +41,12 @@ public sealed record FailedMessageRecord(
 /// Send Port, or a Send Location it may leave by, names a Correlation
 /// whose <c>on_failure</c> is <c>block</c>, so every Message of its key waits
 /// behind it until an operator resumes or dismisses it.</param>
-public sealed record FailedMessagePort(
+public sealed record XmipFailedMessagePort(
     string Node,
     string SendPort,
     ulong Count,
     ulong? Next,
-    IReadOnlyList<FailedMessageRecord> Messages,
+    IReadOnlyList<XmipFailedMessageRecord> Messages,
     bool Blocked = false);
 
 /// <summary>
@@ -62,49 +62,50 @@ public sealed record FailedMessagePort(
 /// Storage did not answer the node — what it was told, as one sentence that
 /// opens <c>FAILED:</c>; empty otherwise, <see cref="Unlisted"/> among
 /// them.</param>
-public sealed record FailedMessageList(
-    IReadOnlyList<FailedMessagePort> Ports,
+public sealed record XmipFailedMessageList(
+    IReadOnlyList<XmipFailedMessagePort> Ports,
     bool Listed = true,
     string Failure = "")
 {
     /// <summary>No answer: the surface cannot list failed Messages — it
     /// reaches no node, no runtime is loaded, no publication was read.</summary>
-    public static FailedMessageList Unlisted { get; } = new([], false);
+    public static XmipFailedMessageList Unlisted { get; } = new([], false);
 
     /// <summary>No answer, though the surface asked: <paramref name="why"/>,
     /// as what asked was told it.</summary>
-    public static FailedMessageList Unanswered(string why)
+    public static XmipFailedMessageList Unanswered(string why)
     {
-        return new FailedMessageList([], false, $"FAILED: {why}");
+        return new XmipFailedMessageList([], false, $"FAILED: {why}");
     }
 
     /// <summary>Every Message listed, Port by Port.</summary>
-    public IEnumerable<FailedMessageRecord> Messages => Ports.SelectMany(port => port.Messages);
+    public IEnumerable<XmipFailedMessageRecord> Messages => Ports.SelectMany(port => port.Messages);
 
     /// <summary>The list section 16 wrote.</summary>
-    public static FailedMessageList Parse(ReadOnlySpan<byte> json)
+    public static XmipFailedMessageList Parse(ReadOnlySpan<byte> json)
     {
-        FailedMessagesWire wire = OperateJson.Read(json, OperateJson.Default.FailedMessagesWire);
+        XmipFailedMessagesWire wire = OperateJson.Read(
+            json, OperateJson.Default.XmipFailedMessagesWire);
 
         // A surface's list (section 28.2) says whether it is one, and why
         // not; section 16's is always one.
-        return new FailedMessageList(
+        return new XmipFailedMessageList(
             [.. wire.FailedMessages.Select(Port)], wire.Listed, OperateJson.Text(wire.Failure));
     }
 
     /// <summary>The list <paramref name="json"/> holds, as
     /// <see cref="Parse(ReadOnlySpan{byte})"/> reads it.</summary>
-    public static FailedMessageList Parse(ReadOnlyMemory<byte> json)
+    public static XmipFailedMessageList Parse(ReadOnlyMemory<byte> json)
     {
         return Parse(json.Span);
     }
 
-    private static FailedMessagePort Port(FailedPortWire port)
+    private static XmipFailedMessagePort Port(FailedPortWire port)
     {
         string node = OperateJson.Text(port.Node);
         string name = OperateJson.Text(port.SendPort);
 
-        return new FailedMessagePort(
+        return new XmipFailedMessagePort(
             node,
             name,
             port.Count,
@@ -115,9 +116,9 @@ public sealed record FailedMessageList(
 
     /// <summary>A Message that failed at <paramref name="sendPort"/> of
     /// <paramref name="node"/>, as section 16 or 29 writes it.</summary>
-    internal static FailedMessageRecord Record(string node, string sendPort, FailedWire failed)
+    internal static XmipFailedMessageRecord Record(string node, string sendPort, FailedWire failed)
     {
-        return new FailedMessageRecord(
+        return new XmipFailedMessageRecord(
             node,
             sendPort,
             OperateJson.Text(failed.Journey),

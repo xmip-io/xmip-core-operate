@@ -60,7 +60,7 @@ public sealed class RuntimeInstancesTest
         Assert.Equal(2, lists.Count);
         WorkProcessInstances process = lists[0];
         WorkProcessInstanceRecord one = Assert.Single(process.Instances);
-        FailedMessageRecord failed = Assert.Single(process.Failed);
+        XmipFailedMessageRecord failed = Assert.Single(process.Failed);
 
         Assert.Equal((s_node, "Order in parts", 1ul), (process.Node, process.WorkProcess,
             process.FailedCount));

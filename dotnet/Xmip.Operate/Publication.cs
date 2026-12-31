@@ -34,8 +34,8 @@ public sealed record Publication(
     PublishedRun? Run,
     SubscriptionList Subscriptions,
     EventSubscriptionList EventSubscriptions,
-    DeadMessageList DeadMessages,
-    FailedMessageList FailedMessages,
+    XmipDeadMessageList DeadMessages,
+    XmipFailedMessageList FailedMessages,
     WorkProcessInstanceList WorkProcessInstances)
 {
     /// <summary>How its cluster is named for a person, under <c>[cluster]</c>:

@@ -47,13 +47,13 @@ use std::time::Duration;
 
 use action::ActionId;
 use observe::topology::from_to::FromTo;
-use observe::{Count, Counted, DeadMessage, EventSubscription, HealthRecord, Naming};
+use observe::{Count, Counted, EventSubscription, HealthRecord, Naming, XmipDeadMessage};
 use observe::{Subscription, Unheard, WorkProcessInstances};
 use xcore::wake::Revision;
 
 use crate::Refusal;
 use acted::{Acted, ScopeAction, ScopeOperation, SecretOperation, SecretRecord};
-use failed_message_list::FailedMessageList;
+use failed_message_list::XmipFailedMessageList;
 use figures::Figures;
 use node_capability::NodeCapability;
 use pressure_figures::PressureFigures;
@@ -222,7 +222,7 @@ pub trait OperatorSurface {
     }
 
     /// What the nodes' Dead Message Queues keep.
-    fn dead_messages(&self) -> Vec<DeadMessage> {
+    fn dead_messages(&self) -> Vec<XmipDeadMessage> {
         Vec::new()
     }
 
@@ -235,8 +235,8 @@ pub trait OperatorSurface {
 
     /// The Messages that failed at or beneath `scope`, each Port's page
     /// from `from`, at most `most` of each (0: a hundred).
-    fn failed_messages(&self, _scope: &str, _from: u64, _most: u32) -> FailedMessageList {
-        FailedMessageList::unlisted()
+    fn failed_messages(&self, _scope: &str, _from: u64, _most: u32) -> XmipFailedMessageList {
+        XmipFailedMessageList::unlisted()
     }
 
     /// `action` on each of `objects` — each where it is, what it is called

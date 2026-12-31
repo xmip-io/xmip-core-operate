@@ -5,7 +5,7 @@
 //! `--message`; and the column and order of the list, oldest first by
 //! default.
 
-use observe::DeadMessage;
+use observe::XmipDeadMessage;
 
 use crate::surface::list_order::{Key, ListOrder, cluster, patterned, placed, taken};
 use crate::surface::scope_tree;
@@ -25,7 +25,7 @@ pub const NOUN: &str = "dead-message";
 
 /// What a line asks of the Dead Message Queues.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DeadMessageQuery {
+pub struct XmipDeadMessageQuery {
     pub pattern: Option<String>,
     pub location: Option<String>,
     pub message: Option<String>,
@@ -33,13 +33,13 @@ pub struct DeadMessageQuery {
     pub order: Option<String>,
 }
 
-impl DeadMessageQuery {
+impl XmipDeadMessageQuery {
     /// The entries of `entries` the query selects, in its order.
     ///
     /// # Errors
     ///
     /// A column or an order the list does not take: the REFUSED sentence.
-    pub fn apply(&self, entries: &[DeadMessage]) -> Result<Vec<DeadMessage>, String> {
+    pub fn apply(&self, entries: &[XmipDeadMessage]) -> Result<Vec<XmipDeadMessage>, String> {
         Ok(taken(entries, &self.places(entries)?))
     }
 
@@ -48,7 +48,7 @@ impl DeadMessageQuery {
     /// # Errors
     ///
     /// A column or an order the list does not take: the REFUSED sentence.
-    pub fn places(&self, entries: &[DeadMessage]) -> Result<Vec<usize>, String> {
+    pub fn places(&self, entries: &[XmipDeadMessage]) -> Result<Vec<usize>, String> {
         let order = ListOrder::asked(self.sort.as_deref(), self.order.as_deref(), &COLUMNS)?;
 
         Ok(order.places(
@@ -59,7 +59,7 @@ impl DeadMessageQuery {
         ))
     }
 
-    fn selected(&self, entry: &DeadMessage) -> bool {
+    fn selected(&self, entry: &XmipDeadMessage) -> bool {
         let named = self
             .message
             .as_deref()
@@ -74,23 +74,23 @@ impl DeadMessageQuery {
 
 /// The cluster an entry's node is in.
 #[must_use]
-pub fn cluster_of(entry: &DeadMessage) -> String {
+pub fn cluster_of(entry: &XmipDeadMessage) -> String {
     cluster(&entry.node)
 }
 
 /// The name of the node whose queue keeps an entry.
 #[must_use]
-pub fn node_name(entry: &DeadMessage) -> String {
+pub fn node_name(entry: &XmipDeadMessage) -> String {
     scope_tree::node(&entry.node).to_string()
 }
 
 /// An entry's own scope, `<node>/dead-message/<message>`.
 #[must_use]
-pub fn scope(entry: &DeadMessage) -> String {
+pub fn scope(entry: &XmipDeadMessage) -> String {
     format!("{}/{NOUN}/{}", entry.node, entry.message)
 }
 
-fn key(entry: &DeadMessage, column: &str) -> Key {
+fn key(entry: &XmipDeadMessage, column: &str) -> Key {
     match column {
         "message" => Key::Text(entry.message.clone()),
         "cluster" => Key::Text(cluster_of(entry)),
@@ -149,7 +149,7 @@ mod tests {
             entry(&scope, &processor, ("m-3", 1, 3_000), ""),
         );
         let all = PublicationReading::of(&text, 1, "test").dead_messages;
-        let ids = |query: DeadMessageQuery| -> Vec<String> {
+        let ids = |query: XmipDeadMessageQuery| -> Vec<String> {
             query
                 .apply(&all)
                 .expect("applied")
@@ -158,50 +158,50 @@ mod tests {
                 .collect()
         };
 
-        assert_eq!(ids(DeadMessageQuery::default()), ["m-1", "m-2", "m-3"]);
+        assert_eq!(ids(XmipDeadMessageQuery::default()), ["m-1", "m-2", "m-3"]);
         assert_eq!(
-            ids(DeadMessageQuery {
+            ids(XmipDeadMessageQuery {
                 location: Some(receiving.clone()),
-                ..DeadMessageQuery::default()
+                ..XmipDeadMessageQuery::default()
             }),
             ["m-1", "m-2"]
         );
         assert_eq!(
-            ids(DeadMessageQuery {
+            ids(XmipDeadMessageQuery {
                 location: Some(receiving),
                 message: Some("m-2".into()),
-                ..DeadMessageQuery::default()
+                ..XmipDeadMessageQuery::default()
             }),
             ["m-2"]
         );
         assert_eq!(
-            ids(DeadMessageQuery {
+            ids(XmipDeadMessageQuery {
                 sort: Some("declines".into()),
                 order: Some("descending".into()),
-                ..DeadMessageQuery::default()
+                ..XmipDeadMessageQuery::default()
             }),
             ["m-2", "m-1", "m-3"]
         );
         assert_eq!(
-            ids(DeadMessageQuery {
+            ids(XmipDeadMessageQuery {
                 pattern: Some(format!("*/{processor}")),
-                ..DeadMessageQuery::default()
+                ..XmipDeadMessageQuery::default()
             }),
             ["m-3"]
         );
         assert_eq!(
-            ids(DeadMessageQuery {
+            ids(XmipDeadMessageQuery {
                 pattern: Some("*/dead-message/m-1".into()),
-                ..DeadMessageQuery::default()
+                ..XmipDeadMessageQuery::default()
             }),
             ["m-1"]
         );
         assert_eq!(cluster_of(&all[0]), cluster.name);
         assert_eq!(node_name(&all[0]), receiver);
 
-        let refused = DeadMessageQuery {
+        let refused = XmipDeadMessageQuery {
             sort: Some("mood".into()),
-            ..DeadMessageQuery::default()
+            ..XmipDeadMessageQuery::default()
         }
         .apply(&all);
         assert!(refused.is_err_and(|said| said.starts_with("REFUSED")));

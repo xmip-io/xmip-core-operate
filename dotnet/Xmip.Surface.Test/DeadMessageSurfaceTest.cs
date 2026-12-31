@@ -40,9 +40,9 @@ public sealed class DeadMessageSurfaceTest : IDisposable
     {
         using SnapshotOperator surface = Over();
 
-        DeadMessageList listed = surface.DeadMessages();
+        XmipDeadMessageList listed = surface.DeadMessages();
         Assert.Equal(3, listed.DeadMessages.Count);
-        DeadMessageRecord invoice = listed.DeadMessages.Single(entry => entry.Message == "m-2");
+        XmipDeadMessageRecord invoice = listed.DeadMessages.Single(entry => entry.Message == "m-2");
         Assert.Equal(
             (s_receiving, 2ul, "orders"),
             (invoice.Node, invoice.Sequence, invoice.ReceiveLocation));
@@ -66,40 +66,42 @@ public sealed class DeadMessageSurfaceTest : IDisposable
     public void TheQueryDrillsFiltersAndSorts()
     {
         using SnapshotOperator snapshot = Over();
-        IReadOnlyList<DeadMessageRecord> all = snapshot.DeadMessages().DeadMessages;
+        IReadOnlyList<XmipDeadMessageRecord> all = snapshot.DeadMessages().DeadMessages;
 
-        Assert.Equal(["m-1", "m-2", "m-3"], Applied(new DeadMessageQuery(), all).Select(Id));
+        Assert.Equal(["m-1", "m-2", "m-3"], Applied(new XmipDeadMessageQuery(), all).Select(Id));
         Assert.Equal(
             ["m-1", "m-2"],
-            Applied(new DeadMessageQuery { Location = s_receiving }, all).Select(Id));
+            Applied(new XmipDeadMessageQuery { Location = s_receiving }, all).Select(Id));
         Assert.Equal(
             ["m-2"],
-            Applied(new DeadMessageQuery { Location = s_receiving, Message = "m-2" }, all)
+            Applied(new XmipDeadMessageQuery { Location = s_receiving, Message = "m-2" }, all)
                 .Select(Id));
         Assert.Equal(
             ["m-2", "m-1", "m-3"],
-            Applied(new DeadMessageQuery { Sort = "declines", Order = "descending" }, all)
+            Applied(new XmipDeadMessageQuery { Sort = "declines", Order = "descending" }, all)
                 .Select(Id));
         Assert.Equal(
             ["m-3"],
-            Applied(new DeadMessageQuery { Pattern = $"*/{s_processor}" }, all).Select(Id));
+            Applied(new XmipDeadMessageQuery { Pattern = $"*/{s_processor}" }, all).Select(Id));
         Assert.Equal(
             ["m-1"],
-            Applied(new DeadMessageQuery { Pattern = "*/dead-message/m-1" }, all).Select(Id));
-        Assert.Equal(s_cluster.Name, DeadMessageQuery.Cluster(all[0]));
-        Assert.Equal(s_receiver, DeadMessageQuery.NodeName(all[0]));
+            Applied(new XmipDeadMessageQuery { Pattern = "*/dead-message/m-1" }, all).Select(Id));
+        Assert.Equal(s_cluster.Name, XmipDeadMessageQuery.Cluster(all[0]));
+        Assert.Equal(s_receiver, XmipDeadMessageQuery.NodeName(all[0]));
 
         Assert.False(
-            new DeadMessageQuery { Sort = "mood" }.TryApply(all, out _, out string? refused));
+            new XmipDeadMessageQuery { Sort = "mood" }.TryApply(all, out _, out string? refused));
         Assert.StartsWith("REFUSED", refused, StringComparison.Ordinal);
     }
 
     // What the query chooses of all, asserted to be chosen.
-    private static IReadOnlyList<DeadMessageRecord> Applied(
-        DeadMessageQuery query, IReadOnlyList<DeadMessageRecord> all)
+    private static IReadOnlyList<XmipDeadMessageRecord> Applied(
+        XmipDeadMessageQuery query, IReadOnlyList<XmipDeadMessageRecord> all)
     {
         Assert.True(
-            query.TryApply(all, out IReadOnlyList<DeadMessageRecord>? chosen, out string? no), no);
+            query.TryApply(
+                all, out IReadOnlyList<XmipDeadMessageRecord>? chosen, out string? no),
+            no);
         return chosen;
     }
 
@@ -113,7 +115,7 @@ public sealed class DeadMessageSurfaceTest : IDisposable
             action => action.Word == "replay" && action.Kind == ActionKind.Act);
 
         using SnapshotOperator snapshot = Over();
-        DeadMessageRecord kept = snapshot.DeadMessages().DeadMessages[0];
+        XmipDeadMessageRecord kept = snapshot.DeadMessages().DeadMessages[0];
         Assert.Equal(
             (ObjectTypeNumber.Message, kept.Message, ObjectState.NoJourney),
             (kept.TypeNumber, kept.Target, kept.State));
@@ -130,7 +132,7 @@ public sealed class DeadMessageSurfaceTest : IDisposable
     {
         ProgramAudit audit = new("Xmip.Surface.Test", Audit);
         using SnapshotOperator inner = Over();
-        DeadMessageRecord kept = inner.DeadMessages().DeadMessages[0];
+        XmipDeadMessageRecord kept = inner.DeadMessages().DeadMessages[0];
 
         using RoleContext observing = new(Role.Observer, RoleAssignment.ProcessCaller());
         using RoleContext unproved = new(Role.Operator, null);
@@ -167,7 +169,7 @@ public sealed class DeadMessageSurfaceTest : IDisposable
         _scratch.Dispose();
     }
 
-    private static string Id(DeadMessageRecord entry)
+    private static string Id(XmipDeadMessageRecord entry)
     {
         return entry.Message;
     }

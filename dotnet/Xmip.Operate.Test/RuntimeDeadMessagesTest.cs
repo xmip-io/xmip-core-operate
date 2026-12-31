@@ -35,7 +35,7 @@ public sealed class RuntimeDeadMessagesTest
             + "declines = [[\"structured\", \"MessageType is Invoice\"]]\n";
 
         Publication read = RuntimeRulesTest.Published(text);
-        DeadMessageRecord kept = Assert.Single(read.DeadMessages.DeadMessages);
+        XmipDeadMessageRecord kept = Assert.Single(read.DeadMessages.DeadMessages);
 
         Assert.Equal(
             (s_node, "m-1", 4ul, "orders"),

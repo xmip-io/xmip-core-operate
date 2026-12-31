@@ -14,7 +14,7 @@ namespace Xmip.Surface;
 /// entry's node and Message, and the order: written once, here, for every
 /// surface.
 /// </summary>
-public sealed record DeadMessageQuery
+public sealed record XmipDeadMessageQuery
 {
     /// <summary>The columns a list is ordered by, in the order a reader shows
     /// them. The first is the default: the oldest first. The runtime's
@@ -44,7 +44,7 @@ public sealed record DeadMessageQuery
     public bool Descending => string.Equals(Order, "descending", StringComparison.Ordinal);
 
     /// <summary>The cluster an entry is in: its node's first segment.</summary>
-    public static string Cluster(DeadMessageRecord entry)
+    public static string Cluster(XmipDeadMessageRecord entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -53,7 +53,7 @@ public sealed record DeadMessageQuery
 
     /// <summary>The node's name, the segment after <c>node/</c> of
     /// <c>xmip:///&lt;cluster&gt;/node/&lt;node&gt;</c>.</summary>
-    public static string NodeName(DeadMessageRecord entry)
+    public static string NodeName(XmipDeadMessageRecord entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -62,7 +62,7 @@ public sealed record DeadMessageQuery
 
     /// <summary>An entry as one scope: its node's, then its Message — what a
     /// pattern is matched against beside the node.</summary>
-    public static string Scope(DeadMessageRecord entry)
+    public static string Scope(XmipDeadMessageRecord entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -77,8 +77,8 @@ public sealed record DeadMessageQuery
     /// that is no column or an order that is neither word.
     /// </summary>
     public bool TryApply(
-        IEnumerable<DeadMessageRecord> entries,
-        [NotNullWhen(true)] out IReadOnlyList<DeadMessageRecord>? chosen,
+        IEnumerable<XmipDeadMessageRecord> entries,
+        [NotNullWhen(true)] out IReadOnlyList<XmipDeadMessageRecord>? chosen,
         [NotNullWhen(false)] out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -103,7 +103,7 @@ public sealed record DeadMessageQuery
     // One entry in section 16's JSON: the members the query reads, each
     // decline an empty pair, since it orders by how many there are and reads
     // none of their words.
-    private static void Write(Utf8JsonWriter writer, DeadMessageRecord entry)
+    private static void Write(Utf8JsonWriter writer, XmipDeadMessageRecord entry)
     {
         writer.WriteString("node", entry.Node);
         writer.WriteString("message", entry.Message);

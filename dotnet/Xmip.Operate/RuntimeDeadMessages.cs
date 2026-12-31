@@ -32,7 +32,7 @@ public sealed class RuntimeDeadMessages
     /// <summary>What the Dead Message Queue of every node running in this
     /// process at or beneath <paramref name="node"/> keeps; empty for every
     /// one.</summary>
-    public DeadMessageList Standing(string node)
+    public XmipDeadMessageList Standing(string node)
     {
         ArgumentNullException.ThrowIfNull(node);
 
@@ -42,7 +42,7 @@ public sealed class RuntimeDeadMessages
             static (scope, into, out length) =>
                 RuntimeExports.DeadMessages(scope, into, (nuint)into.Length, out length),
             static (_, status, json) => status == XmipStatus.Ok
-                ? DeadMessageList.Parse(json)
+                ? XmipDeadMessageList.Parse(json)
                 : throw new InvalidOperationException(
                     $"the runtime answered the Dead Message Queues with {status}"));
     }

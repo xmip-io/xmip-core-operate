@@ -177,7 +177,7 @@ public sealed class GatedOperator(
     }
 
     /// <inheritdoc />
-    public DeadMessageList DeadMessages()
+    public XmipDeadMessageList DeadMessages()
     {
         return inner.DeadMessages();
     }
@@ -189,7 +189,7 @@ public sealed class GatedOperator(
     }
 
     /// <inheritdoc />
-    public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
+    public XmipFailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
         return inner.FailedMessages(scope, from, most);
     }

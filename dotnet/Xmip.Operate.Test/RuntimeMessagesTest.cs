@@ -19,7 +19,7 @@ public sealed class RuntimeMessagesTest
     [Fact]
     public void NoNodeRunsHereSoNoSendPortIsListed()
     {
-        FailedMessageList failed = RuntimeRulesTest.Messages.Failed(s_node, string.Empty, 0, 0);
+        XmipFailedMessageList failed = RuntimeRulesTest.Messages.Failed(s_node, string.Empty, 0, 0);
 
         Assert.True(failed.Listed);
         Assert.Empty(failed.Ports);

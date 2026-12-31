@@ -41,7 +41,7 @@ public sealed class RuntimeMessages
     /// </summary>
     /// <exception cref="InvalidOperationException">Xmip Storage did not
     /// answer, in the runtime's words.</exception>
-    public FailedMessageList Failed(string node, string port, ulong from, uint most)
+    public XmipFailedMessageList Failed(string node, string port, ulong from, uint most)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(port);
@@ -58,7 +58,7 @@ public sealed class RuntimeMessages
                 (nuint)into.Length,
                 out length),
             static (_, status, json) => status == XmipStatus.Ok
-                ? FailedMessageList.Parse(json)
+                ? XmipFailedMessageList.Parse(json)
                 : throw new InvalidOperationException(Encoding.UTF8.GetString(json)));
     }
 }

@@ -133,7 +133,7 @@ public sealed class SnapshotOperator(string path, TimeProvider clock)
     }
 
     /// <inheritdoc />
-    public DeadMessageList DeadMessages()
+    public XmipDeadMessageList DeadMessages()
     {
         return _held.Read().DeadMessages;
     }
@@ -145,7 +145,7 @@ public sealed class SnapshotOperator(string path, TimeProvider clock)
     }
 
     /// <inheritdoc />
-    public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
+    public XmipFailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
         return _held.Failed(scope, from, most);
     }

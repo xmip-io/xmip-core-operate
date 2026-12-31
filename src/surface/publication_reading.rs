@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use observe::topology::from_to::{FromTo, from_to};
-use observe::{DeadMessage, EventSubscription, Publication, Subscription, Unheard};
+use observe::{EventSubscription, Publication, Subscription, Unheard, XmipDeadMessage};
 
-use crate::surface::failed_message_list::FailedMessageList;
+use crate::surface::failed_message_list::XmipFailedMessageList;
 use crate::surface::run_header::RunHeader;
 use crate::surface::scope_index::ScopeIndex;
 use crate::surface::scope_tree::ROOT;
@@ -29,8 +29,8 @@ pub struct PublicationReading {
     pub subscriptions: Vec<Subscription>,
     pub event_subscriptions: Vec<EventSubscription>,
     pub unheard: Vec<Unheard>,
-    pub dead_messages: Vec<DeadMessage>,
-    pub failed_messages: FailedMessageList,
+    pub dead_messages: Vec<XmipDeadMessage>,
+    pub failed_messages: XmipFailedMessageList,
     /// Who published, in the publication's own words: a gathered view's
     /// `<cluster>, gathered by <node>` among them; empty where it names no
     /// one.
@@ -54,7 +54,7 @@ impl PublicationReading {
             event_subscriptions: Vec::new(),
             unheard: Vec::new(),
             dead_messages: Vec::new(),
-            failed_messages: FailedMessageList::unlisted(),
+            failed_messages: XmipFailedMessageList::unlisted(),
             said: String::new(),
             unreadable: None,
             paths: OnceLock::new(),
@@ -109,7 +109,7 @@ impl PublicationReading {
             event_subscriptions: read.event_subscriptions.clone(),
             unheard: read.unheard.clone(),
             dead_messages: read.dead_messages.clone(),
-            failed_messages: FailedMessageList::published(&read.failed_messages),
+            failed_messages: XmipFailedMessageList::published(&read.failed_messages),
             said: read.source.clone(),
             unreadable: None,
             paths: OnceLock::new(),

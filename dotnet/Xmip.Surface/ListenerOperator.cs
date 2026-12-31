@@ -169,7 +169,7 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     }
 
     /// <inheritdoc />
-    public DeadMessageList DeadMessages()
+    public XmipDeadMessageList DeadMessages()
     {
         return _held.Read().DeadMessages;
     }
@@ -185,7 +185,7 @@ public abstract partial class ListenerOperator : IOperatorSurface, IDisposable
     /// its window of the oldest, <paramref name="from"/> a place in the
     /// Port's queue and no next (<see cref="IOperatorSurface.FailedMessages"/>
     /// says why).</remarks>
-    public FailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
+    public XmipFailedMessageList FailedMessages(string scope, ulong from = 0, uint most = 0)
     {
         return _held.Failed(scope, from, most);
     }

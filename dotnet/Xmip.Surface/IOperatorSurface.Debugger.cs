@@ -41,10 +41,10 @@ public partial interface IOperatorSurface
     /// the page of the Section <paramref name="at"/> names; false with why
     /// not in <paramref name="refusal"/>.</summary>
     public bool TryPausedJourney(
-        PausedJourneyRecord journey,
+        XmipPausedJourneyRecord journey,
         (int Section, uint Page) at,
         HeldCaller? caller,
-        [NotNullWhen(true)] out OpenedJourney? opened,
+        [NotNullWhen(true)] out XmipOpenedJourney? opened,
         [NotNullWhen(false)] out string? refusal)
     {
         opened = null;

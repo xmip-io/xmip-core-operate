@@ -12,7 +12,7 @@ mod entry;
 
 use abi::ffi::{Str, status};
 use abi::operate::words::{list, list_word};
-use observe::{DeadMessage, EventSubscription, Subscription, WorkProcessInstances};
+use observe::{EventSubscription, Subscription, WorkProcessInstances, XmipDeadMessage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,7 +20,7 @@ use self::entry::Listed;
 use crate::Refusal;
 use crate::ffi::rule::fill;
 use crate::ffi::text::{answer, json_of};
-use crate::surface::dead_message_query::{self, DeadMessageQuery};
+use crate::surface::dead_message_query::{self, XmipDeadMessageQuery};
 use crate::surface::event_subscription_query::{self, EventSubscriptionQuery};
 use crate::surface::instance_query::{self, InstanceQuery};
 use crate::surface::subscription_query::{self, SubscriptionQuery};
@@ -119,17 +119,17 @@ fn chosen(which: i32, entries: Listed, query: Query) -> Result<Value, Refusal> {
             }))
         }
         list::DEAD_MESSAGES => {
-            let asked = DeadMessageQuery {
+            let asked = XmipDeadMessageQuery {
                 pattern: query.pattern,
                 location: query.location,
                 message: query.message,
                 sort: query.sort,
                 order: query.order,
             };
-            let dead: Vec<DeadMessage> = entries
+            let dead: Vec<XmipDeadMessage> = entries
                 .dead_messages
                 .into_iter()
-                .map(DeadMessage::from)
+                .map(XmipDeadMessage::from)
                 .collect();
             Ok(json!({ "places": asked.places(&dead)? }))
         }
@@ -259,10 +259,10 @@ pub unsafe extern "C" fn xmip_list_words_v1(
                     name: second.to_string(),
                     ..Subscription::default()
                 })),
-                list_word::DEAD_MESSAGE_SCOPE => Ok(dead_message_query::scope(&DeadMessage {
+                list_word::DEAD_MESSAGE_SCOPE => Ok(dead_message_query::scope(&XmipDeadMessage {
                     node: first.to_string(),
                     message: second.to_string(),
-                    ..DeadMessage::default()
+                    ..XmipDeadMessage::default()
                 })),
                 list_word::EVENT_WHO => Ok(event_subscription_query::who(&EventSubscription {
                     subscriber: first.to_string(),

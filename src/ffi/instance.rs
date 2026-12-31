@@ -301,7 +301,7 @@ mod tests {
                 ..WorkProcessInstance::default()
             }],
             failed_count: 1,
-            failed: vec![observe::FailedMessage {
+            failed: vec![observe::XmipFailedMessage {
                 journey: "j".to_string(),
                 sequence: 4,
                 reason: "threw offline".to_string(),

@@ -5,9 +5,9 @@ namespace Xmip.Operate;
 /// One Subscription as a node routes by it (ADR-0013, amendment
 /// 2026-09-30): <c>observe::Subscription</c>, read from the JSON section 14
 /// writes. <see cref="Node"/> and <see cref="Name"/> together name it. A
-/// Subscription picks a published Message up and opens a Journey; it is
-/// configuration, added and removed in the TOML of the Xmip Application that
-/// draws it, and an operator pauses and resumes it — never removes it.
+/// Journey is created when a Subscription matches a published Message, which
+/// is routing; a Subscription is configuration, added and removed in the TOML
+/// of the Xmip Application that draws it, and an operator pauses and resumes it — never removes it.
 /// </summary>
 /// <param name="Node">The node that routes by it:
 /// <c>xmip:///&lt;cluster&gt;/node/&lt;name&gt;</c>.</param>

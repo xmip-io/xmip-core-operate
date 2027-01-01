@@ -236,7 +236,7 @@ name = "Billing" # the finance system
 id = "billing"
 destination = { send-port = "Billing" }
 # Written by hand, not in the canonical form: no edit but its own rewrites it.
-filter = "MessageType='Order'"
+filter = 'message.MessageType=="Order"'
 "#;
 
     fn edit(edit: &ApplicationEdit) -> String {
@@ -263,7 +263,7 @@ filter = "MessageType='Order'"
         let rows = FilterPart::Group {
             join: Join::And,
             parts: vec![FilterPart::Condition {
-                property: "Amount".to_string(),
+                property: "message.Amount".to_string(),
                 operator: ">".to_string(),
                 value: "1000".to_string(),
                 kind: "integer".to_string(),
@@ -276,7 +276,10 @@ filter = "MessageType='Order'"
 
         assert_eq!(
             edited,
-            ORDERS.replace("\"MessageType='Order'\"", "\"Amount > 1000\"")
+            ORDERS.replace(
+                "'message.MessageType==\"Order\"'",
+                "\"message.Amount > 1000\""
+            )
         );
     }
 

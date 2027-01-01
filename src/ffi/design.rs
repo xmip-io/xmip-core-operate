@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn an_answer_is_written_whole_and_a_refusal_says_why() {
-        let filter = "exists Urgent";
+        let filter = "message.Urgent.is_some()";
         let mut needed = 0usize;
 
         // SAFETY: a null buffer of capacity 0 asks for the length only.
@@ -291,7 +291,7 @@ mod tests {
         };
         assert_eq!(code, status::OK);
         let said = String::from_utf8(buffer).expect("the answer should be UTF-8");
-        assert!(said.contains("\"operator\":\"exists\""), "{said}");
+        assert!(said.contains("\"operator\":\"is_some\""), "{said}");
 
         let mut refusal = vec![0u8; 256];
         // SAFETY: `refusal` has room for 256 bytes.

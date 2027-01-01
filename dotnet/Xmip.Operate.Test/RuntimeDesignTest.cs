@@ -74,7 +74,7 @@ public sealed class RuntimeDesignTest
     [Fact]
     public void AFilterCrossesToItsStructureAndBack()
     {
-        const string Filter = "exists Urgent";
+        const string Filter = "message.Urgent.is_some()";
 
         RuntimeDesign design = RuntimeRulesTest.Design;
 

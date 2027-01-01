@@ -31,7 +31,7 @@ public sealed class SubscriptionSurfaceTest
     {
         return $"[[subscriptions]]\nnode = \"{s_cluster.Scope}/node/{node}\"\nname = \"{name}\"\n"
             + "application = \"RoundTrip\"\n"
-            + $"filter = \"MessageType = '{name}'\"\n"
+            + $"filter = 'message.MessageType == \"{name}\"'\n"
             + "destination = \"the Send Port 'RoundTripOut'\"\n"
             + $"state = \"{state}\"\npicked_up = {picked}\nheld = {held}\n";
     }

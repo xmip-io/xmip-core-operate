@@ -287,12 +287,12 @@ mod tests {
 
     #[test]
     fn a_filter_crosses_to_its_structure_and_back_to_the_same_text() {
-        let text = "exists Urgent or not Amount < 10";
+        let text = "message.Urgent.is_some() || !(message.Amount < 10)";
         let structure = filter_structure(text).expect("structure");
 
         assert_eq!(filter_text(&structure).expect("text"), text);
         assert_matches!(filter_text("{}"), Err(Refusal::Malformed(_)));
-        assert_matches!(filter_structure("Amount == 1"), Err(_));
+        assert_matches!(filter_structure("message.Amount = 1"), Err(_));
     }
 
     #[test]

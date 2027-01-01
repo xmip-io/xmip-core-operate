@@ -16,15 +16,16 @@
 //! operand is the row's property, written in the language; its operator is
 //! one of the language's [`expression::OPERATORS`]; its value is a literal
 //! of one of [`kinds`], or — kind `expression` — anything the language can
-//! write there, such as another name or the list an `in` holds.
+//! write there, such as another name or what a `matches!` is one of. What is
+//! not so is a row with Not around it.
 
-use expression::{Comparison, Condition, Expression, KINDS, Operand, Value};
+use expression::{Comparison, Condition, Expression, KINDS, Operand, Place, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::Refusal;
 
 /// The row kind whose value is written in the expression language itself:
-/// a name, a computed value, or the list an `in` holds.
+/// a name, a computed value, or what a `matches!` is one of.
 pub const EXPRESSION: &str = "expression";
 
 /// One part of a filter as a designer edits it.
@@ -32,10 +33,10 @@ pub const EXPRESSION: &str = "expression";
 #[serde(tag = "shape", rename_all = "kebab-case")]
 pub enum FilterPart {
     /// A row: what is compared (`property`, in the language — usually a
-    /// name such as `header:http.x-channel`), one of the language's
-    /// operators, and the value, written as text and read as `kind` — one
-    /// of [`kinds`]. `exists` takes no value; its `value` and `kind` are
-    /// empty.
+    /// name such as `stream.http.header["x-channel"]`), one of the
+    /// language's operators, and the value, written as text and read as
+    /// `kind` — one of [`kinds`]. `is_some` and `is_none` take no value;
+    /// their `value` and `kind` are empty.
     Condition {
         property: String,
         operator: String,
@@ -125,24 +126,12 @@ fn part(condition: &Condition) -> FilterPart {
             part: Box::new(part(inner)),
         },
         Condition::Compare { left, right, .. } => valued(left, right),
-        // A pattern with its escape is the value written as the language
-        // writes it, `'a\_b%' escape '\'`, read back by path's `pattern`.
-        Condition::Like {
-            value,
-            pattern,
-            escape: Some(escape),
-            ..
-        } => row(
-            value,
-            format!("{pattern} escape {}", Value::Text(escape.to_string())),
-            EXPRESSION,
-        ),
-        Condition::Like { value, pattern, .. } => valued(value, pattern),
-        Condition::In { value, list, .. } => {
+        Condition::Holds { value, part, .. } => valued(value, part),
+        Condition::Matches { value, list } => {
             let items: Vec<String> = list.iter().map(ToString::to_string).collect();
-            row(value, items.join(", "), EXPRESSION)
+            row(value, items.join(" | "), EXPRESSION)
         }
-        Condition::Exists(value) => row(value, String::new(), ""),
+        Condition::Present { value, .. } => row(value, String::new(), ""),
     }
 }
 
@@ -183,7 +172,10 @@ fn row(property: &str, operator: &str, value: &str, kind: &str) -> Result<Condit
     }
     let left = language(property, expression::operand)?;
     let right = || compared(property, value, kind);
-    let negated = operator.starts_with("not ");
+    let holds = |value: Operand, place: Place| {
+        let part = right()?;
+        Ok(Condition::Holds { value, place, part })
+    };
 
     if let Some(comparison) = Comparison::ALL
         .into_iter()
@@ -195,37 +187,31 @@ fn row(property: &str, operator: &str, value: &str, kind: &str) -> Result<Condit
             right: right()?,
         });
     }
-    Ok(match operator {
-        "like" | "not like" => {
-            let (pattern, escape) = if kind == EXPRESSION {
-                language(value, expression::pattern)?
-            } else {
-                (right()?, None)
-            };
-            Condition::Like {
-                value: left,
-                pattern,
-                negated,
-                escape,
-            }
-        }
-        "in" | "not in" => Condition::In {
+    match operator {
+        "starts_with" => holds(left, Place::Start),
+        "ends_with" => holds(left, Place::End),
+        "contains" => holds(left, Place::Anywhere),
+        "matches!" => Ok(Condition::Matches {
             value: left,
             list: if kind == EXPRESSION {
-                language(value, expression::operands)?
+                language(value, expression::alternatives)?
             } else {
-                vec![right()?]
+                vec![Value::read(property, value, kind).map_err(Refusal::Malformed)?]
             },
-            negated,
-        },
-        "exists" => Condition::Exists(left),
-        other => {
-            return Err(Refusal::Invalid(format!(
-                "'{other}' is not an operator; a condition takes one of {}",
-                expression::OPERATORS.join(", ")
-            )));
-        }
-    })
+        }),
+        "is_some" => Ok(Condition::Present {
+            value: left,
+            some: true,
+        }),
+        "is_none" => Ok(Condition::Present {
+            value: left,
+            some: false,
+        }),
+        other => Err(Refusal::Invalid(format!(
+            "'{other}' is not an operator; a condition takes one of {}",
+            expression::OPERATORS.join(", ")
+        ))),
+    }
 }
 
 /// A row's value: a literal read as its kind, or the language's own text.
@@ -255,22 +241,21 @@ mod tests {
     /// Filters in the canonical form: each reads to rows that write it back
     /// byte for byte.
     const CANONICAL: [&str; 15] = [
-        "MessageType = 'Order' and not Amount > 1000 and header:http.x-channel = 'web'",
-        "MessageType = 'Order'",
+        r#"message.MessageType == "Order" && !(message.Amount > 1000) && stream.http.header["x-channel"] == "web""#,
+        r#"message.MessageType == "Order""#,
         "true",
         "false",
-        "MessageType = 'Order' and (Amount > 1000 or exists header:http.x-urgent) and not \
-         Customer like 'EU%'",
-        "Urgent <> true and Amount <= -5",
-        "Region in ('EU', 'US') or (Amount + Tax >= 2000 and Id || '-' = coalesce(Ref, 'x-'))",
-        "a = 1 and (b = 2 and c = 3)",
-        "not (a = 1 or b = 2)",
-        "not not a = 1",
-        r#""regex:OrderNo:^INV-(\d+)$" = 12345"#,
-        "Name = 'O''Brien' and Amount not in (1, 2) and A = B",
-        "not exists Note or Customer not like '%-00_2'",
-        "(a = 1 or b = 2) and (c = 3 or d = 4)",
-        r"party:sender like 'a\_b%' escape '\' and Customer not like 'EU!%%' escape '!'",
+        r#"message.MessageType == "Order" && (message.Amount > 1000 || stream.http.header["x-urgent"].is_some()) && !message.Customer.starts_with("EU")"#,
+        "message.Urgent != true && message.Amount <= -5",
+        r#"matches!(message.Region, "EU" | "US") || (message.Amount + message.Tax >= 2000 && format!("{}-", message.Id) == message.Ref.unwrap_or("x-"))"#,
+        "message.A == 1 && (message.B == 2 && message.C == 3)",
+        "!(message.A == 1 || message.B == 2)",
+        "!!(message.A == 1)",
+        r#"message.OrderNo.regex(r"^INV-(\d+)$") == 12345"#,
+        r#"message.Name == "O'Brien" && !matches!(message.Amount, 1 | 2) && message.A == message.B"#,
+        r#"message.Note.is_none() || !message.Customer.ends_with("-00_2")"#,
+        "(message.A == 1 || message.B == 2) && (message.C == 3 || message.D == 4)",
+        r#"stream.party.sender.starts_with("a_b") && message.Customer.contains("100%")"#,
     ];
 
     #[test]
@@ -286,15 +271,16 @@ mod tests {
     fn any_accepted_text_to_rows_and_back_is_its_canonical_equivalent() {
         for (written, canonical) in [
             (
-                "MessageType='Order'  AND Amount>1000",
-                "MessageType = 'Order' and Amount > 1000",
+                "message.MessageType==\"Order\"  &&message.Amount>1_000",
+                "message.MessageType == \"Order\" && message.Amount > 1000",
             ),
-            ("A != 1 OR B IS NULL", "A <> 1 or not exists B"),
-            ("A is not null", "exists A"),
-            ("a = 1 or b = 2 and c = 3", "a = 1 or (b = 2 and c = 3)"),
-            ("(a = 1)", "a = 1"),
-            ("\"Amount\" > - 5", "Amount > -5"),
-            ("TRUE", "true"),
+            (
+                "message.A == 1 || message.B == 2 && message.C == 3",
+                "message.A == 1 || (message.B == 2 && message.C == 3)",
+            ),
+            ("(message.A == 1)", "message.A == 1"),
+            ("message[\"Amount\"] > - 5", "message[\"Amount\"] > -5"),
+            ("message.A == r\"x\"", "message.A == \"x\""),
         ] {
             let rows = structure(written).expect("reads");
             let back = text(&rows).expect("writes");
@@ -317,8 +303,8 @@ mod tests {
         assert_eq!(
             parts[0],
             FilterPart::Condition {
-                property: "MessageType".to_string(),
-                operator: "=".to_string(),
+                property: "message.MessageType".to_string(),
+                operator: "==".to_string(),
                 value: "Order".to_string(),
                 kind: "text".to_string(),
             }
@@ -330,34 +316,37 @@ mod tests {
         assert_eq!(
             inner[1],
             FilterPart::Condition {
-                property: "header:http.x-urgent".to_string(),
-                operator: "exists".to_string(),
+                property: "stream.http.header[\"x-urgent\"]".to_string(),
+                operator: "is_some".to_string(),
                 value: String::new(),
                 kind: String::new(),
             }
         );
         assert_matches!(&parts[2], FilterPart::Not { .. });
 
-        let listed = structure("Region in ('EU', 'US')").expect("reads");
+        let listed = structure("matches!(message.Region, \"EU\" | \"US\")").expect("reads");
         let FilterPart::Group { parts, .. } = listed else {
             panic!("a group");
         };
         assert_eq!(
             parts[0],
             FilterPart::Condition {
-                property: "Region".to_string(),
-                operator: "in".to_string(),
-                value: "'EU', 'US'".to_string(),
+                property: "message.Region".to_string(),
+                operator: "matches!".to_string(),
+                value: "\"EU\" | \"US\"".to_string(),
                 kind: EXPRESSION.to_string(),
             }
         );
-        assert_eq!(kinds(), ["text", "integer", "boolean", "expression"]);
+        assert_eq!(
+            kinds(),
+            ["text", "integer", "decimal", "boolean", "expression"]
+        );
     }
 
     #[test]
     fn a_row_that_does_not_read_is_refused_in_words() {
         let row = |operator: &str, value: &str, kind: &str| FilterPart::Condition {
-            property: "Amount".to_string(),
+            property: "message.Amount".to_string(),
             operator: operator.to_string(),
             value: value.to_string(),
             kind: kind.to_string(),
@@ -367,27 +356,31 @@ mod tests {
             text(&row(">", "about ten", "integer"))
                 .expect_err("not a number")
                 .to_string(),
-            "Amount compares with 'about ten', which is not an integer"
+            "message.Amount compares with 'about ten', which is not an integer"
         );
-        assert_matches!(text(&row("==", "1", "integer")), Err(Refusal::Invalid(_)));
-        assert_matches!(text(&row("=", "1", "decimal")), Err(_));
+        assert_matches!(text(&row("=", "1", "integer")), Err(Refusal::Invalid(_)));
+        assert_matches!(text(&row("==", "1", "number")), Err(_));
         assert_matches!(
-            text(&row("like", "1", "integer")),
+            text(&row("starts_with", "1", "integer")),
             Err(_),
-            "like reads text"
+            "starts_with reads text"
         );
-        assert_matches!(text(&row("=", "Limit +", EXPRESSION)), Err(_));
+        assert_matches!(text(&row("==", "message.Limit +", EXPRESSION)), Err(_));
+        assert_eq!(
+            text(&row(">", "10.5", "decimal")).expect("reads"),
+            "message.Amount > 10.5"
+        );
         assert_eq!(
             text(&row(">", "10", "integer")).expect("reads"),
-            "Amount > 10"
+            "message.Amount > 10"
         );
         assert_eq!(
-            text(&row("in", "EU", "text")).expect("a list of one"),
-            "Amount in ('EU')"
+            text(&row("matches!", "EU", "text")).expect("a list of one"),
+            "matches!(message.Amount, \"EU\")"
         );
         let nameless = FilterPart::Condition {
             property: " ".to_string(),
-            operator: "=".to_string(),
+            operator: "==".to_string(),
             value: "1".to_string(),
             kind: "integer".to_string(),
         };
@@ -406,11 +399,11 @@ mod tests {
             Err(Refusal::Malformed(_))
         );
         assert!(
-            structure("A == 1")
-                .expect_err("==")
+            structure("message.A = 1")
+                .expect_err("=")
                 .to_string()
-                .contains("equality is '='")
+                .contains("==")
         );
-        assert_matches!(structure("1 = 'x'"), Err(Refusal::Malformed(_)));
+        assert_matches!(structure("1 == \"x\""), Err(Refusal::Malformed(_)));
     }
 }

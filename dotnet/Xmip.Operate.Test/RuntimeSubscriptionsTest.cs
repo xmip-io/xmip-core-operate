@@ -28,7 +28,7 @@ public sealed class RuntimeSubscriptionsTest
         string text =
             $"node = \"{s_cluster.Scope}\"\n"
             + $"[[subscriptions]]\nnode = \"{s_node}\"\nname = \"structured\"\n"
-            + "application = \"RoundTrip\"\nfilter = \"MessageType = 'json'\"\n"
+            + "application = \"RoundTrip\"\nfilter = 'message.MessageType == \"json\"'\n"
             + "destination = \"the Send Port 'RoundTripOut'\"\nstate = \"paused\"\n"
             + "by = \"alice\"\npicked_up = 7\nheld = 5\n";
 

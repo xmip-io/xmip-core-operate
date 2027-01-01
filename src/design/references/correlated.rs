@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn a_points_correlation_names_the_clusters_declaration() {
         let found = references(
-            "[[correlations]]\nname = \"PerClient\"\nkeys = [\"context:Client\"]\n\
+            "[[correlations]]\nname = \"PerClient\"\nkeys = [\"message.Client\"]\n\
              [[xmip_applications]]\nname = \"Orders\"\n\
              [[xmip_applications.receive_locations]]\nname = \"In\"\n\
              correlation = \"PerClient\"\n\

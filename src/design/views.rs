@@ -434,7 +434,7 @@ name = "Billing"
 [[xmip_applications.subscriptions]]
 id = "billing"
 destination = {{ send-port = "Billing" }}
-filter = "MessageType = 'Order'"
+filter = 'message.MessageType == "Order"'
 
 [[applications]]
 name = "Orders"
@@ -683,9 +683,17 @@ receive_idle = "30s"
             text.replace("[[applications]]\n", &format!("{one}\n[[applications]]\n"))
         };
         for (rest, summary, reads) in [
-            ("filter = \"Amount > 4\"\n", Some("Amount > 4"), true),
+            (
+                "filter = \"message.Amount > 4\"\n",
+                Some("message.Amount > 4"),
+                true,
+            ),
             (destination, None, false),
-            ("filter = \"Amount == 4\"\n", Some("Amount == 4"), false),
+            (
+                "filter = \"message.Amount = 4\"\n",
+                Some("message.Amount = 4"),
+                false,
+            ),
         ] {
             let views = Views::of(&open(rest)).expect("reads");
             let entry = &view(&views, "route").entries[1];

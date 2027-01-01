@@ -128,7 +128,7 @@ mod tests {
     ) -> String {
         format!(
             "[[subscriptions]]\nnode = \"{cluster}/node/{node}\"\nname = \"{name}\"\n\
-             application = \"RoundTrip\"\nfilter = \"MessageType = '{name}'\"\n\
+             application = \"RoundTrip\"\nfilter = 'message.MessageType == \"{name}\"'\n\
              destination = \"the Send Port 'RoundTripOut'\"\nstate = \"{state}\"\n\
              picked_up = {}\nheld = {}\n",
             counted.0, counted.1

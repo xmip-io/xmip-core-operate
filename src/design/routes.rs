@@ -302,7 +302,7 @@ send_ports = ["Billing", "Ledger"]
 [[subscriptions]]
 id = "billing"
 destination = { send-port = "Billing" }
-filter = "MessageType = 'Order'"
+filter = 'message.MessageType == "Order"'
 
 [[subscriptions]]
 id = "books"
@@ -366,12 +366,18 @@ filter = "true"
         assert_eq!(said.len(), 6);
 
         let billing = &routes.nodes[1];
-        assert_eq!(billing.summary.as_deref(), Some("MessageType = 'Order'"));
+        assert_eq!(
+            billing.summary.as_deref(),
+            Some("message.MessageType == \"Order\"")
+        );
         assert!(billing.filter.is_some());
         assert!(!billing.target && routes.nodes[3].target && routes.nodes[6].target);
         assert_eq!(routes.problems, [] as [String; 0]);
-        assert_eq!(routes.operators[0], "=");
-        assert_eq!(routes.kinds, ["text", "integer", "boolean", "expression"]);
+        assert_eq!(routes.operators[0], "==");
+        assert_eq!(
+            routes.kinds,
+            ["text", "integer", "decimal", "boolean", "expression"]
+        );
     }
 
     #[test]
